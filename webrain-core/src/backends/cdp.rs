@@ -329,7 +329,7 @@ const BLOCKED_URLS: &[&str] = &[
 ];
 
 /// Resource-type patterns added to the block list when `disable_resources` is on
-/// (Scrapling's font/image/media/stylesheet drop — speeds loads, saves tokens).
+/// (the font/image/media/stylesheet drop — speeds loads, saves tokens).
 const RESOURCE_PATTERNS: &[&str] = &[
     "*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.avif", "*.svg", "*.ico", "*.css", "*.woff",
     "*.woff2", "*.ttf", "*.otf", "*.eot", "*.mp4", "*.webm", "*.mp3", "*.ogg", "*.wav", "*.m4a",
@@ -409,7 +409,7 @@ impl RetryOn {
     }
 }
 
-/// Optional navigate/batch request-quality params (Scrapling-style). All default off.
+/// Optional navigate/batch request-quality params (). All default off.
 /// ponytail: one shared struct, threaded through navigate + navigate_session so the
 /// single-tool path and the batch crawl path hit the SAME wait logic — a fix here
 /// covers every caller, not just the one the ticket names.

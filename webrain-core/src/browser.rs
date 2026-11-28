@@ -233,7 +233,7 @@ pub const CONSOLE_CAPTOR_JS: &str = r#"
 "#;
 
 /// JS that collects deduped same-origin links (capped) for the PageState `links`
-/// field. Scrapling LinkExtractor-level quality: canonicalize, filter non-http
+/// field. LinkExtractor-level quality: canonicalize, filter non-http
 /// schemes, strip fragments, drop content-obvious extensions (images, fonts,
 /// pdf, archives, ico, css/js), dedupe in insertion order. Turns "crawl +
 /// internal links" into a single navigate call.
