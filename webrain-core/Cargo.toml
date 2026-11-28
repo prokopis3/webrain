@@ -16,7 +16,7 @@ pdfium = ["dep:pdfium-render"]
 
 # Measurement only. Dev-deps never reach the binary.
 [dev-dependencies]
-criterion = "0.5"
+criterion = "0.8"
 
 [[bench]]
 name = "extract"
