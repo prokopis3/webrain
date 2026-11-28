@@ -14,6 +14,10 @@
 // See webrain-core/src/lib.rs: nested ifs deliberate, let-chains available at
 // MSRV 1.88 but collapsing the sites is a separate cleanup.
 #![allow(clippy::collapsible_if)]
+// `json!` expands one nested macro call per level, and a tool schema
+// (`webrain_crawl`'s inputSchema) nests deeper than the default 128 allows. The
+// budget is the fix; splitting the literal would hide the schema's shape.
+#![recursion_limit = "256"]
 
 mod tools;
 
