@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **chat: a background job that ends with no tab open is still recorded.** The exit
+  announcement only reached the event bus, so a job that finished while the page was
+  closed — or while a different chat was on screen — left nothing but a row in a
+  process-local registry, and a restart forgot it entirely. Every job row the list
+  renders (command, pid, exit code, byte count, output tail) is now written to a `jobs`
+  table before the announcement is broadcast, and `GET /jobs` merges stored rows whose
+  id the live registry no longer has. A run killed by the OS or an unexpected crash
+  still loses its pipe output — the process and its buffer are gone — but any job that
+  *finishes* while the server runs survives the tab, the switch and the restart. Pinned
+  by `a_finished_job_is_recorded_once_and_survives_a_restart`.
+- **chat history: a turn that ends without a final message is committed, not stranded.**
+  Stopping a turn, an interrupted tool, or a model error all end the stream with no
+  `assistant.message`, which left the draft unsaved until the next boot — the text was
+  durable but invisible in the chat that produced it. `assistant.idle`, `session.idle`
+  and `agent.interrupted` now flush it into a message immediately (same idempotent
+  `flush_drafts` path, so a reply that already committed is not appended twice).
 - **chat history: a turn in flight is written as it streams.** `assistant.message`
   arrives once, at the END of a turn, so killing the process mid-answer threw the whole
   reply away. The session reader now keeps a draft — one row per conversation, replaced
@@ -100,6 +116,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   itself; `'1'` in a row override restores the shim. Bundle `0.1.2`.
 
 ### Changed
+- **crawl: robots are enforced per origin, not per crawl.** A cross-host crawl
+  (`same_domain:false`) used to fetch robots.txt once for the seed and apply that
+  policy to every host it reached — blocking a stranger's pages by the seed's
+  rules, or ignoring a stranger's `Disallow` entirely. Rules are now resolved at
+  **claim time** for the URL's own origin and cached per origin for the rest of
+  the crawl; the seed origin is pre-seeded, so a single-host crawl behaves as
+  before. Enqueue-time robots filtering is gone: a link's origin is only known
+  when it is about to load. Tests cover two stub origins with different
+  policies resolving independently, and a cached answer still served after both
+  servers are gone.
 - **navigate / batch / crawl: per-request headers.** `extra_headers` (object)
   and its `referer` shortcut are applied with `Network.setExtraHTTPHeaders`
   before every navigation, merged with the browser's own header set. They are
