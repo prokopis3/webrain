@@ -30,6 +30,18 @@ _No unreleased changes yet._
   itself; `'1'` in a row override restores the shim. Bundle `0.1.2`.
 
 ### Changed
+- **crawl: `respect_robots` now applies a real robots policy.** `Allow` and
+  `Disallow` are matched on PATH+QUERY with longest-match precedence (`Allow`
+  wins an equal-length tie), `*` wildcards and a trailing `$` anchor are
+  supported, and `Crawl-delay` / `Request-rate` become a politeness floor under
+  `delay_ms` (a floor, never an override — an explicit 2 s delay is not lowered
+  to a 0.5 s `Crawl-delay`). Before this, the crawler read only lowercase
+  `Disallow:` prefixes: an `Allow:` carve-out inside a blocked tree was ignored,
+  and `Crawl-delay`/`Request-rate` had no effect at all. Both the serial and the
+  parallel crawl paths now share one `RobotsRules` parser, so their decisions
+  cannot drift. Six unit tests cover carve-outs, other-agent groups,
+  wildcards/anchors, a blank `Disallow`, the delay floor, and the floor-vs-delay
+  precedence. Verified end to end with `webrain_crawl` (`respect_robots:true`).
 - **chat: one runtime session per conversation.** Every conversation now owns
   its runtime session, live state, busy flag, settings, approval cards and
   uploads, so two chats can work concurrently instead of sharing a single
