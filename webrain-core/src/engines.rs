@@ -571,6 +571,53 @@ still code inside the fence</code></pre>
     }
 
     #[test]
+    fn response_cache_round_trips_a_page_and_its_links() {
+        let dir = std::env::temp_dir().join(format!(
+            "webrain-cache-test-{}",
+            std::process::id() as u64 ^ 0x9e37_79b9
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let engine = super::SpiderEngine::new(2, 10).with_cache_dir(Some(dir.clone()));
+
+        // Nothing cached yet.
+        assert!(engine.cache_get("https://example.com/a").is_none());
+
+        let page = super::PageResult {
+            url: "https://example.com/a".into(),
+            title: Some("A".into()),
+            content: Some("hello".into()),
+            error: None,
+            duration_ms: 12,
+        };
+        engine.cache_put(
+            "https://example.com/a",
+            &page,
+            &["https://example.com/b".to_string()],
+        );
+        let hit = engine
+            .cache_get("https://example.com/a")
+            .expect("cached page");
+        assert_eq!(hit.title.as_deref(), Some("A"));
+        assert_eq!(hit.content.as_deref(), Some("hello"));
+        assert_eq!(hit.links, vec!["https://example.com/b".to_string()]);
+        assert!(engine.cache_get("https://example.com/other").is_none());
+
+        // A failure must never be cached: replaying it would look like the site
+        // is still down after it recovered.
+        let failed = super::PageResult {
+            url: "https://example.com/bad".into(),
+            title: None,
+            content: None,
+            error: Some("timeout".into()),
+            duration_ms: 0,
+        };
+        engine.cache_put("https://example.com/bad", &failed, &[]);
+        assert!(engine.cache_get("https://example.com/bad").is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn crawl_stats_counts_challenges_separately_from_errors() {
         let mut s = super::CrawlStats::default();
         let page = |err: Option<&str>| super::PageResult {
@@ -597,6 +644,8 @@ still code inside the fence</code></pre>
             "links_duplicate",
             "challenged",
             "retries",
+            "cache_hits",
+            "cache_misses",
         ] {
             assert!(v.get(key).is_some(), "missing {key}");
         }
@@ -973,6 +1022,15 @@ pub struct SpiderEngine {
     /// NavOpts applied to every page fetch (stealth is always injected by the
     /// backend; these control blocking, waiting, and timeout).
     nav_opts: NavOpts,
+    /// Optional response cache directory: pages that loaded successfully are
+    /// stored there and replayed on the next run instead of being re-fetched.
+    /// This is a *development* aid (iterate on selectors without hitting the
+    /// site); it is off unless the caller names a directory.
+    cache_dir: Option<std::path::PathBuf>,
+    /// Cache counters are engine-level (Arc) because the parallel workers and
+    /// the serial loop both report into one stats block.
+    cache_hits: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    cache_misses: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl Default for SpiderEngine {
@@ -999,6 +1057,9 @@ impl Default for SpiderEngine {
             concurrency: 1,
             concurrency_per_domain: 0,
             nav_opts: NavOpts::default(),
+            cache_dir: None,
+            cache_hits: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            cache_misses: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
         }
     }
 }
@@ -1008,6 +1069,33 @@ pub struct SpiderResult {
     pub page: PageResult,
     pub depth: usize,
     pub links: Vec<String>,
+}
+
+/// One page stored by `cache_dir`, replayed on a later run.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct CachedPage {
+    url: String,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    content: Option<String>,
+    #[serde(default)]
+    links: Vec<String>,
+    /// Epoch seconds — informational only; the cache never expires on its own.
+    #[serde(default)]
+    saved_at: u64,
+}
+
+impl CachedPage {
+    fn into_page(self) -> PageResult {
+        PageResult {
+            url: self.url,
+            title: self.title,
+            content: self.content,
+            error: None,
+            duration_ms: 0,
+        }
+    }
 }
 
 /// Per-crawl counters surfaced beside the results. Deliberately small and
@@ -1029,6 +1117,10 @@ pub struct CrawlStats {
     pub challenged: u64,
     /// Extra fetches spent on the retry budget (load failures + blocks).
     pub retries: u64,
+    /// Pages served from `cache_dir` instead of the network.
+    pub cache_hits: u64,
+    /// Pages the cache could not serve (empty or disabled cache counts 0).
+    pub cache_misses: u64,
 }
 
 impl CrawlStats {
@@ -1184,6 +1276,77 @@ impl SpiderEngine {
     pub fn with_concurrency_per_domain(mut self, n: usize) -> Self {
         self.concurrency_per_domain = n;
         self
+    }
+
+    /// Replay successfully loaded pages from this directory instead of fetching
+    /// them again (development aid for selector work). Empty = cache off.
+    pub fn with_cache_dir(mut self, dir: Option<std::path::PathBuf>) -> Self {
+        self.cache_dir = dir.filter(|d| !d.as_os_str().is_empty());
+        self
+    }
+
+    /// Cache file for a canonical URL: one JSON file per page, named by a
+    /// stable hash so the directory is browsable and collisions are theoretical
+    /// (64-bit DefaultHasher over the exact URL string).
+    fn cache_file(&self, url: &str) -> Option<std::path::PathBuf> {
+        use std::hash::{Hash, Hasher};
+        let dir = self.cache_dir.as_ref()?;
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        url.hash(&mut h);
+        Some(dir.join(format!("{:016x}.json", h.finish())))
+    }
+
+    /// Cached page for a URL, when the cache is on and the entry is readable.
+    fn cache_get(&self, url: &str) -> Option<CachedPage> {
+        let path = self.cache_file(url)?;
+        let text = std::fs::read_to_string(path).ok()?;
+        let entry: CachedPage = serde_json::from_str(&text).ok()?;
+        // A renamed/edited cache file must not serve another URL's page.
+        if entry.url != url {
+            return None;
+        }
+        self.cache_hits
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Some(entry)
+    }
+
+    /// Store a successful page + its links. Failures are never cached: replaying
+    /// a transient error would look like a site that is still down. Writes are
+    /// atomic (temp file + rename) so a killed crawl cannot leave half a JSON.
+    fn cache_put(&self, url: &str, page: &PageResult, links: &[String]) {
+        let Some(path) = self.cache_file(url) else {
+            return;
+        };
+        if page.error.is_some() || page.content.is_none() {
+            return;
+        }
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let entry = CachedPage {
+            url: url.to_string(),
+            title: page.title.clone(),
+            content: page.content.clone(),
+            links: links.to_vec(),
+            saved_at: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0),
+        };
+        let Ok(json) = serde_json::to_string(&entry) else {
+            return;
+        };
+        let tmp = path.with_extension("json.tmp");
+        if std::fs::write(&tmp, json).is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
+        }
+    }
+
+    fn cache_miss(&self) {
+        if self.cache_dir.is_some() {
+            self.cache_misses
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
     }
     pub fn with_nav_opts(mut self, opts: NavOpts) -> Self {
         self.nav_opts = opts;
@@ -1441,6 +1604,11 @@ impl SpiderEngine {
             queue.push_back((seed, 0));
         }
         let mut since_checkpoint = 0usize;
+        // Fresh counters for this crawl (the engine may be reused).
+        self.cache_hits
+            .store(0, std::sync::atomic::Ordering::Relaxed);
+        self.cache_misses
+            .store(0, std::sync::atomic::Ordering::Relaxed);
         let mut stats = CrawlStats::default();
 
         loop {
@@ -1478,7 +1646,14 @@ impl SpiderEngine {
 
             // ponytail: discover_only uses the link-only fast path (no innerText,
             // no full-load fallback) — that's crawl4ai prefetch / "no navigation".
-            let (page_result, links): (PageResult, Vec<String>) = if self.discover_only {
+            // The response cache sits between the two: a cached page already has
+            // its links, so replaying it skips the fetch entirely.
+            let (page_result, links): (PageResult, Vec<String>) = if let Some(cached) =
+                self.cache_get(&url)
+            {
+                let links = cached.links.clone();
+                (cached.into_page(), links)
+            } else if self.discover_only {
                 match browser.discover_links(&url).await {
                     Ok(links) => (
                         PageResult {
@@ -1599,6 +1774,8 @@ impl SpiderEngine {
                     }
                     Err(_) => vec![],
                 };
+                self.cache_miss();
+                self.cache_put(&url, &page_result, &links);
                 (page_result, links)
             };
 
@@ -1674,6 +1851,8 @@ impl SpiderEngine {
             }
         }
 
+        stats.cache_hits = self.cache_hits.load(std::sync::atomic::Ordering::Relaxed);
+        stats.cache_misses = self.cache_misses.load(std::sync::atomic::Ordering::Relaxed);
         (results, stats)
     }
 
@@ -1792,7 +1971,10 @@ impl SpiderEngine {
         // Every worker is joined, so the results can be moved out instead of
         // cloned — a clone would duplicate every page body at peak memory.
         let mut sh = shared.lock().await;
-        (std::mem::take(&mut sh.results), sh.stats.clone())
+        let mut stats = sh.stats.clone();
+        stats.cache_hits = self.cache_hits.load(std::sync::atomic::Ordering::Relaxed);
+        stats.cache_misses = self.cache_misses.load(std::sync::atomic::Ordering::Relaxed);
+        (std::mem::take(&mut sh.results), stats)
     }
 
     /// Fetch one page on a given tab session (concurrent path). Mirrors
@@ -1810,6 +1992,12 @@ impl SpiderEngine {
         let links_expr = "Array.from(document.querySelectorAll('a[href]')).map(a => a.href)";
         // Extra fetches spent on this page (reported in the crawl stats).
         let mut retries_used = 0u32;
+        // Replayed page: no network, no polite delay, no retries.
+        if let Some(cached) = self.cache_get(url) {
+            let links = cached.links.clone();
+            return (cached.into_page(), links, 0);
+        }
+        self.cache_miss();
 
         // Discover-only fast path (crawl4ai prefetch): short-cap nav + links only.
         if self.discover_only {
@@ -1948,6 +2136,7 @@ impl SpiderEngine {
             }
             Err(_) => vec![],
         };
+        self.cache_put(url, &page, &links);
         (page, links, retries_used)
     }
 

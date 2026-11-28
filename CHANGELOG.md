@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **chat history: a turn in flight is written as it streams.** `assistant.message`
+  arrives once, at the END of a turn, so killing the process mid-answer threw the whole
+  reply away. The session reader now keeps a draft — one row per conversation, replaced
+  in place, **at most once a second regardless of token rate** — and clears it the
+  moment the final message is appended. What a kill can now cost is the last second of
+  text, not the answer. The draft is recovered into a message at boot
+  (`flush_drafts(None)`, idempotent: a draft equal to the last assistant message was a
+  turn that committed and died before the clear, and is only cleared) and before a chat
+  is evicted from the live map, which is the one path where a background continuation
+  could still be cut off. A deleted conversation takes its draft with it.
+  Pinned by `a_draft_becomes_a_message_once_and_is_then_gone`.
+- **chat: a reconnect mid-answer resumes from the draft.** `GET /events?convo=` sends
+  one `webrain.resume` frame carrying the text this turn has produced so far, before any
+  live frame, and the page paints it. That replaces the idea of an event log: the draft
+  is already the authoritative "what has been said", it survives a kill as well as a
+  reconnect, and nothing has to be retained per subscriber in memory. Pinned by
+  `a_conversations_stream_only_carries_its_own_frames`.
+
 ### Fixed
 
 - **chat: one event stream per conversation.** `/events` is a server-wide broadcast, so
@@ -40,6 +60,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of silently skipping every later write; and `save_rows` refuses to replace a
   saved transcript with `[]`, because the page writes that array whole and an empty one
   cannot be told apart from a read that failed.
+- **chat history: the instruments report their own failure.** `record_turn`,
+  `save_context` and `save_settings` returned a `bool` whose only reader logged
+  `saved: false`, so a row that never landed left a reopened turn showing a column of
+  dashes with nothing saying why. Each now names the conversation and the row it could
+  not write.
 
 ## [0.21.0] - 2026-11-27
 
@@ -62,6 +87,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   itself; `'1'` in a row override restores the shim. Bundle `0.1.2`.
 
 ### Changed
+- **crawl: `cache_dir` replays stored pages while iterating.** Successful pages
+  (title, text, links) are written as one JSON per URL — atomic temp-file +
+  rename — and a later run serves them from disk instead of the network: no
+  fetch, no polite delay, no retry budget spent. Failures are never cached
+  (replaying a transient error would look like a site that is still down), and
+  an entry whose stored URL differs from the requested one is ignored rather
+  than trusted. The stats block reports `cache_hits`/`cache_misses`. Verified on
+  a 3-page crawl: first run 3 misses / 3.2 s, second run **3 hits / 0.3 s**.
 - **crawl: per-domain concurrency cap.** New `concurrency_per_domain`
   (0–32, default `0` = off) bounds in-flight requests to a single host while the
   global `concurrency` still governs the worker count — so a crawl of many hosts
