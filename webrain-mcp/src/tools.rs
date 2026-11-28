@@ -1046,6 +1046,7 @@ pub fn list_tools() -> Vec<Value> {
                 "checkpoint_every": {"type": "integer", "default": 10},
                 "dedupe_pages": {"type": "boolean", "default": false, "description": "spider: drop pages whose visible text repeats an earlier page and report `duplicates`. Off by default — it removes rows, so a caller wanting every facet/pagination row must leave it false"},
                 "concurrency": {"type": "integer", "default": 4, "description": "spider: concurrent page fetches across tabs (real Chrome/obscura multi-target); single-target/lightpanda auto-serializes"},
+                "concurrency_per_domain": {"type": "integer", "default": 0, "minimum": 0, "maximum": 32, "description": "spider: cap concurrent requests to ONE domain (0 = no per-domain cap). The global worker count still applies; a cap-missed URL waits in the frontier instead of being dropped"},
                 "disable_resources": {"type": "boolean", "default": false, "description": "spider: block fonts/images/media on every page fetch"},
                 "block_trackers": {"type": "boolean", "default": false, "description": "spider: also block the 3500-domain tracker list"},
                 "network_idle": {"type": "boolean", "default": false, "description": "spider: wait for network idle on every page"},
@@ -2647,6 +2648,14 @@ async fn call_crawl(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                     .unwrap_or(4)
                     .max(1) as usize,
             );
+            // Per-domain cap: 0 = only the global worker count applies. Bounded
+            // like the global one so a typo cannot serialize a wide crawl or
+            // spawn an unbounded in-flight set.
+            let concurrency_per_domain = args
+                .get("concurrency_per_domain")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0)
+                .clamp(0, 32) as usize;
             let spider = SpiderEngine::new(depth, pages)
                 .with_strategy(strategy)
                 .with_same_domain(same_domain)
@@ -2656,6 +2665,7 @@ async fn call_crawl(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 .with_keywords(keywords)
                 .with_filters(allow, deny)
                 .with_retry(retry)
+                .with_concurrency_per_domain(concurrency_per_domain)
                 .with_delay_ms(delay_ms)
                 .with_crawl_timeout(crawl_timeout)
                 .with_autothrottle(autothrottle, 200, autothrottle_max)
