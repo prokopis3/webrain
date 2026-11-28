@@ -878,7 +878,9 @@ pub fn list_tools() -> Vec<Value> {
                 "wait_selector": {"type": "string"},
                 "wait_selector_state": {"type": "string", "enum": ["attached","visible","hidden","detached"], "default": "visible"},
                 "wait_timeout_secs": {"type": "integer", "default": 20, "description": "Max seconds to wait for page load + conditions"},
-                "css_selector": {"type": "string", "description": "Narrow returned text to this element"}
+                "css_selector": {"type": "string", "description": "Narrow returned text to this element"},
+                "extra_headers": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Extra request headers for this navigation (merged with the browser's own). Invalid names/values (CR/LF) are dropped. The next navigation resets them, so they never leak between pages."},
+                "referer": {"type": "string", "description": "Shortcut for the `Referer` header (ignored when extra_headers sets one)."}
             }, "required": ["url"]}
         }),
         json!({
@@ -986,9 +988,9 @@ pub fn list_tools() -> Vec<Value> {
             "name": "webrain_batch",
             "description": "Run one op across MANY URLs in parallel tabs. op: fetch (visible text, 3000-char cap) | markdown (FULL page as Markdown, no cap; query+top_k bm25-prune it) | extract (CSS schema: base_selector+fields, in a browser tab) | scrape (the SAME schema over plain HTTP — no tab, no render, the batch twin of webrain_scrape) | read (the batch twin of `webrain read`: HTTP markdown negotiation, `.md` retry, nearest llms.txt — no tab) | interact (async JS per tab) | eval (custom JS extractor) | assets (every link internal+external, images incl. CSS backgrounds, video sources+embeds — counts plus a `max` sample per URL) | screenshot. concurrency bounds in-flight tabs; cdp_urls round-robins across N browsers and runs their batches CONCURRENTLY (per-proxy isolation). For a single-target engine — lightpanda, one page per CONNECTION — repeat the same endpoint in cdp_urls to get parallel pages (up to --cdp-max-connections, default 16); on one connection it reports single_target:true, effective_concurrency:1. The workhorse for at-scale scraping. PDFs are webrain_pdf, not an op here. Every row is {url, title, text, data, error, ms}: extract/scrape/read/eval/interact put the payload in `data` (text stays empty), fetch/markdown put it in `text`; `title` is the document that was actually read, so a challenge/consent/404 title means you did NOT read the page you asked for.",
             "inputSchema": {"type": "object", "properties": {
-                "op": {"type": "string", "enum": ["fetch","markdown","extract","scrape","read","interact","eval","screenshot","autoschema","assets"], "description": "pdf moved to its own tool (webrain_pdf) — it was advertised here but never dispatched, so `op=pdf` silently returned an empty fetch row. scrape: the CSS schema over plain HTTP, no tab (the batch twin of webrain_scrape); extract: the same schema in a browser tab; read: the batch twin of `webrain read` — HTTP markdown negotiation + `.md` retry + nearest llms.txt, no tab, payload in `data` with `source`. assets: per-array cap comes from `max` (default 20)."},
+                "op": {"type": "string", "enum": ["fetch","markdown","extract","scrape","read","interact","eval","screenshot","autoschema","assets","network"], "description": "pdf moved to its own tool (webrain_pdf) — it was advertised here but never dispatched, so `op=pdf` silently returned an empty fetch row. scrape: the CSS schema over plain HTTP, no tab (the batch twin of webrain_scrape); extract: the same schema in a browser tab; read: the batch twin of `webrain read` — HTTP markdown negotiation + `.md` retry + nearest llms.txt, no tab, payload in `data` with `source`. assets: internal+external links, images (incl. CSS backgrounds), videos, documents and network URLs, with `max` per array (default 200). network: every URL the page requested (Resource Timing, all initiator types)."},
                 "min_occurrences": {"type": "integer", "default": 3, "description": "autoschema: min repeats for a container to count as a pattern"},
-                "max": {"type": "integer", "description": "assets: per-array cap per URL (default 20, max 500)"},
+                "max": {"type": "integer", "description": "assets/network: per-array cap per URL (assets default 200, max 2000; network default 1000, max 5000)"},
                 "urls": {"type": "array", "items": {"type": "string"}},
                 "query": {"type": "string", "description": "markdown/read: optional focus — bm25 keeps only the top_k chunks relevant to this query (crawl4ai fit_markdown style, no LLM). For read it prunes the markdown the row produced, so N pages can be read for ONE question"},
                 "proxy": {"type": "string", "description": "scrape/read ONLY (the browserless ops): HTTP(S)/SOCKS exit for the fetches. Omit to rotate the WEBRAIN_PROXIES pool per request; an explicit URL is honored as-is and never rotates. Browser ops (fetch/markdown/extract/interact/eval/screenshot) ignore it — their exit is the browser's, set at launch or via cdp_urls."},
@@ -1018,6 +1020,8 @@ pub fn list_tools() -> Vec<Value> {
                 "delay_ms": {"type": "integer", "default": 0, "description": "Fixed pause before each URL per worker (rate-limit friendly)."},
                 "autothrottle": {"type": "boolean", "default": false, "description": "Grow the pause after failures (200ms → autothrottle_max_ms) and decay it on success."},
                 "autothrottle_max_ms": {"type": "integer", "default": 30000},
+                "extra_headers": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Extra request headers for every navigation in this call (Network.setExtraHTTPHeaders — merged with the browser's own). Names/values containing CR/LF or invalid characters are dropped, not forwarded. Reset on the next navigation, so headers never leak between pages."},
+                "referer": {"type": "string", "description": "Shortcut for the `Referer` header (ignored when extra_headers already sets one)."},
             }, "required": ["op", "urls"]}
         }),
         json!({
@@ -1033,19 +1037,24 @@ pub fn list_tools() -> Vec<Value> {
                 "same_domain": {"type": "boolean", "default": true},
                 "allowed_domains": {"type": "array", "items": {"type": "string"}},
                 "no_content": {"type": "boolean", "default": false, "description": "spider: link-only fast path"},
-                "respect_robots": {"type": "boolean", "default": false},
+                "http_only": {"type": "boolean", "default": false, "description": "spider: fetch each page over the pooled HTTP agent instead of a browser tab (no JS/no tab; ideal for link discovery on static sites)"},
+                "seed_from_sitemap": {"type": "boolean", "default": false, "description": "spider: seed the frontier from robots.txt/sitemap.xml before crawling; falls back to the seed URL when no sitemap exists"},
+                "respect_robots": {"type": "boolean", "default": false, "description": "spider/sitemap: honor the seed origin's robots.txt — Allow/Disallow with longest-match precedence, plus Crawl-delay / Request-rate as a politeness floor under delay_ms"},
                 "keywords": {"type": "array", "items": {"type": "string"}, "description": "spider bestfirst: relevance keywords"},
                 "allow": {"type": "array", "items": {"type": "string"}, "description": "spider: only follow URLs matching these regexes"},
                 "deny": {"type": "array", "items": {"type": "string"}, "description": "spider: skip URLs matching these regexes"},
-                "retry": {"type": "integer", "default": 0},
+                "retry": {"type": "integer", "default": 0, "minimum": 0, "maximum": 5, "description": "spider/sitemap: re-fetch a page that failed OR came back as an anti-bot challenge, up to N extra times. Backoff 500ms→1s→2s→4s… (cap 30s), raised to the origin's `Retry-After` when it sends one; a still-blocked page is recorded with error `challenge: <kind>`"},
                 "delay_ms": {"type": "integer", "default": 0},
                 "crawl_timeout_secs": {"type": "integer", "default": 0, "description": "0 = no cap"},
                 "autothrottle": {"type": "boolean", "default": false},
                 "autothrottle_max_ms": {"type": "integer", "default": 30000},
                 "crawldir": {"type": "string", "description": "spider: checkpoint/resume dir. Persists {queue, seen, results} atomically; a resume (same crawldir) returns prior + new results and never re-fetches. max_pages counts the whole crawldir — raise it on resume to fetch more"},
+                "cache_dir": {"type": "string", "description": "spider: replay successful pages from this dir instead of fetching them (development aid while iterating selectors). Only pages that loaded are stored; failures are never cached. Report cache_hits/cache_misses in stats"},
+                "cache_ttl_secs": {"type": "integer", "minimum": 1, "description": "spider: max age of a replayed page in seconds (omit/0 = never expire). An expired entry is deleted and refetched — use it when the cache outlives one selector session"},
                 "checkpoint_every": {"type": "integer", "default": 10},
                 "dedupe_pages": {"type": "boolean", "default": false, "description": "spider: drop pages whose visible text repeats an earlier page and report `duplicates`. Off by default — it removes rows, so a caller wanting every facet/pagination row must leave it false"},
                 "concurrency": {"type": "integer", "default": 4, "description": "spider: concurrent page fetches across tabs (real Chrome/obscura multi-target); single-target/lightpanda auto-serializes"},
+                "concurrency_per_domain": {"type": "integer", "default": 0, "minimum": 0, "maximum": 32, "description": "spider: cap concurrent requests to ONE domain (0 = no per-domain cap). The global worker count still applies; a cap-missed URL waits in the frontier instead of being dropped"},
                 "disable_resources": {"type": "boolean", "default": false, "description": "spider: block fonts/images/media on every page fetch"},
                 "block_trackers": {"type": "boolean", "default": false, "description": "spider: also block the 3500-domain tracker list"},
                 "network_idle": {"type": "boolean", "default": false, "description": "spider: wait for network idle on every page"},
@@ -1371,11 +1380,14 @@ const ASSET_SCAN_JS_TMPL: &str = r#"(() => {
     for (const l of document.querySelectorAll('link[rel~="icon"], link[rel="image_src"], link[rel="apple-touch-icon"], meta[property="og:image"], meta[name="twitter:image"]')) {
       pushImg(abs(l.getAttribute('href') || l.getAttribute('content') || ''), 'icon', '');
     }
-    const all = document.querySelectorAll('*');
-    const n = Math.min(all.length, 2500);
+    const bgCandidates = document.querySelectorAll('body,main,section,article,header,footer,aside,nav,div,span,a,li,button,figure,figcaption,picture,td,th');
+    const n = Math.min(bgCandidates.length, 1600);
     for (let i = 0; i < n; i++) {
+      const el = bgCandidates[i];
+      // Hidden nodes do not paint a background an agent can fetch.
+      if (!el.offsetParent && el !== document.body) continue;
       let bi = '';
-      try { bi = getComputedStyle(all[i]).backgroundImage; } catch (e) { continue; }
+      try { bi = getComputedStyle(el).backgroundImage; } catch (e) { continue; }
       if (!bi || bi === 'none') continue;
       const found = bi.match(/url\((['"]?)([^'")]+)\1\)/g) || [];
       for (const raw of found) {
@@ -1423,13 +1435,55 @@ const ASSET_SCAN_JS_TMPL: &str = r#"(() => {
       }
     } catch (e) {}
 
+    // ---- documents: stylesheets, scripts, preloads, iframes, forms, manifests
+    // and meta-refresh targets. These are links an agent can fetch but that the
+    // anchor/media scans above do not see.
+    const docSeen = new Set();
+    const documents = {stylesheets: [], scripts: [], preloads: [], iframes: [], forms: [], meta_refresh: [], manifest: []};
+    const pushDoc = (arr, u, kind) => {
+      if (!u || !/^https?:/i.test(u)) return;
+      const key = kind + '|' + u;
+      if (docSeen.has(key)) return;
+      docSeen.add(key);
+      if (arr.length < LIM) arr.push({url: u, kind: kind});
+    };
+    for (const l of document.querySelectorAll('link[href]')) {
+      const rel = (l.getAttribute('rel') || '').toLowerCase().split(/\s+/);
+      const u = abs(l.getAttribute('href') || '');
+      if (rel.indexOf('stylesheet') > -1) pushDoc(documents.stylesheets, u, 'stylesheet');
+      else if (rel.indexOf('manifest') > -1) pushDoc(documents.manifest, u, 'manifest');
+      else if (rel.some(r => ['preload','modulepreload','prefetch','dns-prefetch','preconnect'].indexOf(r) > -1)) pushDoc(documents.preloads, u, rel.join(' '));
+    }
+    for (const s of document.querySelectorAll('script[src]')) pushDoc(documents.scripts, abs(s.getAttribute('src') || ''), 'script');
+    for (const f of document.querySelectorAll('iframe[src]')) pushDoc(documents.iframes, abs(f.getAttribute('src') || ''), 'iframe');
+    for (const f of document.querySelectorAll('form[action]')) pushDoc(documents.forms, abs(f.getAttribute('action') || ''), 'form');
+    for (const m of document.querySelectorAll('meta[http-equiv]')) {
+      if ((m.getAttribute('http-equiv') || '').toLowerCase() !== 'refresh') continue;
+      const mm = (m.getAttribute('content') || '').match(/url\s*=\s*([^;]+)/i);
+      if (mm) pushDoc(documents.meta_refresh, abs(mm[1].trim().replace(/^['"]|['"]$/g, '')), 'refresh');
+    }
+
+    // ---- network: every URL the page actually requested (XHR/fetch/API images
+    // included), from Resource Timing. One pass, no CDP arming.
+    const netSeen = new Set(), network = [];
+    try {
+      for (const e of performance.getEntriesByType('resource')) {
+        const u = e.name;
+        if (!/^https?:/i.test(u) || netSeen.has(u)) continue;
+        netSeen.add(u);
+        if (network.length < LIM) network.push({url: u, type: e.initiatorType || '', transferSize: e.transferSize || 0, duration: Math.round(e.duration || 0)});
+      }
+    } catch (e) {}
+
     return JSON.stringify({
       url: location.href,
       host: host,
-      counts: { internal: inAll.size, external: exAll.size, images: imgSeen.size, videos: vidSeen.size, scanned: n },
+      counts: { internal: inAll.size, external: exAll.size, images: imgSeen.size, videos: vidSeen.size, documents: docSeen.size, network: netSeen.size, scanned: n },
       links: { internal: internal, external: external, other_schemes: other },
       images: images,
-      videos: videos
+      videos: videos,
+      documents: documents,
+      network: network
     });
   } catch (e) { return JSON.stringify({ error: String(e) }); }
 })()"#;
@@ -1438,6 +1492,27 @@ const ASSET_SCAN_JS_TMPL: &str = r#"(() => {
 /// batch wants counts plus a sample, or the reply is megabytes of JSON.
 fn asset_scan_js(limit: usize) -> String {
     ASSET_SCAN_JS_TMPL.replace("__LIM__", &limit.to_string())
+}
+
+/// Every URL the page actually requested, via Resource Timing. This is the
+/// cheap, batchable sibling of `webrain_network op=log` (which needs CDP armed
+/// before navigation): no bodies, but all initiator types and transfer sizes.
+const NETWORK_SCAN_JS_TMPL: &str = r#"(() => {
+  try {
+    const LIM = __LIM__;
+    const seen = new Set(), network = [];
+    for (const e of performance.getEntriesByType('resource')) {
+      const u = e.name;
+      if (!/^https?:/i.test(u) || seen.has(u)) continue;
+      seen.add(u);
+      if (network.length < LIM) network.push({url: u, type: e.initiatorType || '', transferSize: e.transferSize || 0, duration: Math.round(e.duration || 0)});
+    }
+    return JSON.stringify({url: location.href, count: seen.size, network: network});
+  } catch (e) { return JSON.stringify({error: String(e)}); }
+})()"#;
+
+fn network_scan_js(limit: usize) -> String {
+    NETWORK_SCAN_JS_TMPL.replace("__LIM__", &limit.to_string())
 }
 
 /// crawl4ai `PruningContentFilter` borrow: no-query "fit" content extractor.
@@ -1868,7 +1943,7 @@ pub fn map_surface(name: &str, args: &Value) -> Option<(&'static str, Value)> {
 /// Dispatch one tool call. The span carries the FOLDED tool name, so a
 /// `webrain_observe{what:screenshot}` shows up as `webrain_screenshot` in
 /// `RUST_LOG=debug` — the name that actually did the work.
-// Parse Scrapling-style request-quality params from tool args (shared by
+// Parse request-quality params from tool args (shared by
 // navigate + batch). All optional; defaults keep legacy behavior.
 fn nav_opts(args: &Value) -> webrain_core::backends::cdp::NavOpts {
     use webrain_core::backends::cdp::{NavOpts, RetryOn};
@@ -1923,7 +1998,28 @@ fn nav_opts(args: &Value) -> webrain_core::backends::cdp::NavOpts {
             .and_then(|v| v.as_u64())
             .unwrap_or(30_000)
             .max(200),
+        extra_headers: extra_headers_from(args),
     }
+}
+
+/// `extra_headers: {"X-Test": "1"} plus an optional `referer` shortcut, which
+/// is just a `Referer` header. Both are validated in core (CR/LF dropped), so
+/// this only has to collect them deterministically.
+fn extra_headers_from(args: &Value) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    if let Some(map) = args.get("extra_headers").and_then(|v| v.as_object()) {
+        for (k, v) in map {
+            if let Some(v) = v.as_str() {
+                out.push((k.clone(), v.to_string()));
+            }
+        }
+    }
+    if let Some(referer) = args.get("referer").and_then(|v| v.as_str()) {
+        if !referer.is_empty() && !out.iter().any(|(k, _)| k.eq_ignore_ascii_case("referer")) {
+            out.push(("Referer".to_string(), referer.to_string()));
+        }
+    }
+    out
 }
 /// `js` / `interaction` may be a literal expression or `@path` — the convention
 /// `webrain tool` already uses for its args, so a script full of quotes and regexes
@@ -2578,6 +2674,14 @@ async fn call_crawl(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 .get("respect_robots")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
+            let http_only = args
+                .get("http_only")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let seed_from_sitemap = args
+                .get("seed_from_sitemap")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             let allowed: Vec<String> = args
                 .get("allowed_domains")
                 .and_then(|v| v.as_array())
@@ -2605,7 +2709,13 @@ async fn call_crawl(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                         .collect()
                 })
                 .unwrap_or_default();
-            let retry = args.get("retry").and_then(|v| v.as_i64()).unwrap_or(0) as u32;
+            // Clamp to the schema: each retry can wait up to 30 s, so an
+            // unbounded value would turn one crawl into an hours-long stall.
+            let retry = args
+                .get("retry")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0)
+                .clamp(0, 5) as u32;
             let delay_ms = args
                 .get("delay_ms")
                 .and_then(|v| v.as_i64())
@@ -2635,21 +2745,47 @@ async fn call_crawl(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 .and_then(|v| v.as_i64())
                 .unwrap_or(10)
                 .max(1) as usize;
+            // Response cache: replay successful pages from this dir instead of
+            // re-fetching them (development aid; empty/absent = off).
+            let cache_dir = args
+                .get("cache_dir")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .map(std::path::PathBuf::from);
+            // 0 = no expiry (default): a replay stays valid until the file is
+            // deleted, which is what selector work wants.
+            let cache_ttl_secs = args
+                .get("cache_ttl_secs")
+                .and_then(|v| v.as_u64())
+                .filter(|s| *s > 0);
             let concurrency = crate::clamp_concurrency(
                 args.get("concurrency")
                     .and_then(|v| v.as_i64())
                     .unwrap_or(4)
                     .max(1) as usize,
             );
+            // Per-domain cap: 0 = only the global worker count applies. Bounded
+            // like the global one so a typo cannot serialize a wide crawl or
+            // spawn an unbounded in-flight set.
+            let concurrency_per_domain = args
+                .get("concurrency_per_domain")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0)
+                .clamp(0, 32) as usize;
             let spider = SpiderEngine::new(depth, pages)
                 .with_strategy(strategy)
                 .with_same_domain(same_domain)
                 .with_allowed_domains(allowed)
                 .with_discover_only(discover_only)
                 .with_respect_robots(respect_robots)
+                .with_http_only(http_only)
+                .with_sitemap_seed(seed_from_sitemap)
                 .with_keywords(keywords)
                 .with_filters(allow, deny)
                 .with_retry(retry)
+                .with_concurrency_per_domain(concurrency_per_domain)
+                .with_cache_dir(cache_dir)
+                .with_cache_ttl(cache_ttl_secs)
                 .with_delay_ms(delay_ms)
                 .with_crawl_timeout(crawl_timeout)
                 .with_autothrottle(autothrottle, 200, autothrottle_max)
@@ -2657,7 +2793,7 @@ async fn call_crawl(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 .with_concurrency(concurrency)
                 .with_nav_opts(nav_opts(args));
             let t0 = std::time::Instant::now();
-            let mut results = spider.crawl(backend, seed).await;
+            let (mut results, crawl_stats) = spider.crawl_with_stats(backend, seed).await;
             // Opt-in: a paginated or faceted site returns the same template page N
             // times and the caller pays a token for every copy. Keep the first page
             // per visible-text hash. An error page is never dropped — its text is
@@ -2687,10 +2823,25 @@ async fn call_crawl(backend: &CdpBackend, name: &str, args: &Value) -> Value {
             let ok = results.iter().filter(|r| r.page.error.is_none()).count();
             let errs = results.len() - ok;
             let page_ms: u64 = results.iter().map(|r| r.page.duration_ms).sum();
+            // Merge the crawler's own counters (links_*, challenged, retries) into
+            // the stats block the caller already knows, instead of nesting them.
+            let mut stats = json!({
+                "elapsed_ms": total_ms,
+                "pages_ok": ok,
+                "pages_err": errs,
+                "page_ms_total": page_ms,
+            });
+            if let (Some(dst), Ok(serde_json::Value::Object(src))) =
+                (stats.as_object_mut(), serde_json::to_value(&crawl_stats))
+            {
+                for (k, v) in src {
+                    dst.insert(k, v);
+                }
+            }
             json!({
                 "status": "ok", "pages": results.len(), "results": results,
                 "duplicates": duplicates,
-                "stats": {"elapsed_ms": total_ms, "pages_ok": ok, "pages_err": errs, "page_ms_total": page_ms}
+                "stats": stats
             })
         }
         "webrain_sitemap" => {
@@ -3318,16 +3469,25 @@ async fn call_batch(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                             .max(1) as usize;
                         batch_eval(b, urls, &autoschema_js(min), concurrency, opts).await
                     }
-                    // Link/image/video inventory across N URLs. `max` is small by
-                    // default (20) because this is counts-plus-sample: 20 URLs × 300
-                    // internal links would be megabytes of JSON in one reply.
+                    // Link/image/video/document/network inventory across N URLs.
+                    // `max` caps each array; counts stay unbounded.
                     "assets" => {
                         let lim = args
                             .get("max")
                             .and_then(|v| v.as_i64())
-                            .map(|n| n.clamp(1, 500) as usize)
-                            .unwrap_or(20);
+                            .map(|n| n.clamp(1, 2000) as usize)
+                            .unwrap_or(200);
                         batch_eval(b, urls, &asset_scan_js(lim), concurrency, opts).await
+                    }
+                    // All URLs each page actually requested (Resource Timing), no
+                    // CDP arming and no response bodies. Composes across N URLs.
+                    "network" => {
+                        let lim = args
+                            .get("max")
+                            .and_then(|v| v.as_i64())
+                            .map(|n| n.clamp(1, 5000) as usize)
+                            .unwrap_or(1000);
+                        batch_eval(b, urls, &network_scan_js(lim), concurrency, opts).await
                     }
                     _ => batch_fetch(b, urls, concurrency, opts).await,
                 }
@@ -3879,14 +4039,32 @@ async fn call_media(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                             "links" => {
                                 o.remove("images");
                                 o.remove("videos");
+                                o.remove("documents");
+                                o.remove("network");
                             }
                             "images" => {
                                 o.remove("links");
                                 o.remove("videos");
+                                o.remove("documents");
+                                o.remove("network");
                             }
                             "videos" => {
                                 o.remove("links");
                                 o.remove("images");
+                                o.remove("documents");
+                                o.remove("network");
+                            }
+                            "documents" => {
+                                o.remove("links");
+                                o.remove("images");
+                                o.remove("videos");
+                                o.remove("network");
+                            }
+                            "network" => {
+                                o.remove("links");
+                                o.remove("images");
+                                o.remove("videos");
+                                o.remove("documents");
                             }
                             _ => {}
                         }
@@ -4861,6 +5039,50 @@ mod surface_tests {
             orphans.is_empty(),
             "advertised but dispatched nowhere: {orphans:?}"
         );
+    }
+}
+
+#[cfg(test)]
+mod header_tests {
+    use super::extra_headers_from;
+    use serde_json::json;
+
+    /// `extra_headers` is an untyped JSON object from the model: non-string
+    /// values must be dropped rather than stringified into `"2"`, and the
+    /// `referer` shortcut must never duplicate an explicit `Referer`.
+    #[test]
+    fn extra_headers_collects_strings_and_the_referer_shortcut() {
+        let args = json!({
+            "extra_headers": {"X-A": "1", "X-B": 2},
+            "referer": "https://example.com/"
+        });
+        let mut got = extra_headers_from(&args);
+        got.sort();
+        assert_eq!(
+            got,
+            vec![
+                ("Referer".to_string(), "https://example.com/".to_string()),
+                ("X-A".to_string(), "1".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn explicit_referer_in_the_map_wins_over_the_shortcut() {
+        let args = json!({
+            "extra_headers": {"referer": "https://from-map/"},
+            "referer": "https://shortcut/"
+        });
+        let got = extra_headers_from(&args);
+        assert_eq!(got.len(), 1, "no duplicate Referer header");
+        assert_eq!(got[0].1, "https://from-map/");
+    }
+
+    #[test]
+    fn absent_or_empty_input_yields_no_headers() {
+        assert!(extra_headers_from(&json!({})).is_empty());
+        assert!(extra_headers_from(&json!({"referer": ""})).is_empty());
+        assert!(extra_headers_from(&json!({"extra_headers": {}})).is_empty());
     }
 }
 

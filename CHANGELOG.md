@@ -9,6 +9,122 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 _No unreleased changes yet._
 
+## [0.22.0] - 2026-11-29
+
+> Crawl resilience, domain link discovery, and a chat whose history and jobs survive a closed tab.
+
+### Added
+
+- **chat: a background job that ends with no tab open is still recorded.** The exit
+  announcement only reached the event bus, so a job that finished while the page was
+  closed — or while a different chat was on screen — left nothing but a row in a
+  process-local registry, and a restart forgot it entirely. Every job row the list
+  renders (command, pid, exit code, byte count, output tail) is now written to a `jobs`
+  table before the announcement is broadcast, and `GET /jobs` merges stored rows whose
+  id the live registry no longer has. A run killed by the OS or an unexpected crash
+  still loses its pipe output — the process and its buffer are gone — but any job that
+  *finishes* while the server runs survives the tab, the switch and the restart. Pinned
+  by `a_finished_job_is_recorded_once_and_survives_a_restart`.
+- **chat history: a turn that ends without a final message is committed, not stranded.**
+  Stopping a turn, an interrupted tool, or a model error all end the stream with no
+  `assistant.message`, which left the draft unsaved until the next boot — the text was
+  durable but invisible in the chat that produced it. `assistant.idle`, `session.idle`
+  and `agent.interrupted` now flush it into a message immediately (same idempotent
+  `flush_drafts` path, so a reply that already committed is not appended twice).
+- **chat history: a turn in flight is written as it streams.** `assistant.message`
+  arrives once, at the END of a turn, so killing the process mid-answer threw the whole
+  reply away. The session reader now keeps a draft — one row per conversation, replaced
+  in place, **at most once a second regardless of token rate** — and clears it the
+  moment the final message is appended. What a kill can now cost is the last second of
+  text, not the answer. The draft is recovered into a message at boot
+  (`flush_drafts(None)`, idempotent: a draft equal to the last assistant message was a
+  turn that committed and died before the clear, and is only cleared) and before a chat
+  is evicted from the live map, which is the one path where a background continuation
+  could still be cut off. A deleted conversation takes its draft with it.
+  Pinned by `a_draft_becomes_a_message_once_and_is_then_gone`.
+- **chat: a reconnect mid-answer resumes from the draft.** `GET /events?convo=` sends
+  one `webrain.resume` frame carrying the text this turn has produced so far, before any
+  live frame, and the page paints it. That replaces the idea of an event log: the draft
+  is already the authoritative "what has been said", it survives a kill as well as a
+  reconnect, and nothing has to be retained per subscriber in memory. Pinned by
+  `a_conversations_stream_only_carries_its_own_frames`.
+
+- **Link discovery: sitemap-seeded and browserless crawls, plus a full asset
+  inventory.** `webrain_crawl mode=spider` accepts `seed_from_sitemap` (seed the
+  frontier from robots.txt/sitemap.xml, falling back to the seed URL) and
+  `http_only` (pooled HTTP GET + `scraper` for `<a>/<area>`, no tab and no JS —
+  the fast path for static sites). `webrain_assets` now also returns
+  `documents` (stylesheets, scripts, preloads, iframes, forms, meta-refresh,
+  manifest) and `network` (Resource Timing: every URL the page requested, with
+  initiator type/transfer size), and its CSS-background pass scans a bounded,
+  visible candidate set instead of every node. `webrain_batch op=assets` gained
+  the same fields (per-array default 200, max 2000), and the new
+  `webrain_batch op=network` collects requested URLs across many pages without
+  CDP network arming. A bundled **`domain-links`** skill covers sitemap-first,
+  no-sitemap, internal/external, media/documents/network and link-audit recipes.
+
+### Changed
+
+- **chat history: the transcript is stored compressed, and an unchanged save writes
+  nothing.** The page rewrites the whole 400-row array every 1.2 s while a turn streams,
+  and that body is the same dozen JSON keys repeated — about tenfold deflation. It is now
+  gzipped at the fast level and stored as a BLOB when that is smaller (a one-row
+  transcript stays plain, so nothing got slower for small chats), and the upsert carries
+  `WHERE transcript.body != excluded.body`, so a debounced save that changed nothing
+  costs no WAL record and no fsync. Decoding keys off the gzip magic, so a transcript
+  written before this change still opens — no migration. Pinned by
+  `a_transcript_compresses_round_trips_and_skips_identical_writes`, which also asserts a
+  200-row body lands at under half its JSON size.
+
+- `webrain_crawl` frontier canonicalisation now removes tracking/campaign
+  parameters (`utm_*`, `fbclid`, `gclid`, `mc_cid`, …) before dedupe, so one page
+  reached with different campaign tags is crawled once. Sitemap and HTTP-only
+  crawls share the same seeded frontier and the same filters.
+
+### Fixed
+
+- **mcp: the tool surface's `json!` literal no longer overflows the macro budget.**
+  `list_tools` is one nested map for every schema, and the crawl knobs push the
+  128-level default recursion limit over the edge — the crate stopped compiling on
+  `recursion_limit reached while expanding json_internal!`. The crate budget is 256
+  rather than flattening the literal, which would hide the schema's shape.
+- **chat: one event stream per conversation.** `/events` is a server-wide broadcast, so
+  every tab received every chat's frames and the page filtered them itself — anything it
+  did not recognise landed in whichever chat was on screen. `GET /events?convo=` now
+  narrows the stream on the server (`convo_prefix`, pinned by
+  `a_conversations_stream_only_carries_its_own_frames`), and the page opens one stream
+  per conversation, reopening when `current` moves. Four frames the turn emits itself —
+  `webrain.model`, both `webrain.error`s and `webrain.usage` — went out with no `convo`
+  at all; they are built with `card_frame` now, which is what let another chat's model
+  line and bill paint into the chat being read.
+- **chat: a new conversation no longer opens "working".** `GET /sessions` reported
+  `busy` from `shared.chat(&convo)`, which falls back to the PRIMARY chat for a
+  conversation that has never run here — so the flag belonged to a different chat, and
+  a brand-new one opened under the previous one's turn. It is now read from that
+  conversation's own row, and `processing` is only asked of a conversation that has a
+  session. `loadSessions()` stops trusting the summary scalar for the same reason: it
+  raises `busy` from the row of the thread on screen, and a turn that ends in the chat
+  this page was showing releases the composer even when the frame arrives after a
+  switch.
+
+### Fixed (history durability)
+
+- **chat history: a store that cannot open now says so.** `Store::open_at` returned
+  `None` on any failure — unwritable directory, locked or corrupt database — and the
+  chat then ran memory-only with no word about it, so every message died with the
+  process. Each failure now names the step that failed. Beside `journal_mode=WAL` it
+  sets `synchronous=FULL` explicitly, so a committed message survives a power cut
+  instead of depending on the build's default; a failed message insert is reported
+  rather than dropped (`let _ = …` was the whole error path); a poisoned lock recovers
+  instead of silently skipping every later write; and `save_rows` refuses to replace a
+  saved transcript with `[]`, because the page writes that array whole and an empty one
+  cannot be told apart from a read that failed.
+- **chat history: the instruments report their own failure.** `record_turn`,
+  `save_context` and `save_settings` returned a `bool` whose only reader logged
+  `saved: false`, so a row that never landed left a reopened turn showing a column of
+  dashes with nothing saying why. Each now names the conversation and the row it could
+  not write.
+
 ## [0.21.0] - 2026-11-27
 
 > Per-conversation chat sessions, the DeepSeek Harness bundle, and static-musl builds without `chat`.
@@ -30,6 +146,89 @@ _No unreleased changes yet._
   itself; `'1'` in a row override restores the shim. Bundle `0.1.2`.
 
 ### Changed
+- **crawl: a host's own `Crawl-delay` now applies to that host.** Enforcing
+  robots per origin was incomplete while the politeness delay still came from
+  the seed: a slow stranger and a fast seed were paced by the same number. The
+  per-request delay is now `max(caller delay, seed floor, target origin floor)`
+  on both crawl paths, so an origin asking for 2 s is honoured even when the
+  seed asks for 0.2 s — and an explicit 3 s from the caller is never lowered.
+  Three-case unit test covers the composition.
+- **crawl: `cache_ttl_secs` bounds a replay cache's age.** `cache_dir` entries
+  never expired by default — right for one selector session, wrong once the cache
+  outlives a deploy. A TTL turns an older entry into a miss, deletes the file so
+  the refetch replaces it cleanly, and still reports through
+  `cache_hits`/`cache_misses`. `0`/omitted keeps the previous never-expire
+  behaviour. Test writes an aged entry, proves the miss and the file removal, and
+  that `TTL=0` still serves.
+- **crawl: robots are enforced per origin, not per crawl.** A cross-host crawl
+  (`same_domain:false`) used to fetch robots.txt once for the seed and apply that
+  policy to every host it reached — blocking a stranger's pages by the seed's
+  rules, or ignoring a stranger's `Disallow` entirely. Rules are now resolved at
+  **claim time** for the URL's own origin and cached per origin for the rest of
+  the crawl; the seed origin is pre-seeded, so a single-host crawl behaves as
+  before. Enqueue-time robots filtering is gone: a link's origin is only known
+  when it is about to load. Tests cover two stub origins with different
+  policies resolving independently, and a cached answer still served after both
+  servers are gone.
+- **navigate / batch / crawl: per-request headers.** `extra_headers` (object)
+  and its `referer` shortcut are applied with `Network.setExtraHTTPHeaders`
+  before every navigation, merged with the browser's own header set. They are
+  re-sent on each navigation and an empty list clears them, so one page's
+  `Referer`/`X-*` cannot leak into the next page on a reused tab (CDP keeps the
+  set sticky per session). Names/values containing CR/LF, a colon or spaces are
+  dropped instead of forwarded — a CR/LF in a value is a request-splitting
+  attempt, and a header object is a JSON boundary, not a header boundary.
+  Verified against an echo endpoint: `X-Webrain-Test` + `Referer` present on the
+  first navigation and absent on the next one that sent no headers.
+- **crawl: `cache_dir` replays stored pages while iterating.** Successful pages
+  (title, text, links) are written as one JSON per URL — atomic temp-file +
+  rename — and a later run serves them from disk instead of the network: no
+  fetch, no polite delay, no retry budget spent. Failures are never cached
+  (replaying a transient error would look like a site that is still down), and
+  an entry whose stored URL differs from the requested one is ignored rather
+  than trusted. The stats block reports `cache_hits`/`cache_misses`. Verified on
+  a 3-page crawl: first run 3 misses / 3.2 s, second run **3 hits / 0.3 s**.
+- **crawl: per-domain concurrency cap.** New `concurrency_per_domain`
+  (0–32, default `0` = off) bounds in-flight requests to a single host while the
+  global `concurrency` still governs the worker count — so a crawl of many hosts
+  can stay wide while one host is held to e.g. 2. The claim decision and the
+  counter bump happen under the same lock, which is what stops the cap from
+  overshooting; a URL that cannot start stays in the frontier (skipped, never
+  dropped) and the next finishing worker picks it up. DFS still consumes from the
+  back, so the cap does not silently reorder the crawl. Verified live: six
+  same-domain links at `concurrency:3`, `concurrency_per_domain:1` → 6 pages in
+  6.3 s, no stall, `pages_ok:6`.
+- **crawl: the stats block now explains the crawl, not just its size.** Beside
+  `pages_ok`/`pages_err` the reply carries `links_seen`, `links_offsite`,
+  `links_filtered`, `links_robots`, `links_duplicate`, `challenged` and
+  `retries`. A page that ended as a gate is counted in `challenged` (its error
+  is `challenge: <kind>`), skipped links say *which* filter dropped them, and
+  `retries` makes the backoff budget visible. Both crawl paths update the same
+  `CrawlStats`, the parallel one under the shared lock, so a concurrent crawl
+  reports identical counters to a serial one. Verified live: `links_seen:1`,
+  `links_offsite:1` on a seed whose only link leaves the domain.
+- **crawl: a blocked page is retried instead of recorded as content.** The
+  `retry` budget now covers both load failures and anti-bot challenge pages:
+  500 ms → 1 s → 2 s → 4 s (cap 30 s), raised to the origin's `Retry-After`
+  when it sends one (delay-seconds or HTTP-date). A page still blocked after the
+  budget is recorded with `error: "challenge: <kind>"`, so stats keep counting
+  it as failed while the gate page itself is not mistaken for data. Both crawl
+  paths share the policy; the parallel path now classifies a block with the same
+  detector as the serial path. `retry` is clamped to 0–5 (each attempt can wait
+  up to 30 s). Four unit tests cover the backoff curve, both `Retry-After`
+  formats, epoch conversion, and a live 429 stub that proves the header is read.
+- **crawl: `respect_robots` now applies a real robots policy.** `Allow` and
+  `Disallow` are matched on PATH+QUERY with longest-match precedence (`Allow`
+  wins an equal-length tie), `*` wildcards and a trailing `$` anchor are
+  supported, and `Crawl-delay` / `Request-rate` become a politeness floor under
+  `delay_ms` (a floor, never an override — an explicit 2 s delay is not lowered
+  to a 0.5 s `Crawl-delay`). Before this, the crawler read only lowercase
+  `Disallow:` prefixes: an `Allow:` carve-out inside a blocked tree was ignored,
+  and `Crawl-delay`/`Request-rate` had no effect at all. Both the serial and the
+  parallel crawl paths now share one `RobotsRules` parser, so their decisions
+  cannot drift. Six unit tests cover carve-outs, other-agent groups,
+  wildcards/anchors, a blank `Disallow`, the delay floor, and the floor-vs-delay
+  precedence. Verified end to end with `webrain_crawl` (`respect_robots:true`).
 - **chat: one runtime session per conversation.** Every conversation now owns
   its runtime session, live state, busy flag, settings, approval cards and
   uploads, so two chats can work concurrently instead of sharing a single
@@ -5492,22 +5691,22 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   path too — it was silently forced onto the HTTP engine, so the advertised
   yt-dlp engine was dead over HTTP. One shared `engines::download_ytdlp`
   implementation serves both the stdio and HTTP transports.
-- **core/mcp**: `webrain_spider` gains Scrapling `AutoThrottle` — adaptive
+- **core/mcp**: `webrain_spider` gains `AutoThrottle` — adaptive
   per-domain delay tuned from observed latency (speeds up on fast servers,
   doubles on a blocked/error page, capped at `autothrottle_max_ms`, floored at
   `delay_ms`). Never guess a delay again.
-- **core/mcp**: `webrain_spider` gains Scrapling `crawldir` checkpoint/resume —
+- **core/mcp**: `webrain_spider` gains `crawldir` checkpoint/resume —
   persists `{queue, seen}` every N pages; a later crawl with the same `crawldir`
   resumes from where it stopped. Checkpoint deleted on a clean (queue-drained)
   finish, kept when the crawl is capped/timed-out so resume continues.
 - **core/mcp**: `webrain_spider` returns a `stats` block `{elapsed_ms,
   pages_ok, pages_err, page_ms_total}` — consistent with the batch stats block.
 - **core/mcp**: `webrain_sitemap` tool — discover crawlable URLs from a site's
-  sitemap (spider-rs `crawl_sitemap` / Scrapling `SitemapSpider`). Follows
+  sitemap (spider-rs `crawl_sitemap` / `SitemapSpider`). Follows
   robots.txt `Sitemap:` → sitemap_index.xml → leaf sitemaps → every `<loc>`.
   Pure HTTP via the pooled agent, zero new deps (regex `<loc>` parse). Feed the
   returned URLs into `webrain_batch`/`webrain_spider` for a full crawl.
-- **core/mcp**: `webrain_spider` gains Scrapling/spider-rs features:
+- **core/mcp**: `webrain_spider` gains spider-rs features:
   `allow`/`deny` URL regex filters (LinkExtractor `allow`/`deny`,
   spider-rs whitelist/blacklist), `retry` (re-fetch failed pages, 200ms backoff),
   `delay_ms` (polite crawl), and `crawl_timeout_secs` (hard wall-clock cap).
@@ -5531,7 +5730,7 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   offset shortcut for load-more/infinite pages (fastest path, dedupe sliding
   windows), the async-eval-on-obscura null caveat (use `op=interact`), and the
   obscura Docker `--host 0.0.0.0` requirement.
-- **core**: adaptive selectors (Scrapling-style `adaptive=True`) — `webrain_extract_json`
+- **core**: adaptive selectors ( `adaptive=True`) — `webrain_extract_json`
   gains `adaptive: bool`. When the base selector matches 0 items (site redesigned / class
   renamed), the extractor auto-relocates to elements that still contain ≥2 of the field
   selectors, keeping only the deepest (row-level) candidates. Zero-LLM structural
@@ -5622,7 +5821,7 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   backend 2.0s warm, multi-backend (2 Chrome) 2.3s — same throughput expected
   (single-backend already parallelizes tabs); multi-backend's win is isolation,
   not raw speed.
-- **navigate/batch**: request-quality params (Scrapling-style) — `disable_resources`
+- **navigate/batch**: request-quality params () — `disable_resources`
   (block font/image/media/stylesheet), `network_idle`, `wait_selector` +
   `wait_selector_state` (attached|visible|hidden|detached), `css_selector`
   narrowing. Threaded through ONE shared root (`navigate_opts` +
@@ -5853,7 +6052,9 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
 - **core**: regex `url` pattern unterminated-char-literal build error.
 - **core**: open-tab double-load (tab opened blank, then navigated once).
 
-[Unreleased]: https://github.com/prokopis3/webrain/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/prokopis3/webrain/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/prokopis3/webrain/compare/v0.21.0...v0.22.0
+[0.21.0]: https://github.com/prokopis3/webrain/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/prokopis3/webrain/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/prokopis3/webrain/compare/v0.17.1...v0.19.0
 [0.17.1]: https://github.com/prokopis3/webrain/compare/v0.17.0...v0.17.1

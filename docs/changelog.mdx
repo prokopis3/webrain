@@ -14,6 +14,71 @@ All notable changes, in reverse chronological order. The full version lives in
 
 _No unreleased changes yet._
 
+## v0.22.0
+
+<p className="text-[#888] text-sm">2026-11-29 — crawl resilience, domain link discovery, and a chat whose history and jobs survive a closed tab</p>
+
+### Added
+
+- **chat**: a background job that ends with no tab open is still recorded. The exit
+  announcement only reached the event bus, so a job that finished while the page was
+  closed — or while another chat was on screen — left nothing but a process-local
+  registry row, and a restart forgot it. Every row the job list renders (command, pid,
+  exit code, saved bytes, output tail) is written to a `jobs` table before the
+  announcement goes out, and `GET /jobs` merges stored rows the live registry no longer
+  has. Output from a run the OS killed is still gone — the process took its buffer with
+  it — but any job that *finishes* while the server runs survives the tab, the switch
+  and the restart.
+
+### Changed
+
+- **chat history**: the transcript is stored compressed and an unchanged save writes
+  nothing. The page rewrites the whole 400-row array every 1.2 s while a turn streams,
+  and that body is the same dozen JSON keys repeated — about tenfold deflation. It is
+  gzipped at the fast level and stored as a BLOB when smaller (a one-row transcript
+  stays plain), and the upsert carries `WHERE body != excluded.body`, so a debounced
+  save that changed nothing costs no WAL record and no fsync. Decoding keys off the
+  gzip magic, so a transcript written before this change still opens — no migration.
+
+### Fixed
+
+- **chat history**: a turn in flight is written as it streams. `assistant.message`
+  arrives once, at the end of a turn, so killing the process mid-answer threw the whole
+  reply away. The reader now keeps a draft — one row per conversation, replaced in
+  place, at most once a second regardless of token rate — and clears it the moment the
+  final message lands. A kill now costs at most the last second of text. The draft is
+  recovered into a message at boot and before a chat is evicted (idempotent, so a turn
+  that committed before dying is not appended twice), and a deleted conversation takes
+  its draft with it.
+- **chat history**: a turn that ends without a final message is committed, not stranded.
+  Stopping a turn, an interrupted tool or a model error all end the stream with no
+  `assistant.message`, which left the draft on disk but invisible in the chat that
+  produced it until the next boot. `assistant.idle`, `session.idle` and
+  `agent.interrupted` flush it into a message immediately, through the same idempotent
+  path, so a reply that already landed is not appended twice.
+- **chat**: a reconnect mid-answer resumes from that draft — `GET /events?convo=` sends
+  one `webrain.resume` frame with the text so far before any live frame. No event log is
+  needed: the draft already survives both a kill and a reconnect.
+- **chat**: one event stream per conversation. `/events` was a server-wide broadcast, so
+  every tab received every chat's frames and filtered them itself — anything it did not
+  recognise landed in whichever chat was open. `GET /events?convo=` now narrows the
+  stream on the server and the page opens one per conversation, reopening when you
+  switch. The four frames a turn builds itself (`webrain.model`, both `webrain.error`s,
+  `webrain.usage`) carried no `convo` at all and are tagged now — that is how another
+  chat's model line and bill painted into the chat you were reading.
+- **chat**: a new conversation no longer opens "working". `GET /sessions` answered
+  `busy` from `shared.chat(&convo)`, which falls back to the **primary** chat for a
+  conversation that has never run — the flag belonged to a different chat. It is read
+  from that conversation's own row now, and `processing` is only asked of a
+  conversation that has a session.
+- **chat history**: a store that cannot open now says so. `Store::open_at` returned
+  `None` on any failure — unwritable directory, locked or corrupt database — and the
+  chat then ran memory-only with no word about it, so every message died with the
+  process. Each failure names the step that failed, `synchronous=FULL` is set beside
+  `journal_mode=WAL` so a committed message survives a power cut, a failed insert is
+  reported instead of dropped, a poisoned lock recovers instead of skipping every later
+  write, and `save_rows` refuses to replace a saved transcript with `[]`.
+
 ## v0.21.0
 
 <p className="text-[#888] text-sm">2026-11-27 — per-conversation runtime sessions, the DeepSeek Harness bundle, and static-musl builds without chat</p>
@@ -43,6 +108,15 @@ _No unreleased changes yet._
 <p className="text-[#888] text-sm">2026-11-24 — batch over HTTP, a context that survives a restart, and a composer you can resize</p>
 
 ### Added
+
+- **link discovery**: `webrain_crawl` gained `seed_from_sitemap` (robots/sitemap
+  first) and `http_only` (pooled HTTP + `scraper`, no tab/JS); `webrain_assets`
+  now returns `documents` and `network` and scans CSS backgrounds over a bounded
+  visible candidate set; `webrain_batch op=assets` carries the same fields
+  (default 200/array, max 2000) and the new `op=network` returns every URL each
+  page requested (Resource Timing). The bundled **`domain-links`** skill has the
+  sitemap-first and no-sitemap recipes for internal, external, media, document
+  and network links.
 
 - **chat**: the composer's field resizes. A handle on its own top edge drags it taller
   (arrow keys step it too), clamped to one row and `min(420px, 55vh)` and remembered per
