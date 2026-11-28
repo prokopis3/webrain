@@ -27,6 +27,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reconnect, and nothing has to be retained per subscriber in memory. Pinned by
   `a_conversations_stream_only_carries_its_own_frames`.
 
+### Changed
+
+- **chat history: the transcript is stored compressed, and an unchanged save writes
+  nothing.** The page rewrites the whole 400-row array every 1.2 s while a turn streams,
+  and that body is the same dozen JSON keys repeated — about tenfold deflation. It is now
+  gzipped at the fast level and stored as a BLOB when that is smaller (a one-row
+  transcript stays plain, so nothing got slower for small chats), and the upsert carries
+  `WHERE transcript.body != excluded.body`, so a debounced save that changed nothing
+  costs no WAL record and no fsync. Decoding keys off the gzip magic, so a transcript
+  written before this change still opens — no migration. Pinned by
+  `a_transcript_compresses_round_trips_and_skips_identical_writes`, which also asserts a
+  200-row body lands at under half its JSON size.
+
 ### Fixed
 
 - **chat: one event stream per conversation.** `/events` is a server-wide broadcast, so
@@ -87,6 +100,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   itself; `'1'` in a row override restores the shim. Bundle `0.1.2`.
 
 ### Changed
+- **navigate / batch / crawl: per-request headers.** `extra_headers` (object)
+  and its `referer` shortcut are applied with `Network.setExtraHTTPHeaders`
+  before every navigation, merged with the browser's own header set. They are
+  re-sent on each navigation and an empty list clears them, so one page's
+  `Referer`/`X-*` cannot leak into the next page on a reused tab (CDP keeps the
+  set sticky per session). Names/values containing CR/LF, a colon or spaces are
+  dropped instead of forwarded — a CR/LF in a value is a request-splitting
+  attempt, and a header object is a JSON boundary, not a header boundary.
+  Verified against an echo endpoint: `X-Webrain-Test` + `Referer` present on the
+  first navigation and absent on the next one that sent no headers.
 - **crawl: `cache_dir` replays stored pages while iterating.** Successful pages
   (title, text, links) are written as one JSON per URL — atomic temp-file +
   rename — and a later run serves them from disk instead of the network: no
