@@ -536,6 +536,75 @@ still code inside the fence</code></pre>
         let r = super::RobotsRules::parse("User-agent: *\nCrawl-delay: 0.2\n");
         assert_eq!(2000u64.max(r.delay_floor_ms()), 2000);
     }
+
+    #[test]
+    fn retry_backoff_grows_then_caps() {
+        assert_eq!(super::retry_backoff_ms(0), 500);
+        assert_eq!(super::retry_backoff_ms(1), 1_000);
+        assert_eq!(super::retry_backoff_ms(3), 4_000);
+        assert_eq!(super::retry_backoff_ms(6), 30_000); // 32 s capped
+        assert_eq!(super::retry_backoff_ms(20), 30_000); // shift must not overflow
+    }
+
+    #[test]
+    fn retry_after_parses_seconds_and_http_date() {
+        let now = 1_445_412_000; // 2015-10-21T06:20:00Z
+        assert_eq!(super::parse_retry_after("120", now), Some(120_000));
+        // Same instant the header names (+8 min in the future).
+        assert_eq!(
+            super::parse_retry_after("Wed, 21 Oct 2015 07:28:00 GMT", now),
+            Some(480_000)
+        );
+        // A date already in the past must not produce a negative wait.
+        assert_eq!(
+            super::parse_retry_after("Wed, 21 Oct 2015 07:28:00 GMT", now + 100_000),
+            Some(0)
+        );
+        assert_eq!(super::parse_retry_after("later", now), None);
+        assert_eq!(super::parse_retry_after("  ", now), None);
+    }
+
+    #[test]
+    fn http_date_epoch_is_correct() {
+        assert_eq!(
+            super::parse_http_date_epoch("Sun, 06 Nov 1994 08:49:37 GMT"),
+            Some(784_111_777)
+        );
+        assert_eq!(
+            super::parse_http_date_epoch("Wed, 21 Oct 2015 07:28:00 GMT"),
+            Some(1_445_412_480)
+        );
+        assert_eq!(super::parse_http_date_epoch("not a date"), None);
+        assert_eq!(
+            super::parse_http_date_epoch("Wed, 99 Oct 2015 07:28:00 GMT"),
+            None
+        );
+    }
+
+    #[test]
+    fn retry_after_ms_reads_a_live_retry_after_header() {
+        // A real HEAD against a 429 stub: proves the probe reads the header, not
+        // just the parser. std listener + one-shot thread, no test framework.
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            if let Ok((mut sock, _)) = listener.accept() {
+                let mut buf = [0u8; 1024];
+                let _ = sock.read(&mut buf);
+                let _ = sock.write_all(
+                    b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 2\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
+            }
+        });
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let got = rt.block_on(super::retry_after_ms(&format!("http://{addr}/throttled")));
+        let _ = server.join();
+        assert_eq!(got, Some(2_000));
+    }
 }
 
 /// Spider engine: BFS, DFS, or BestFirst crawler (crawl4ai deep-crawl strategies).
@@ -679,6 +748,105 @@ fn robots_path(link: &str) -> String {
             p
         })
         .unwrap_or_else(|_| link.to_ascii_lowercase())
+}
+
+/// Backoff for the Nth retry of a page that failed or came back blocked.
+/// 500 ms, 1 s, 2 s, 4 s … capped at 30 s. Deterministic on purpose: the crawl
+/// is already paced per domain, and a jittered curve cannot be asserted in a
+/// unit test.
+fn retry_backoff_ms(attempt: u32) -> u64 {
+    const BASE: u64 = 500;
+    const CAP: u64 = 30_000;
+    BASE.saturating_mul(1u64 << attempt.min(6)).min(CAP)
+}
+
+fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * i64::from(mp) + 2) / 5 + i64::from(d) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// `Retry-After` in either RFC 9309 form: delay-seconds (`120`) or an
+/// IMF-fixdate (`Wed, 21 Oct 2015 07:28:00 GMT`). Returns milliseconds to wait,
+/// clamped at 0 for a date already in the past.
+fn parse_retry_after(value: &str, now_epoch: u64) -> Option<u64> {
+    let v = value.trim();
+    if v.is_empty() {
+        return None;
+    }
+    if let Ok(secs) = v.parse::<u64>() {
+        return Some(secs.saturating_mul(1000));
+    }
+    parse_http_date_epoch(v).map(|epoch| epoch.saturating_sub(now_epoch).saturating_mul(1000))
+}
+
+/// Epoch seconds for an IMF-fixdate (`Sun, 06 Nov 1994 08:49:37 GMT`), or
+/// `None` when the string is not one. Hand-rolled so the crawler needs no date
+/// dependency; the format is fixed-width and case-insensitive by month name.
+fn parse_http_date_epoch(s: &str) -> Option<u64> {
+    let parts: Vec<&str> = s.split_whitespace().collect();
+    if parts.len() < 5 {
+        return None;
+    }
+    // ["Wed,", "21", "Oct", "2015", "07:28:00", "GMT"] — the weekday and the
+    // trailing zone are ignored (the format only ever carries GMT/UTC).
+    let day: u32 = parts[1].parse().ok()?;
+    let month = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ]
+    .iter()
+    .position(|m| m.eq_ignore_ascii_case(&parts[2]))? as u32
+        + 1;
+    let year: i64 = parts[3].parse().ok()?;
+    let mut hms = parts[4].split(':');
+    let hour: u64 = hms.next()?.parse().ok()?;
+    let min: u64 = hms.next()?.parse().ok()?;
+    let sec: u64 = hms.next()?.parse::<u64>().ok()?;
+    if !(1..=31).contains(&day) || hour > 23 || min > 59 || sec > 60 {
+        return None;
+    }
+    let days = days_from_civil(year, month, day);
+    let secs = days * 86_400 + i64::try_from(hour * 3600 + min * 60 + sec).ok()?;
+    u64::try_from(secs).ok()
+}
+
+/// Probe a blocked URL for `Retry-After` (HEAD, pooled agent, no browser).
+/// The page itself already told the browser the status; this only reads the
+/// header cheaply so the retry can wait exactly as long as the origin asked.
+async fn retry_after_ms(url: &str) -> Option<u64> {
+    let url = url.to_string();
+    tokio::task::spawn_blocking(move || {
+        // ureq 3 treats 4xx/5xx as errors by default, which would discard the
+        // very header we are here for — the 429 response. Ask for the response
+        // object regardless of status.
+        let resp = browser_req(
+            browser_agent()
+                .head(&url)
+                .config()
+                .http_status_as_error(false)
+                .build(),
+        )
+        .call()
+        .ok()?;
+        let raw = resp
+            .headers()
+            .get("retry-after")?
+            .to_str()
+            .ok()?
+            .to_string();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_secs();
+        parse_retry_after(&raw, now)
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 #[derive(Debug, Clone)]
@@ -1210,10 +1378,32 @@ impl SpiderEngine {
                     error: Some("unreached".into()),
                     duration_ms: 0,
                 };
-                let mut attempts = 0;
+                let mut attempts = 0u32;
                 loop {
                     match browser.navigate_opts(&url, &self.nav_opts).await {
                         Ok(state) => {
+                            // A challenge page is a **blocked** response, not a
+                            // successful fetch: back off (honouring Retry-After
+                            // when the origin sent one) and try again while the
+                            // retry budget lasts, instead of crawling the gate.
+                            if let Some(kind) = &state.challenge {
+                                if attempts < self.retry {
+                                    let wait = retry_backoff_ms(attempts)
+                                        .max(retry_after_ms(&url).await.unwrap_or(0));
+                                    attempts += 1;
+                                    tokio::time::sleep(std::time::Duration::from_millis(wait))
+                                        .await;
+                                    continue;
+                                }
+                                page_result = PageResult {
+                                    url: url.clone(),
+                                    title: Some(state.title.clone()),
+                                    content: Some(state.text.chars().take(3000).collect()),
+                                    error: Some(format!("challenge: {kind}")),
+                                    duration_ms: start.elapsed().as_millis() as u64,
+                                };
+                                break;
+                            }
                             page_result = PageResult {
                                 url: url.clone(),
                                 title: Some(state.title.clone()),
@@ -1224,13 +1414,15 @@ impl SpiderEngine {
                             break;
                         }
                         Err(e) => {
-                            attempts += 1;
-                            if attempts > self.retry {
+                            if attempts >= self.retry {
                                 page_result.error = Some(e.to_string());
                                 page_result.duration_ms = start.elapsed().as_millis() as u64;
                                 break;
                             }
-                            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                            let wait = retry_backoff_ms(attempts)
+                                .max(retry_after_ms(&url).await.unwrap_or(0));
+                            attempts += 1;
+                            tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
                         }
                     }
                 }
@@ -1539,6 +1731,13 @@ impl SpiderEngine {
                         .unwrap_or("")
                         .to_string();
                 }
+                // Gated page = blocked response. Fail the attempt so the retry
+                // loop backs off (and honours Retry-After) instead of recording
+                // the challenge page as crawled content. Same classifier the
+                // serial path uses, so both paths agree on what a block is.
+                if let Some(kind) = crate::browser::detect_antibot(&title, &text) {
+                    anyhow::bail!("challenge: {kind}");
+                }
                 Ok((title, text))
             }
             .await;
@@ -1554,13 +1753,15 @@ impl SpiderEngine {
                     break;
                 }
                 Err(e) => {
-                    attempts += 1;
-                    if attempts > self.retry {
+                    if attempts >= self.retry {
                         page.error = Some(e.to_string());
                         page.duration_ms = start.elapsed().as_millis() as u64;
                         break;
                     }
-                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                    let wait =
+                        retry_backoff_ms(attempts).max(retry_after_ms(url).await.unwrap_or(0));
+                    attempts += 1;
+                    tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
                 }
             }
         }

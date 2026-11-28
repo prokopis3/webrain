@@ -1037,7 +1037,7 @@ pub fn list_tools() -> Vec<Value> {
                 "keywords": {"type": "array", "items": {"type": "string"}, "description": "spider bestfirst: relevance keywords"},
                 "allow": {"type": "array", "items": {"type": "string"}, "description": "spider: only follow URLs matching these regexes"},
                 "deny": {"type": "array", "items": {"type": "string"}, "description": "spider: skip URLs matching these regexes"},
-                "retry": {"type": "integer", "default": 0},
+                "retry": {"type": "integer", "default": 0, "minimum": 0, "maximum": 5, "description": "spider/sitemap: re-fetch a page that failed OR came back as an anti-bot challenge, up to N extra times. Backoff 500ms→1s→2s→4s… (cap 30s), raised to the origin's `Retry-After` when it sends one; a still-blocked page is recorded with error `challenge: <kind>`"},
                 "delay_ms": {"type": "integer", "default": 0},
                 "crawl_timeout_secs": {"type": "integer", "default": 0, "description": "0 = no cap"},
                 "autothrottle": {"type": "boolean", "default": false},
@@ -2605,7 +2605,13 @@ async fn call_crawl(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                         .collect()
                 })
                 .unwrap_or_default();
-            let retry = args.get("retry").and_then(|v| v.as_i64()).unwrap_or(0) as u32;
+            // Clamp to the schema: each retry can wait up to 30 s, so an
+            // unbounded value would turn one crawl into an hours-long stall.
+            let retry = args
+                .get("retry")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0)
+                .clamp(0, 5) as u32;
             let delay_ms = args
                 .get("delay_ms")
                 .and_then(|v| v.as_i64())
