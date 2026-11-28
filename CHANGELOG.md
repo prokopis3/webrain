@@ -7,7 +7,93 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-_No unreleased changes yet._
+### Added
+
+- **chat: a background job that ends with no tab open is still recorded.** The exit
+  announcement only reached the event bus, so a job that finished while the page was
+  closed — or while a different chat was on screen — left nothing but a row in a
+  process-local registry, and a restart forgot it entirely. Every job row the list
+  renders (command, pid, exit code, byte count, output tail) is now written to a `jobs`
+  table before the announcement is broadcast, and `GET /jobs` merges stored rows whose
+  id the live registry no longer has. A run killed by the OS or an unexpected crash
+  still loses its pipe output — the process and its buffer are gone — but any job that
+  *finishes* while the server runs survives the tab, the switch and the restart. Pinned
+  by `a_finished_job_is_recorded_once_and_survives_a_restart`.
+- **chat history: a turn that ends without a final message is committed, not stranded.**
+  Stopping a turn, an interrupted tool, or a model error all end the stream with no
+  `assistant.message`, which left the draft unsaved until the next boot — the text was
+  durable but invisible in the chat that produced it. `assistant.idle`, `session.idle`
+  and `agent.interrupted` now flush it into a message immediately (same idempotent
+  `flush_drafts` path, so a reply that already committed is not appended twice).
+- **chat history: a turn in flight is written as it streams.** `assistant.message`
+  arrives once, at the END of a turn, so killing the process mid-answer threw the whole
+  reply away. The session reader now keeps a draft — one row per conversation, replaced
+  in place, **at most once a second regardless of token rate** — and clears it the
+  moment the final message is appended. What a kill can now cost is the last second of
+  text, not the answer. The draft is recovered into a message at boot
+  (`flush_drafts(None)`, idempotent: a draft equal to the last assistant message was a
+  turn that committed and died before the clear, and is only cleared) and before a chat
+  is evicted from the live map, which is the one path where a background continuation
+  could still be cut off. A deleted conversation takes its draft with it.
+  Pinned by `a_draft_becomes_a_message_once_and_is_then_gone`.
+- **chat: a reconnect mid-answer resumes from the draft.** `GET /events?convo=` sends
+  one `webrain.resume` frame carrying the text this turn has produced so far, before any
+  live frame, and the page paints it. That replaces the idea of an event log: the draft
+  is already the authoritative "what has been said", it survives a kill as well as a
+  reconnect, and nothing has to be retained per subscriber in memory. Pinned by
+  `a_conversations_stream_only_carries_its_own_frames`.
+
+### Changed
+
+- **chat history: the transcript is stored compressed, and an unchanged save writes
+  nothing.** The page rewrites the whole 400-row array every 1.2 s while a turn streams,
+  and that body is the same dozen JSON keys repeated — about tenfold deflation. It is now
+  gzipped at the fast level and stored as a BLOB when that is smaller (a one-row
+  transcript stays plain, so nothing got slower for small chats), and the upsert carries
+  `WHERE transcript.body != excluded.body`, so a debounced save that changed nothing
+  costs no WAL record and no fsync. Decoding keys off the gzip magic, so a transcript
+  written before this change still opens — no migration. Pinned by
+  `a_transcript_compresses_round_trips_and_skips_identical_writes`, which also asserts a
+  200-row body lands at under half its JSON size.
+
+### Fixed
+
+- **chat: one event stream per conversation.** `/events` is a server-wide broadcast, so
+  every tab received every chat's frames and the page filtered them itself — anything it
+  did not recognise landed in whichever chat was on screen. `GET /events?convo=` now
+  narrows the stream on the server (`convo_prefix`, pinned by
+  `a_conversations_stream_only_carries_its_own_frames`), and the page opens one stream
+  per conversation, reopening when `current` moves. Four frames the turn emits itself —
+  `webrain.model`, both `webrain.error`s and `webrain.usage` — went out with no `convo`
+  at all; they are built with `card_frame` now, which is what let another chat's model
+  line and bill paint into the chat being read.
+- **chat: a new conversation no longer opens "working".** `GET /sessions` reported
+  `busy` from `shared.chat(&convo)`, which falls back to the PRIMARY chat for a
+  conversation that has never run here — so the flag belonged to a different chat, and
+  a brand-new one opened under the previous one's turn. It is now read from that
+  conversation's own row, and `processing` is only asked of a conversation that has a
+  session. `loadSessions()` stops trusting the summary scalar for the same reason: it
+  raises `busy` from the row of the thread on screen, and a turn that ends in the chat
+  this page was showing releases the composer even when the frame arrives after a
+  switch.
+
+### Fixed (history durability)
+
+- **chat history: a store that cannot open now says so.** `Store::open_at` returned
+  `None` on any failure — unwritable directory, locked or corrupt database — and the
+  chat then ran memory-only with no word about it, so every message died with the
+  process. Each failure now names the step that failed. Beside `journal_mode=WAL` it
+  sets `synchronous=FULL` explicitly, so a committed message survives a power cut
+  instead of depending on the build's default; a failed message insert is reported
+  rather than dropped (`let _ = …` was the whole error path); a poisoned lock recovers
+  instead of silently skipping every later write; and `save_rows` refuses to replace a
+  saved transcript with `[]`, because the page writes that array whole and an empty one
+  cannot be told apart from a read that failed.
+- **chat history: the instruments report their own failure.** `record_turn`,
+  `save_context` and `save_settings` returned a `bool` whose only reader logged
+  `saved: false`, so a row that never landed left a reopened turn showing a column of
+  dashes with nothing saying why. Each now names the conversation and the row it could
+  not write.
 
 ## [0.21.0] - 2026-11-27
 
