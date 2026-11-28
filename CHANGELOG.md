@@ -30,6 +30,16 @@ _No unreleased changes yet._
   itself; `'1'` in a row override restores the shim. Bundle `0.1.2`.
 
 ### Changed
+- **crawl: a blocked page is retried instead of recorded as content.** The
+  `retry` budget now covers both load failures and anti-bot challenge pages:
+  500 ms → 1 s → 2 s → 4 s (cap 30 s), raised to the origin's `Retry-After`
+  when it sends one (delay-seconds or HTTP-date). A page still blocked after the
+  budget is recorded with `error: "challenge: <kind>"`, so stats keep counting
+  it as failed while the gate page itself is not mistaken for data. Both crawl
+  paths share the policy; the parallel path now classifies a block with the same
+  detector as the serial path. `retry` is clamped to 0–5 (each attempt can wait
+  up to 30 s). Four unit tests cover the backoff curve, both `Retry-After`
+  formats, epoch conversion, and a live 429 stub that proves the header is read.
 - **crawl: `respect_robots` now applies a real robots policy.** `Allow` and
   `Disallow` are matched on PATH+QUERY with longest-match precedence (`Allow`
   wins an equal-length tie), `*` wildcards and a trailing `$` anchor are
