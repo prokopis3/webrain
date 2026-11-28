@@ -12,7 +12,14 @@ All notable changes, in reverse chronological order. The full version lives in
 
 <p className="text-[#888] text-sm">Unreleased — in main, not yet tagged</p>
 
-_No unreleased changes yet._
+### Changed
+
+- **deps**: `scraper` 0.29, `htmd` 0.6, `ravif` 0.13, `criterion` 0.8 and `lopdf`
+  0.45. The lopdf bump removes a duplicate — `pdf-inspector` already resolves
+  0.45, so 0.42 beside it compiled the PDF parser twice. No source changed: the
+  workspace check, the 244 tests and clippy are green on the new versions.
+  Actions: `action-gh-release` 3.0.4, `docker/login-action` 4.8.0,
+  `setup-node` 7, `action-semantic-pull-request` 6.1.4.
 
 ## v0.22.0
 
