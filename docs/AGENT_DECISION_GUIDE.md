@@ -658,7 +658,7 @@ These come from running a real 6-source crawl (653 products) and shaving the
 latency that cost an agent the most.
 
 **Internal-link discovery is now free.** `webrain_navigate`/`webrain_observe(what=state)` return a
-`links` field — deduped same-origin hrefs (≤200). **Scrapling LinkExtractor-quality
+`links` field — deduped same-origin hrefs (≤200). **LinkExtractor-quality
 cleaning:** URLs are canonicalized (trailing-slash normalized), fragments
 stripped, non-http(s) schemes dropped (mailto:, javascript:, tel:), 50+
 content-obvious extensions filtered (images, fonts, pdf, archives, css/js, ico,

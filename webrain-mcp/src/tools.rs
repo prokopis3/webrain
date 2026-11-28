@@ -878,7 +878,9 @@ pub fn list_tools() -> Vec<Value> {
                 "wait_selector": {"type": "string"},
                 "wait_selector_state": {"type": "string", "enum": ["attached","visible","hidden","detached"], "default": "visible"},
                 "wait_timeout_secs": {"type": "integer", "default": 20, "description": "Max seconds to wait for page load + conditions"},
-                "css_selector": {"type": "string", "description": "Narrow returned text to this element"}
+                "css_selector": {"type": "string", "description": "Narrow returned text to this element"},
+                "extra_headers": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Extra request headers for this navigation (merged with the browser's own). Invalid names/values (CR/LF) are dropped. The next navigation resets them, so they never leak between pages."},
+                "referer": {"type": "string", "description": "Shortcut for the `Referer` header (ignored when extra_headers sets one)."}
             }, "required": ["url"]}
         }),
         json!({
@@ -1018,6 +1020,8 @@ pub fn list_tools() -> Vec<Value> {
                 "delay_ms": {"type": "integer", "default": 0, "description": "Fixed pause before each URL per worker (rate-limit friendly)."},
                 "autothrottle": {"type": "boolean", "default": false, "description": "Grow the pause after failures (200ms → autothrottle_max_ms) and decay it on success."},
                 "autothrottle_max_ms": {"type": "integer", "default": 30000},
+                "extra_headers": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Extra request headers for every navigation in this call (Network.setExtraHTTPHeaders — merged with the browser's own). Names/values containing CR/LF or invalid characters are dropped, not forwarded. Reset on the next navigation, so headers never leak between pages."},
+                "referer": {"type": "string", "description": "Shortcut for the `Referer` header (ignored when extra_headers already sets one)."},
             }, "required": ["op", "urls"]}
         }),
         json!({
@@ -1035,19 +1039,22 @@ pub fn list_tools() -> Vec<Value> {
                 "no_content": {"type": "boolean", "default": false, "description": "spider: link-only fast path"},
                 "http_only": {"type": "boolean", "default": false, "description": "spider: fetch each page over the pooled HTTP agent instead of a browser tab (no JS/no tab; ideal for link discovery on static sites)"},
                 "seed_from_sitemap": {"type": "boolean", "default": false, "description": "spider: seed the frontier from robots.txt/sitemap.xml before crawling; falls back to the seed URL when no sitemap exists"},
-                "respect_robots": {"type": "boolean", "default": false},
+                "respect_robots": {"type": "boolean", "default": false, "description": "spider/sitemap: honor the seed origin's robots.txt — Allow/Disallow with longest-match precedence, plus Crawl-delay / Request-rate as a politeness floor under delay_ms"},
                 "keywords": {"type": "array", "items": {"type": "string"}, "description": "spider bestfirst: relevance keywords"},
                 "allow": {"type": "array", "items": {"type": "string"}, "description": "spider: only follow URLs matching these regexes"},
                 "deny": {"type": "array", "items": {"type": "string"}, "description": "spider: skip URLs matching these regexes"},
-                "retry": {"type": "integer", "default": 0},
+                "retry": {"type": "integer", "default": 0, "minimum": 0, "maximum": 5, "description": "spider/sitemap: re-fetch a page that failed OR came back as an anti-bot challenge, up to N extra times. Backoff 500ms→1s→2s→4s… (cap 30s), raised to the origin's `Retry-After` when it sends one; a still-blocked page is recorded with error `challenge: <kind>`"},
                 "delay_ms": {"type": "integer", "default": 0},
                 "crawl_timeout_secs": {"type": "integer", "default": 0, "description": "0 = no cap"},
                 "autothrottle": {"type": "boolean", "default": false},
                 "autothrottle_max_ms": {"type": "integer", "default": 30000},
                 "crawldir": {"type": "string", "description": "spider: checkpoint/resume dir. Persists {queue, seen, results} atomically; a resume (same crawldir) returns prior + new results and never re-fetches. max_pages counts the whole crawldir — raise it on resume to fetch more"},
+                "cache_dir": {"type": "string", "description": "spider: replay successful pages from this dir instead of fetching them (development aid while iterating selectors). Only pages that loaded are stored; failures are never cached. Report cache_hits/cache_misses in stats"},
+                "cache_ttl_secs": {"type": "integer", "minimum": 1, "description": "spider: max age of a replayed page in seconds (omit/0 = never expire). An expired entry is deleted and refetched — use it when the cache outlives one selector session"},
                 "checkpoint_every": {"type": "integer", "default": 10},
                 "dedupe_pages": {"type": "boolean", "default": false, "description": "spider: drop pages whose visible text repeats an earlier page and report `duplicates`. Off by default — it removes rows, so a caller wanting every facet/pagination row must leave it false"},
                 "concurrency": {"type": "integer", "default": 4, "description": "spider: concurrent page fetches across tabs (real Chrome/obscura multi-target); single-target/lightpanda auto-serializes"},
+                "concurrency_per_domain": {"type": "integer", "default": 0, "minimum": 0, "maximum": 32, "description": "spider: cap concurrent requests to ONE domain (0 = no per-domain cap). The global worker count still applies; a cap-missed URL waits in the frontier instead of being dropped"},
                 "disable_resources": {"type": "boolean", "default": false, "description": "spider: block fonts/images/media on every page fetch"},
                 "block_trackers": {"type": "boolean", "default": false, "description": "spider: also block the 3500-domain tracker list"},
                 "network_idle": {"type": "boolean", "default": false, "description": "spider: wait for network idle on every page"},
@@ -1936,7 +1943,7 @@ pub fn map_surface(name: &str, args: &Value) -> Option<(&'static str, Value)> {
 /// Dispatch one tool call. The span carries the FOLDED tool name, so a
 /// `webrain_observe{what:screenshot}` shows up as `webrain_screenshot` in
 /// `RUST_LOG=debug` — the name that actually did the work.
-// Parse Scrapling-style request-quality params from tool args (shared by
+// Parse request-quality params from tool args (shared by
 // navigate + batch). All optional; defaults keep legacy behavior.
 fn nav_opts(args: &Value) -> webrain_core::backends::cdp::NavOpts {
     use webrain_core::backends::cdp::{NavOpts, RetryOn};
@@ -1991,7 +1998,28 @@ fn nav_opts(args: &Value) -> webrain_core::backends::cdp::NavOpts {
             .and_then(|v| v.as_u64())
             .unwrap_or(30_000)
             .max(200),
+        extra_headers: extra_headers_from(args),
     }
+}
+
+/// `extra_headers: {"X-Test": "1"} plus an optional `referer` shortcut, which
+/// is just a `Referer` header. Both are validated in core (CR/LF dropped), so
+/// this only has to collect them deterministically.
+fn extra_headers_from(args: &Value) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    if let Some(map) = args.get("extra_headers").and_then(|v| v.as_object()) {
+        for (k, v) in map {
+            if let Some(v) = v.as_str() {
+                out.push((k.clone(), v.to_string()));
+            }
+        }
+    }
+    if let Some(referer) = args.get("referer").and_then(|v| v.as_str()) {
+        if !referer.is_empty() && !out.iter().any(|(k, _)| k.eq_ignore_ascii_case("referer")) {
+            out.push(("Referer".to_string(), referer.to_string()));
+        }
+    }
+    out
 }
 /// `js` / `interaction` may be a literal expression or `@path` — the convention
 /// `webrain tool` already uses for its args, so a script full of quotes and regexes
@@ -2681,7 +2709,13 @@ async fn call_crawl(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                         .collect()
                 })
                 .unwrap_or_default();
-            let retry = args.get("retry").and_then(|v| v.as_i64()).unwrap_or(0) as u32;
+            // Clamp to the schema: each retry can wait up to 30 s, so an
+            // unbounded value would turn one crawl into an hours-long stall.
+            let retry = args
+                .get("retry")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0)
+                .clamp(0, 5) as u32;
             let delay_ms = args
                 .get("delay_ms")
                 .and_then(|v| v.as_i64())
@@ -2711,12 +2745,33 @@ async fn call_crawl(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 .and_then(|v| v.as_i64())
                 .unwrap_or(10)
                 .max(1) as usize;
+            // Response cache: replay successful pages from this dir instead of
+            // re-fetching them (development aid; empty/absent = off).
+            let cache_dir = args
+                .get("cache_dir")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .map(std::path::PathBuf::from);
+            // 0 = no expiry (default): a replay stays valid until the file is
+            // deleted, which is what selector work wants.
+            let cache_ttl_secs = args
+                .get("cache_ttl_secs")
+                .and_then(|v| v.as_u64())
+                .filter(|s| *s > 0);
             let concurrency = crate::clamp_concurrency(
                 args.get("concurrency")
                     .and_then(|v| v.as_i64())
                     .unwrap_or(4)
                     .max(1) as usize,
             );
+            // Per-domain cap: 0 = only the global worker count applies. Bounded
+            // like the global one so a typo cannot serialize a wide crawl or
+            // spawn an unbounded in-flight set.
+            let concurrency_per_domain = args
+                .get("concurrency_per_domain")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0)
+                .clamp(0, 32) as usize;
             let spider = SpiderEngine::new(depth, pages)
                 .with_strategy(strategy)
                 .with_same_domain(same_domain)
@@ -2728,6 +2783,9 @@ async fn call_crawl(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 .with_keywords(keywords)
                 .with_filters(allow, deny)
                 .with_retry(retry)
+                .with_concurrency_per_domain(concurrency_per_domain)
+                .with_cache_dir(cache_dir)
+                .with_cache_ttl(cache_ttl_secs)
                 .with_delay_ms(delay_ms)
                 .with_crawl_timeout(crawl_timeout)
                 .with_autothrottle(autothrottle, 200, autothrottle_max)
@@ -2735,7 +2793,7 @@ async fn call_crawl(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 .with_concurrency(concurrency)
                 .with_nav_opts(nav_opts(args));
             let t0 = std::time::Instant::now();
-            let mut results = spider.crawl(backend, seed).await;
+            let (mut results, crawl_stats) = spider.crawl_with_stats(backend, seed).await;
             // Opt-in: a paginated or faceted site returns the same template page N
             // times and the caller pays a token for every copy. Keep the first page
             // per visible-text hash. An error page is never dropped — its text is
@@ -2765,10 +2823,25 @@ async fn call_crawl(backend: &CdpBackend, name: &str, args: &Value) -> Value {
             let ok = results.iter().filter(|r| r.page.error.is_none()).count();
             let errs = results.len() - ok;
             let page_ms: u64 = results.iter().map(|r| r.page.duration_ms).sum();
+            // Merge the crawler's own counters (links_*, challenged, retries) into
+            // the stats block the caller already knows, instead of nesting them.
+            let mut stats = json!({
+                "elapsed_ms": total_ms,
+                "pages_ok": ok,
+                "pages_err": errs,
+                "page_ms_total": page_ms,
+            });
+            if let (Some(dst), Ok(serde_json::Value::Object(src))) =
+                (stats.as_object_mut(), serde_json::to_value(&crawl_stats))
+            {
+                for (k, v) in src {
+                    dst.insert(k, v);
+                }
+            }
             json!({
                 "status": "ok", "pages": results.len(), "results": results,
                 "duplicates": duplicates,
-                "stats": {"elapsed_ms": total_ms, "pages_ok": ok, "pages_err": errs, "page_ms_total": page_ms}
+                "stats": stats
             })
         }
         "webrain_sitemap" => {
@@ -4966,6 +5039,50 @@ mod surface_tests {
             orphans.is_empty(),
             "advertised but dispatched nowhere: {orphans:?}"
         );
+    }
+}
+
+#[cfg(test)]
+mod header_tests {
+    use super::extra_headers_from;
+    use serde_json::json;
+
+    /// `extra_headers` is an untyped JSON object from the model: non-string
+    /// values must be dropped rather than stringified into `"2"`, and the
+    /// `referer` shortcut must never duplicate an explicit `Referer`.
+    #[test]
+    fn extra_headers_collects_strings_and_the_referer_shortcut() {
+        let args = json!({
+            "extra_headers": {"X-A": "1", "X-B": 2},
+            "referer": "https://example.com/"
+        });
+        let mut got = extra_headers_from(&args);
+        got.sort();
+        assert_eq!(
+            got,
+            vec![
+                ("Referer".to_string(), "https://example.com/".to_string()),
+                ("X-A".to_string(), "1".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn explicit_referer_in_the_map_wins_over_the_shortcut() {
+        let args = json!({
+            "extra_headers": {"referer": "https://from-map/"},
+            "referer": "https://shortcut/"
+        });
+        let got = extra_headers_from(&args);
+        assert_eq!(got.len(), 1, "no duplicate Referer header");
+        assert_eq!(got[0].1, "https://from-map/");
+    }
+
+    #[test]
+    fn absent_or_empty_input_yields_no_headers() {
+        assert!(extra_headers_from(&json!({})).is_empty());
+        assert!(extra_headers_from(&json!({"referer": ""})).is_empty());
+        assert!(extra_headers_from(&json!({"extra_headers": {}})).is_empty());
     }
 }
 
