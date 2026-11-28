@@ -1,6 +1,6 @@
 ---
 title: "webrain: MCP browser automation & web scraping server"
-description: webrain is an open-source Rust MCP server for LLM-driven browser automation and web scraping. One binary, three browser engines, 18 intent-based tools, any MCP client — plus `webrain chat` for a one-command agent turn on your own model key.
+description: webrain is an open-source Rust MCP server for LLM-driven browser automation and web scraping. One binary, three browser engines, 19 intent-based tools, any MCP client. Plus `webrain chat` for a one-command agent turn on your own model key.
 sidebarTitle: Home
 mode: custom
 ---
@@ -13,9 +13,9 @@ mode: custom
   <div className="wrap">
     <div className="hero">
       <div>
-        <span className="eyebrow"><span className="dot" />Rust · open source</span>
+        <span className="eyebrow">Rust · open source</span>
         <h1>Browser automation <em className="grad">for AI agents.</em></h1>
-        <p className="lede">One Rust binary that gives any LLM a real browser. Scrape, clear bot gates, transcribe videos, or hand it your own key and let it drive.</p>
+        <p className="lede">One Rust binary that hands any LLM a real browser: navigate, extract structured data, crawl, clear bot gates.</p>
         <div className="cta-row">
           <a className="btn btn-primary" href="/quickstart">Get started<span className="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span></a>
         </div>
@@ -39,7 +39,6 @@ mode: custom
               <div className="term-line term-out"><span className="term-ok">✓</span><span>webrain installed · one binary, three engines</span></div>
             </div>
           </div>
-          <p className="install-sub">No Node, no Python, no Docker. Runs on macOS, Linux, and Windows.</p>
         </div>
       </div>
       <div className="hero-visual">
@@ -238,7 +237,7 @@ mode: custom
     <div className="section" id="try-agent">
       <div className="section-head">
         <h2>Give the scraper LLM a try.</h2>
-        <p>This is the agent loop webrain runs: a plain-language prompt, eighteen intent-based tools, and structured JSON back. Presets show illustrative output, except the drone one: a real 1m43s run. Pick a demo or type your own prompt.</p>
+        <p>This is the agent loop webrain runs: a plain-language prompt, nineteen intent-based tools, and structured JSON back. Presets show illustrative output, except the drone one: a real 1m43s run. Pick a demo or type your own prompt.</p>
       </div>
       <div className="try">
         <div className="try-bar">
@@ -350,13 +349,13 @@ mode: custom
     <div className="section">
       <div className="section-head">
         <h2>Everything an agent needs to read the web.</h2>
-        <p>Eighteen intent-based tools cover the full job. No selectors to hand-write, no driver plumbing, no daemon.</p>
+        <p>Nineteen intent-based tools cover the full job. No selectors to hand-write, no driver plumbing, no daemon.</p>
       </div>
 
       <div className="bento">
         <div className="shell card-2">
           <div className="core core-grad">
-            <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg></span>18 intent-based tools</h3>
+            <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg></span>19 intent-based tools</h3>
             <p>One tool per intent, each with a <code>what</code>, <code>action</code>, <code>op</code>, or <code>mode</code> selector, and every legacy one-action alias still dispatches.</p>
             <div className="agent-mini" aria-hidden="true"><span className="am-seg">agent</span><span className="am-arrow">→</span><span className="am-seg">navigate</span><span className="am-arrow">→</span><span className="am-seg">observe</span><span className="am-arrow">→</span><span className="am-seg">extract</span><span className="am-arrow">→</span><span className="am-seg am-json">JSON</span><span className="am-cursor" /></div>
             <div className="tool-chips">
@@ -426,7 +425,7 @@ mode: custom
             <div className="stat-row">
               <div className="stat"><b>1</b><span>static binary</span></div>
               <div className="stat"><b>3</b><span>browser engines</span></div>
-              <div className="stat"><b>18</b><span>MCP tools</span></div>
+              <div className="stat"><b>19</b><span>MCP tools</span></div>
               <div className="stat"><b>0</b><span>Node runtime</span></div>
             </div>
           </div>
@@ -447,7 +446,7 @@ mode: custom
           <div className="core">
             <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z" /></svg></span>One prompt, one turn</h3>
             <p><code>webrain chat "compare these two listings"</code> runs the agent loop and prints the answer. Exit 0 completed, 1 the turn failed, 2 could not start, so it composes in a script.</p>
-            <p className="proven-note">Or give that same session a page: <code>webrain chat --serve</code> — transcript, approval cards, a queued prompt you can edit, and a rewind that walks the conversation back. Loopback only.</p>
+            <p className="proven-note">Or give that same session a page: <code>webrain chat --serve</code> serves the transcript, approval cards, a queued prompt you can edit, and a rewind that walks the conversation back. Loopback only.</p>
             <p className="proven-note">The answer goes to stdout and the tool trail to stderr, so <code>| jq</code> and <code>&gt; file</code> stay clean.</p>
           </div>
         </div>
