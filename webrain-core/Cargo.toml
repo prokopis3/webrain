@@ -16,7 +16,7 @@ pdfium = ["dep:pdfium-render"]
 
 # Measurement only. Dev-deps never reach the binary.
 [dev-dependencies]
-criterion = "0.5"
+criterion = "0.8"
 
 [[bench]]
 name = "extract"
@@ -48,9 +48,9 @@ hmac = "0.13"
 sha1 = "0.11"
 regex = "1"
 # Structured SERP parsing (webrain_serp): pure-Rust CSS selector extraction.
-scraper = "0.27"
+scraper = "0.29"
 # HTML → Markdown (turndown.js-equivalent, pure Rust) for webrain_batch op=markdown.
-htmd = "0.5"
+htmd = "0.6"
 # Optional: Google Pdfium for PDF text extraction (handles ALL fonts).
 # Download pdfium from https://github.com/bblanchon/pdfium-binaries/releases
 pdfium-render = { version = "0.9", optional = true }
@@ -60,12 +60,12 @@ image = "0.25"
 # libavif, no C toolchain). default-features off = no `asm`, which would demand
 # NASM on the build machine (rav1e's own build.rs message); the encoder just
 # runs slower, which an opt-in format can afford.
-ravif = { version = "0.11", default-features = false }
-# Used directly for image XObject extraction from PDFs. Pinned to 0.41 to
-# MATCH pdf-inspector's transitive lopdf (0.44 compiled a second, duplicate PDF
-# stack). The extraction code already targets 0.41's API. Removed when
-# pdf-inspector exposes images natively.
-lopdf = "0.42"
+ravif = { version = "0.13", default-features = false }
+# Used directly for image XObject extraction from PDFs. Kept on the version
+# pdf-inspector itself resolves (0.45) so the PDF parser is compiled ONCE:
+# 0.42 beside 0.45 built the whole stack twice. Removed when pdf-inspector
+# exposes images natively.
+lopdf = "0.45"
 flate2 = "1"
 # Available memory for the tab budget (memory_tab_budget in backends/cdp.rs) and
 # for the soak example. host_stats() only knows /proc, so it answers
