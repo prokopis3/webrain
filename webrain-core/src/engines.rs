@@ -538,6 +538,39 @@ still code inside the fence</code></pre>
     }
 
     #[test]
+    fn per_domain_cap_skips_capped_domains_and_keeps_order() {
+        use std::collections::{HashMap, VecDeque};
+        let q: VecDeque<(String, usize)> = [
+            ("https://a.com/1", 0),
+            ("https://a.com/2", 0),
+            ("https://b.com/1", 0),
+        ]
+        .into_iter()
+        .map(|(u, d)| (u.to_string(), d))
+        .collect();
+
+        let bfs = super::SpiderEngine::new(2, 10);
+        let mut counts = HashMap::new();
+        counts.insert("a.com".to_string(), 1usize);
+
+        // a.com is at its cap (1 in flight): the b.com entry (index 2) is next,
+        // and the a.com entries stay in the frontier — skipped, not dropped.
+        assert_eq!(bfs.next_claim_index(&q, &counts, 1), Some(2));
+        // No cap: the front stays the front.
+        assert_eq!(bfs.next_claim_index(&q, &counts, 0), Some(0));
+        // Everything capped: claim nothing (the worker waits, then retries).
+        counts.insert("b.com".to_string(), 1);
+        assert_eq!(bfs.next_claim_index(&q, &counts, 1), None);
+
+        // DFS consumes the back, so it must skip a capped b.com and take the
+        // last eligible a.com instead of silently reordering the crawl.
+        let mut dfs_counts = HashMap::new();
+        dfs_counts.insert("b.com".to_string(), 1usize);
+        let dfs = super::SpiderEngine::new(2, 10).with_strategy(super::CrawlStrategy::Dfs);
+        assert_eq!(dfs.next_claim_index(&q, &dfs_counts, 1), Some(1));
+    }
+
+    #[test]
     fn crawl_stats_counts_challenges_separately_from_errors() {
         let mut s = super::CrawlStats::default();
         let page = |err: Option<&str>| super::PageResult {
@@ -882,6 +915,13 @@ async fn retry_after_ms(url: &str) -> Option<u64> {
     .flatten()
 }
 
+/// Host part of a crawl URL (`""` for a relative or malformed one). The single
+/// definition used by the frontier, the throttle and the per-domain cap, so a
+/// cap and a delay can never disagree about which domain a URL belongs to.
+fn domain_of(url: &str) -> String {
+    url.split('/').nth(2).unwrap_or("").to_string()
+}
+
 #[derive(Debug, Clone)]
 pub struct SpiderEngine {
     max_depth: usize,
@@ -925,6 +965,11 @@ pub struct SpiderEngine {
     /// 1 = sequential (legacy behavior); single-target backends (lightpanda)
     /// always fall back to 1 regardless of this.
     concurrency: usize,
+    /// Cap on concurrent requests to ONE domain inside a parallel crawl
+    /// (0 = no per-domain cap). Global `concurrency` stays the worker count, so
+    /// a wide crawl of one host can be held to e.g. 2 in flight while a crawl of
+    /// many hosts still uses every worker.
+    concurrency_per_domain: usize,
     /// NavOpts applied to every page fetch (stealth is always injected by the
     /// backend; these control blocking, waiting, and timeout).
     nav_opts: NavOpts,
@@ -952,6 +997,7 @@ impl Default for SpiderEngine {
             crawldir: None,
             checkpoint_every: 10,
             concurrency: 1,
+            concurrency_per_domain: 0,
             nav_opts: NavOpts::default(),
         }
     }
@@ -1018,6 +1064,8 @@ struct SpiderShared {
     polite_ms: u64,
     /// Counters surfaced in the tool reply (links_*, challenged, retries).
     stats: CrawlStats,
+    /// Pages currently in flight per domain — the per-domain concurrency cap.
+    inflight_domains: std::collections::HashMap<String, usize>,
     deadline: Option<std::time::Instant>,
 }
 
@@ -1129,6 +1177,12 @@ impl SpiderEngine {
     /// Concurrent multi-tab crawl width (real Chrome/obscura). 1 = sequential.
     pub fn with_concurrency(mut self, n: usize) -> Self {
         self.concurrency = n.max(1);
+        self
+    }
+    /// Cap concurrent requests to one domain inside a parallel crawl
+    /// (0 = no per-domain cap; the global worker count still applies).
+    pub fn with_concurrency_per_domain(mut self, n: usize) -> Self {
+        self.concurrency_per_domain = n;
         self
     }
     pub fn with_nav_opts(mut self, opts: NavOpts) -> Self {
@@ -1694,6 +1748,7 @@ impl SpiderEngine {
             polite_ms: self.delay_ms.max(robots.delay_floor_ms()),
             robots,
             stats: CrawlStats::default(),
+            inflight_domains: std::collections::HashMap::new(),
             deadline,
         }));
         // Per-domain learned delay (autothrottle) + polite start-spacing gate.
@@ -1940,9 +1995,24 @@ impl SpiderEngine {
                     }
                     None
                 } else {
-                    let item = engine.pop(&mut sh.queue);
-                    sh.inflight += 1;
-                    item
+                    // One atomic decision: which URL may start, and bump both the
+                    // global and the per-domain in-flight counters while the same
+                    // lock is held. A cap checked outside the lock would overshoot.
+                    match engine.next_claim_index(
+                        &sh.queue,
+                        &sh.inflight_domains,
+                        engine.concurrency_per_domain,
+                    ) {
+                        Some(idx) => {
+                            let item = sh.queue.remove(idx);
+                            if let Some((url, _)) = &item {
+                                *sh.inflight_domains.entry(domain_of(url)).or_insert(0) += 1;
+                            }
+                            sh.inflight += 1;
+                            item
+                        }
+                        None => None, // every queued domain is at its cap — wait
+                    }
                 }
             };
             let Some((url, depth)) = claimed else {
@@ -1950,7 +2020,7 @@ impl SpiderEngine {
                 continue;
             };
 
-            let domain = url.split('/').nth(2).unwrap_or("").to_string();
+            let domain = domain_of(&url);
             // robots `Crawl-delay` / `Request-rate` is a floor under the user's
             // delay and the learned adapter, so an explicitly polite crawl is
             // never sped up past what the origin asked for.
@@ -2003,6 +2073,9 @@ impl SpiderEngine {
                     links: links.clone(),
                 });
                 sh.inflight -= 1;
+                if let Some(c) = sh.inflight_domains.get_mut(&domain_of(&url)) {
+                    *c = c.saturating_sub(1);
+                }
                 if depth < engine.max_depth {
                     // Consume `links`: the result above already owns its copy.
                     for link in links {
@@ -2087,6 +2160,41 @@ impl SpiderEngine {
             // BestFirst keeps max-score at front
             CrawlStrategy::Bfs | CrawlStrategy::BestFirst => q.pop_front(),
             CrawlStrategy::Dfs => q.pop_back(),
+        }
+    }
+
+    /// Claim the next frontier item that is allowed to start under the
+    /// per-domain concurrency cap, without disturbing the crawl order for the
+    /// domains that are free. `limit == 0` means "no cap" and is exactly `pop`.
+    ///
+    /// Returns the queue INDEX (not the item) so the caller can remove it while
+    /// holding the same lock that owns the in-flight counter — the two updates
+    /// are one atomic decision, which is what keeps the cap from overshooting.
+    fn next_claim_index(
+        &self,
+        q: &std::collections::VecDeque<(String, usize)>,
+        inflight_domains: &std::collections::HashMap<String, usize>,
+        limit: usize,
+    ) -> Option<usize> {
+        if limit == 0 {
+            if q.is_empty() {
+                return None;
+            }
+            return Some(match self.strategy {
+                CrawlStrategy::Dfs => q.len() - 1,
+                CrawlStrategy::Bfs | CrawlStrategy::BestFirst => 0,
+            });
+        }
+        let allowed = |idx: usize| {
+            q.get(idx).is_some_and(|(url, _)| {
+                let d = domain_of(url);
+                inflight_domains.get(&d).copied().unwrap_or(0) < limit
+            })
+        };
+        match self.strategy {
+            // DFS consumes the back, so scan from the back to keep its order.
+            CrawlStrategy::Dfs => (0..q.len()).rev().find(|i| allowed(*i)),
+            CrawlStrategy::Bfs | CrawlStrategy::BestFirst => (0..q.len()).find(|i| allowed(*i)),
         }
     }
 }

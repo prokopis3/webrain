@@ -62,6 +62,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   itself; `'1'` in a row override restores the shim. Bundle `0.1.2`.
 
 ### Changed
+- **crawl: per-domain concurrency cap.** New `concurrency_per_domain`
+  (0–32, default `0` = off) bounds in-flight requests to a single host while the
+  global `concurrency` still governs the worker count — so a crawl of many hosts
+  can stay wide while one host is held to e.g. 2. The claim decision and the
+  counter bump happen under the same lock, which is what stops the cap from
+  overshooting; a URL that cannot start stays in the frontier (skipped, never
+  dropped) and the next finishing worker picks it up. DFS still consumes from the
+  back, so the cap does not silently reorder the crawl. Verified live: six
+  same-domain links at `concurrency:3`, `concurrency_per_domain:1` → 6 pages in
+  6.3 s, no stall, `pages_ok:6`.
 - **crawl: the stats block now explains the crawl, not just its size.** Beside
   `pages_ok`/`pages_err` the reply carries `links_seen`, `links_offsite`,
   `links_filtered`, `links_robots`, `links_duplicate`, `challenged` and
