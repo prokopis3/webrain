@@ -29,9 +29,33 @@ _No unreleased changes yet._
   has. Output from a run the OS killed is still gone — the process took its buffer with
   it — but any job that *finishes* while the server runs survives the tab, the switch
   and the restart.
+- **link discovery**: `webrain_crawl` gained `seed_from_sitemap` (robots/sitemap
+  first) and `http_only` (pooled HTTP + `scraper`, no tab/JS); `webrain_assets`
+  now returns `documents` and `network` and scans CSS backgrounds over a bounded
+  visible candidate set; `webrain_batch op=assets` carries the same fields
+  (default 200/array, max 2000) and the new `op=network` returns every URL each
+  page requested (Resource Timing). The bundled **`domain-links`** skill has the
+  sitemap-first and no-sitemap recipes for internal, external, media, document
+  and network links.
 
 ### Changed
 
+- **crawl**: robots are a real policy, per origin. `Allow`/`Disallow` are matched
+  on path+query with longest-match precedence, `*` wildcards and `$` anchors, and
+  each URL's **own** origin is consulted (cached per origin) instead of the seed's
+  — a `same_domain:false` crawl no longer applies one host's rules to every other.
+  `Crawl-delay`/`Request-rate` become a politeness floor under `delay_ms`: an
+  origin asking for 2 s is honoured while an explicit 3 s is never lowered.
+- **crawl**: a blocked page is retried instead of recorded as content. The `retry`
+  budget covers anti-bot challenge pages as well as load failures (500 ms → 4 s,
+  capped at 30 s, raised to the origin's `Retry-After`), and a page still gated is
+  recorded as `challenge: <kind>`. `concurrency_per_domain` bounds in-flight
+  requests to one host while the global worker count stays wide, `cache_dir` +
+  `cache_ttl_secs` replays successful pages from disk (failures never cached), and
+  `extra_headers`/`referer` apply per navigation and are cleared between pages so
+  one page's headers cannot leak into the next. The reply's `stats` now explains
+  the crawl: `links_seen`, `links_offsite`, `links_filtered`, `links_robots`,
+  `links_duplicate`, `challenged`, `retries`, `cache_hits`, `cache_misses`.
 - **chat history**: the transcript is stored compressed and an unchanged save writes
   nothing. The page rewrites the whole 400-row array every 1.2 s while a turn streams,
   and that body is the same dozen JSON keys repeated — about tenfold deflation. It is
@@ -42,6 +66,11 @@ _No unreleased changes yet._
 
 ### Fixed
 
+- **mcp**: `list_tools` is one nested `json!` map for every schema, and the crawl
+  knobs pushed it past the default 128-level macro recursion limit — the crate
+  stopped compiling on `recursion_limit reached while expanding json_internal!`.
+  The crate budget is 256 rather than flattening the literal, which would hide the
+  schema's shape.
 - **chat history**: a turn in flight is written as it streams. `assistant.message`
   arrives once, at the end of a turn, so killing the process mid-answer threw the whole
   reply away. The reader now keeps a draft — one row per conversation, replaced in
@@ -108,15 +137,6 @@ _No unreleased changes yet._
 <p className="text-[#888] text-sm">2026-11-24 — batch over HTTP, a context that survives a restart, and a composer you can resize</p>
 
 ### Added
-
-- **link discovery**: `webrain_crawl` gained `seed_from_sitemap` (robots/sitemap
-  first) and `http_only` (pooled HTTP + `scraper`, no tab/JS); `webrain_assets`
-  now returns `documents` and `network` and scans CSS backgrounds over a bounded
-  visible candidate set; `webrain_batch op=assets` carries the same fields
-  (default 200/array, max 2000) and the new `op=network` returns every URL each
-  page requested (Resource Timing). The bundled **`domain-links`** skill has the
-  sitemap-first and no-sitemap recipes for internal, external, media, document
-  and network links.
 
 - **chat**: the composer's field resizes. A handle on its own top edge drags it taller
   (arrow keys step it too), clamped to one row and `min(420px, 55vh)` and remembered per

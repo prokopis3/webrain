@@ -81,6 +81,90 @@ _No unreleased changes yet._
   reached with different campaign tags is crawled once. Sitemap and HTTP-only
   crawls share the same seeded frontier and the same filters.
 
+- **crawl: a host's own `Crawl-delay` now applies to that host.** Enforcing
+  robots per origin was incomplete while the politeness delay still came from
+  the seed: a slow stranger and a fast seed were paced by the same number. The
+  per-request delay is now `max(caller delay, seed floor, target origin floor)`
+  on both crawl paths, so an origin asking for 2 s is honoured even when the
+  seed asks for 0.2 s — and an explicit 3 s from the caller is never lowered.
+  Three-case unit test covers the composition.
+- **crawl: `cache_ttl_secs` bounds a replay cache's age.** `cache_dir` entries
+  never expired by default — right for one selector session, wrong once the cache
+  outlives a deploy. A TTL turns an older entry into a miss, deletes the file so
+  the refetch replaces it cleanly, and still reports through
+  `cache_hits`/`cache_misses`. `0`/omitted keeps the previous never-expire
+  behaviour. Test writes an aged entry, proves the miss and the file removal, and
+  that `TTL=0` still serves.
+- **crawl: robots are enforced per origin, not per crawl.** A cross-host crawl
+  (`same_domain:false`) used to fetch robots.txt once for the seed and apply that
+  policy to every host it reached — blocking a stranger's pages by the seed's
+  rules, or ignoring a stranger's `Disallow` entirely. Rules are now resolved at
+  **claim time** for the URL's own origin and cached per origin for the rest of
+  the crawl; the seed origin is pre-seeded, so a single-host crawl behaves as
+  before. Enqueue-time robots filtering is gone: a link's origin is only known
+  when it is about to load. Tests cover two stub origins with different
+  policies resolving independently, and a cached answer still served after both
+  servers are gone.
+- **navigate / batch / crawl: per-request headers.** `extra_headers` (object)
+  and its `referer` shortcut are applied with `Network.setExtraHTTPHeaders`
+  before every navigation, merged with the browser's own header set. They are
+  re-sent on each navigation and an empty list clears them, so one page's
+  `Referer`/`X-*` cannot leak into the next page on a reused tab (CDP keeps the
+  set sticky per session). Names/values containing CR/LF, a colon or spaces are
+  dropped instead of forwarded — a CR/LF in a value is a request-splitting
+  attempt, and a header object is a JSON boundary, not a header boundary.
+  Verified against an echo endpoint: `X-Webrain-Test` + `Referer` present on the
+  first navigation and absent on the next one that sent no headers.
+- **crawl: `cache_dir` replays stored pages while iterating.** Successful pages
+  (title, text, links) are written as one JSON per URL — atomic temp-file +
+  rename — and a later run serves them from disk instead of the network: no
+  fetch, no polite delay, no retry budget spent. Failures are never cached
+  (replaying a transient error would look like a site that is still down), and
+  an entry whose stored URL differs from the requested one is ignored rather
+  than trusted. The stats block reports `cache_hits`/`cache_misses`. Verified on
+  a 3-page crawl: first run 3 misses / 3.2 s, second run **3 hits / 0.3 s**.
+- **crawl: per-domain concurrency cap.** New `concurrency_per_domain`
+  (0–32, default `0` = off) bounds in-flight requests to a single host while the
+  global `concurrency` still governs the worker count — so a crawl of many hosts
+  can stay wide while one host is held to e.g. 2. The claim decision and the
+  counter bump happen under the same lock, which is what stops the cap from
+  overshooting; a URL that cannot start stays in the frontier (skipped, never
+  dropped) and the next finishing worker picks it up. DFS still consumes from the
+  back, so the cap does not silently reorder the crawl. Verified live: six
+  same-domain links at `concurrency:3`, `concurrency_per_domain:1` → 6 pages in
+  6.3 s, no stall, `pages_ok:6`.
+- **crawl: the stats block now explains the crawl, not just its size.** Beside
+  `pages_ok`/`pages_err` the reply carries `links_seen`, `links_offsite`,
+  `links_filtered`, `links_robots`, `links_duplicate`, `challenged` and
+  `retries`. A page that ended as a gate is counted in `challenged` (its error
+  is `challenge: <kind>`), skipped links say *which* filter dropped them, and
+  `retries` makes the backoff budget visible. Both crawl paths update the same
+  `CrawlStats`, the parallel one under the shared lock, so a concurrent crawl
+  reports identical counters to a serial one. Verified live: `links_seen:1`,
+  `links_offsite:1` on a seed whose only link leaves the domain.
+- **crawl: a blocked page is retried instead of recorded as content.** The
+  `retry` budget now covers both load failures and anti-bot challenge pages:
+  500 ms → 1 s → 2 s → 4 s (cap 30 s), raised to the origin's `Retry-After`
+  when it sends one (delay-seconds or HTTP-date). A page still blocked after the
+  budget is recorded with `error: "challenge: <kind>"`, so stats keep counting
+  it as failed while the gate page itself is not mistaken for data. Both crawl
+  paths share the policy; the parallel path now classifies a block with the same
+  detector as the serial path. `retry` is clamped to 0–5 (each attempt can wait
+  up to 30 s). Four unit tests cover the backoff curve, both `Retry-After`
+  formats, epoch conversion, and a live 429 stub that proves the header is read.
+- **crawl: `respect_robots` now applies a real robots policy.** `Allow` and
+  `Disallow` are matched on PATH+QUERY with longest-match precedence (`Allow`
+  wins an equal-length tie), `*` wildcards and a trailing `$` anchor are
+  supported, and `Crawl-delay` / `Request-rate` become a politeness floor under
+  `delay_ms` (a floor, never an override — an explicit 2 s delay is not lowered
+  to a 0.5 s `Crawl-delay`). Before this, the crawler read only lowercase
+  `Disallow:` prefixes: an `Allow:` carve-out inside a blocked tree was ignored,
+  and `Crawl-delay`/`Request-rate` had no effect at all. Both the serial and the
+  parallel crawl paths now share one `RobotsRules` parser, so their decisions
+  cannot drift. Six unit tests cover carve-outs, other-agent groups,
+  wildcards/anchors, a blank `Disallow`, the delay floor, and the floor-vs-delay
+  precedence. Verified end to end with `webrain_crawl` (`respect_robots:true`).
+
 ### Fixed
 
 - **mcp: the tool surface's `json!` literal no longer overflows the macro budget.**
