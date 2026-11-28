@@ -2663,7 +2663,7 @@ async fn call_crawl(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 .with_concurrency(concurrency)
                 .with_nav_opts(nav_opts(args));
             let t0 = std::time::Instant::now();
-            let mut results = spider.crawl(backend, seed).await;
+            let (mut results, crawl_stats) = spider.crawl_with_stats(backend, seed).await;
             // Opt-in: a paginated or faceted site returns the same template page N
             // times and the caller pays a token for every copy. Keep the first page
             // per visible-text hash. An error page is never dropped — its text is
@@ -2693,10 +2693,25 @@ async fn call_crawl(backend: &CdpBackend, name: &str, args: &Value) -> Value {
             let ok = results.iter().filter(|r| r.page.error.is_none()).count();
             let errs = results.len() - ok;
             let page_ms: u64 = results.iter().map(|r| r.page.duration_ms).sum();
+            // Merge the crawler's own counters (links_*, challenged, retries) into
+            // the stats block the caller already knows, instead of nesting them.
+            let mut stats = json!({
+                "elapsed_ms": total_ms,
+                "pages_ok": ok,
+                "pages_err": errs,
+                "page_ms_total": page_ms,
+            });
+            if let (Some(dst), Ok(serde_json::Value::Object(src))) =
+                (stats.as_object_mut(), serde_json::to_value(&crawl_stats))
+            {
+                for (k, v) in src {
+                    dst.insert(k, v);
+                }
+            }
             json!({
                 "status": "ok", "pages": results.len(), "results": results,
                 "duplicates": duplicates,
-                "stats": {"elapsed_ms": total_ms, "pages_ok": ok, "pages_err": errs, "page_ms_total": page_ms}
+                "stats": stats
             })
         }
         "webrain_sitemap" => {
