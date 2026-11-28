@@ -94,6 +94,11 @@ const PERMISSION_WAIT: Duration = Duration::from_secs(120);
 /// `ask_user` gets longer than a permission: it needs a typed answer.
 const INPUT_WAIT: Duration = Duration::from_secs(300);
 
+/// How often the in-flight answer is written to the store while it streams. One
+/// second bounds what a kill costs to a sentence, and keeps the write a single
+/// row upsert instead of one per token.
+const DRAFT_EVERY: Duration = Duration::from_secs(1);
+
 /// The tab icon: the docs site's own logo, downscaled to 64×64 and stripped.
 const FAVICON: &[u8] = include_bytes!("../assets/favicon.png");
 
@@ -104,15 +109,6 @@ pub async fn run(args: &Args, provider: &ChatProvider) -> anyhow::Result<()> {
     // two seconds of session setup reads like a hang.
     let ui = super::chat_ui::load().map_err(|e| anyhow::anyhow!(e))?;
     let (bus, _) = broadcast::channel::<String>(256);
-    // A job that ends while the page is idle has to say so: nothing polls the
-    // terminal registry on its own, and "did my build finish" is the question a
-    // background job exists to answer.
-    chat_tools::watch_exit({
-        let bus = bus.clone();
-        move |frame| {
-            let _ = bus.send(frame);
-        }
-    });
     let gate = Arc::new(Gate {
         bus: bus.clone(),
         approved: Mutex::new(load_approvals()),
@@ -122,6 +118,36 @@ pub async fn run(args: &Args, provider: &ChatProvider) -> anyhow::Result<()> {
     // History is a convenience, never a dependency: no store means no menu, and
     // the chat still runs.
     let store = chat_store::Store::open().map(Arc::new);
+    // A job that ends while the page is idle has to say so: nothing polls the
+    // terminal registry on its own, and "did my build finish" is the question a
+    // background job exists to answer. Registered AFTER the store so the row can
+    // be written before the announcement — the frame is the convenience, the row
+    // is the record, and a closed tab receives no frame at all.
+    chat_tools::watch_exit({
+        let bus = bus.clone();
+        let store = store.clone();
+        move |frame| {
+            if let Some(store) = &store
+                && let Ok(v) = serde_json::from_str::<Value>(&frame)
+                && let Some(id) = v["data"]["id"].as_u64()
+                && let Some(row) = chat_tools::jobs()
+                    .into_iter()
+                    .find(|j| j["id"].as_u64() == Some(id))
+            {
+                store.save_job(id as i64, &row.to_string());
+            }
+            let _ = bus.send(frame);
+        }
+    });
+    // A turn cut off by the last process death left its streamed text in `drafts`
+    // (the reader writes it once a second, the final message clears it). Turn it
+    // into a message before anything else reads the store, so the answer a
+    // conversation had already produced is not lost to the kill.
+    if let Some(s) = &store
+        && s.flush_drafts(None) > 0
+    {
+        eprintln!("webrain: recovered a turn that was cut off before it finished");
+    }
     // ponytail: one conversation per server boot — choosing a past one only
     // replays it. Resuming into a live runtime session needs the SDK's own
     // store, not this table.
@@ -279,6 +305,10 @@ async fn spawn_live(
     let asked = input.clone();
     // The reader owns a clone: the session itself is handed back in `Live`.
     let reader_session = session.clone();
+    // The write-ahead copy of the answer being streamed: one upsert a second, not
+    // one per token, and dropped as soon as the final message lands.
+    let mut draft = String::new();
+    let mut draft_at = std::time::Instant::now();
     let reader = tokio::spawn(async move {
         while let Ok(event) = events.recv().await {
             // The final text per reply, written once — the deltas before it are
@@ -288,6 +318,39 @@ async fn spawn_live(
                 && let Some(store) = &store
             {
                 store.append(&convo, "assistant", text);
+                // The answer is durable now, so the draft has done its job.
+                store.clear_draft(&convo);
+                draft.clear();
+            }
+            // The answer arrives whole at the END of a turn, so a process killed
+            // mid-stream used to lose all of it. The draft is the write-ahead copy:
+            // one small upsert per second, not per token — a 2,000-token answer
+            // would otherwise be 2,000 row rewrites — and what a kill can cost is
+            // the last second of text instead of the reply.
+            if event.event_type == "assistant.message_delta"
+                && let Some(t) = event.data.get("deltaContent").and_then(Value::as_str)
+            {
+                draft.push_str(t);
+                if draft_at.elapsed() >= DRAFT_EVERY
+                    && let Some(store) = &store
+                {
+                    store.save_draft(&convo, &draft);
+                    draft_at = std::time::Instant::now();
+                }
+            }
+            // A turn can end without a final `assistant.message` — the user
+            // stopped it, a tool interrupted it, the model errored. The draft is
+            // then the only copy of what was already said, so it is promoted to a
+            // message here rather than waiting for the next boot to notice it.
+            if !draft.is_empty()
+                && matches!(
+                    event.event_type.as_str(),
+                    "assistant.idle" | "session.idle" | "agent.interrupted"
+                )
+                && let Some(store) = &store
+            {
+                store.flush_drafts(Some(&convo));
+                draft.clear();
             }
             // Two events that block a turn until someone answers them. Stacked
             // off the loop rather than awaited in it: the answer is a person's,
@@ -1262,9 +1325,15 @@ impl Shared {
                 .iter()
                 .map(|(id, c)| (id.clone(), c.busy.load(Ordering::SeqCst)))
                 .collect();
-            evictable(&seen, convo).and_then(|id| chats.remove(&id))
+            evictable(&seen, convo).and_then(|id| chats.remove(&id).map(|c| (id, c)))
         };
-        if let Some(old) = victim {
+        if let Some((id, old)) = victim {
+            // The reader is about to be aborted. An idle chat should have nothing
+            // in flight, but a background continuation runs with `busy` clear —
+            // commit whatever it streamed before the tap closes.
+            if let Some(s) = &self.store {
+                s.flush_drafts(Some(&id));
+            }
             old.live.read().await.clone().reader.abort();
         }
         self.chats
@@ -1365,6 +1434,16 @@ fn prompts(gate: Arc<Gate>, convo: &str) -> (Arc<WebPermission>, Arc<WebInput>) 
 /// stamp is the whole reason the prompt handlers are per conversation: the page
 /// routes a frame by `convo`, so an unstamped card from chat B used to be drawn
 /// over chat A — the one place two concurrent chats could still collide.
+/// The prefix a conversation-filtered stream matches on. Every frame is built
+/// with `convo` first (`card_frame`, and the session reader's own `json!`), so
+/// filtering is a `starts_with` instead of parsing each frame on the hot path.
+fn convo_prefix(convo: &str) -> String {
+    format!(
+        "{{\"convo\":{}",
+        serde_json::to_string(convo).unwrap_or_default()
+    )
+}
+
 fn card_frame(convo: &str, kind: &str, data: Value) -> String {
     json!({ "convo": convo, "type": kind, "data": data }).to_string()
 }
@@ -1815,7 +1894,26 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
             )
             .await
         }
-        ("GET", "/events") => stream_events(&mut stream, state.bus.subscribe()).await,
+        // `?convo=` narrows the stream to one conversation. A tab opens its own and
+        // receives nothing from the chats it is not showing, so a turn running
+        // elsewhere cannot paint into it: the isolation is enforced here, once,
+        // instead of by a filter the page has to get right for every frame type.
+        ("GET", "/events") => {
+            let only = param(query, "convo").filter(|c| !c.is_empty());
+            // A tab that reconnects mid-answer is handed what the turn has said so
+            // far, from the same draft that survives a kill. That is the whole
+            // replay story: the draft is the record, so no event log is needed and
+            // nothing has to be kept in memory per subscriber.
+            let resume = only.as_deref().and_then(|c| {
+                state
+                    .store
+                    .as_ref()
+                    .and_then(|s| s.draft(c))
+                    .filter(|t| !t.is_empty())
+                    .map(|t| card_frame(c, "webrain.resume", json!({ "text": t })))
+            });
+            stream_events(&mut stream, state.bus.subscribe(), only, resume).await
+        }
         ("POST", "/turn") => {
             let payload = serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null);
             let raw = payload["prompt"].as_str().unwrap_or_default().to_string();
@@ -1958,6 +2056,11 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
             let live = state.live.read().await.clone();
             let st = state.clone();
             let plan_mode = mode == "plan";
+            // Every frame this turn emits names its conversation. The runtime's own
+            // events are tagged by the session reader; these four are built here and
+            // used to go out untagged, so a tab showing another chat painted this
+            // turn's model line, its errors and its bill into that chat.
+            let turn_convo = convo.clone();
             tokio::spawn(async move {
                 let wait = copilot_sdk::MessageOptions::new(prompt.as_str())
                     .with_wait_timeout(Duration::from_secs(st.timeout.load(Ordering::SeqCst)));
@@ -1978,23 +2081,25 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
                                 let call = (m.last_call_input_tokens, m.last_call_output_tokens);
                                 if call != seen && call.1 > 0 {
                                     seen = call;
-                                    let _ = st.bus.send(
-                                        json!({"type": "webrain.model", "data": {
+                                    let _ = st.bus.send(card_frame(
+                                        &turn_convo,
+                                        "webrain.model",
+                                        json!({
                                             "model": live.model(),
                                             "input": call.0, "output": call.1,
-                                        }})
-                                        .to_string(),
-                                    );
+                                        }),
+                                    ));
                                 }
                             }
                         }
                     }
                 };
                 if let Err(e) = outcome {
-                    let _ = st.bus.send(
-                        json!({"type": "webrain.error", "data": {"message": e.to_string()}})
-                            .to_string(),
-                    );
+                    let _ = st.bus.send(card_frame(
+                        &turn_convo,
+                        "webrain.error",
+                        json!({ "message": e.to_string() }),
+                    ));
                 } else if plan_mode
                     && let Some(text) = outcome
                         .ok()
@@ -2012,12 +2117,13 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
                         .update(PlanUpdateRequest { content: text })
                         .await
                     {
-                        let _ = st.bus.send(
-                            json!({"type": "webrain.error", "data": {
+                        let _ = st.bus.send(card_frame(
+                            &turn_convo,
+                            "webrain.error",
+                            json!({
                                 "message": format!("planned, but could not save the plan: {e}")
-                            }})
-                            .to_string(),
-                        );
+                            }),
+                        ));
                     }
                 }
                 // The closing block. `nano_aiu` is 0 on BYOK turns — the key
@@ -2040,8 +2146,10 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
                     let output = d(t.output, base.1);
                     let api_ms = d(t.api_ms, base.3);
                     let cached = d(t.cached, base.5);
-                    let _ = st.bus.send(
-                        json!({"type": "webrain.usage", "data": {
+                    let _ = st.bus.send(card_frame(
+                        &turn_convo,
+                        "webrain.usage",
+                        json!({
                             "model": live.model(),
                             "input": input,
                             "output": output,
@@ -2054,9 +2162,8 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
                                 0.0
                             },
                             "nano_aiu": (t.nano_aiu - base.4).max(0.0),
-                        }})
-                        .to_string(),
-                    );
+                        }),
+                    ));
                 }
                 st.busy.store(false, Ordering::SeqCst);
             });
@@ -3088,7 +3195,21 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
         // a build looks like from here. Reading the list consumes nothing, so the
         // model's own `terminal read` still gets its unread output after a poll.
         ("GET", "/jobs") => {
-            let body = json!({ "jobs": chat_tools::jobs() }).to_string();
+            let mut jobs = chat_tools::jobs();
+            // A job that finished while no tab was open is in the store, not in
+            // the registry — its exit code and output tail are exactly what the
+            // page came here to read.
+            if let Some(store) = &state.store {
+                let live: Vec<u64> = jobs.iter().filter_map(|j| j["id"].as_u64()).collect();
+                for row in store.jobs(50) {
+                    if let Some(id) = row["id"].as_u64()
+                        && !live.contains(&id)
+                    {
+                        jobs.push(row);
+                    }
+                }
+            }
+            let body = json!({ "jobs": jobs }).to_string();
             respond(&mut stream, 200, "application/json", &body).await
         }
         // Killing a process waits on the OS, so it goes off the async task — the
@@ -3755,26 +3876,43 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
                     }
                 }
             }
+            // The flag for THIS conversation, read off its own row: `state` is
+            // `shared.chat(&convo)`, which falls back to the PRIMARY chat for a
+            // conversation that has never run here, so `state.busy` answered for a
+            // different chat — that is how a brand-new conversation opened showing
+            // "working" while the previous one was still turning. `current` is
+            // always in the list (inserted above when the store had no row).
+            let busy = list
+                .iter()
+                .find(|r| r["id"].as_str() == Some(current.as_str()))
+                .and_then(|r| r["busy"].as_bool())
+                .unwrap_or(false);
             // The runtime's own answer beats our `AtomicBool`: a background
             // continuation runs with nothing of ours flagging it, and a turn
-            // killed by a page reload leaves ours stuck on.
-            let processing = state
-                .live
-                .read()
-                .await
-                .session
-                .rpc()
-                .metadata()
-                .is_processing()
-                .await
-                .map(|r| r.processing)
-                .unwrap_or_else(|_| state.busy.load(Ordering::SeqCst));
+            // killed by a page reload leaves ours stuck on. Only asked of a
+            // conversation that HAS a session — asking the primary's runtime about
+            // another chat is the same mistake in a second field.
+            let processing = if shared.find(&convo).await.is_some() {
+                state
+                    .live
+                    .read()
+                    .await
+                    .session
+                    .rpc()
+                    .metadata()
+                    .is_processing()
+                    .await
+                    .map(|r| r.processing)
+                    .unwrap_or(busy)
+            } else {
+                busy
+            };
             let body = json!({
                 "current": current,
                 "sessions": list,
                 "more": more,
                 "next": next,
-                "busy": state.busy.load(Ordering::SeqCst),
+                "busy": busy,
                 "processing": processing,
             })
             .to_string();
@@ -4792,17 +4930,39 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
 async fn stream_events(
     stream: &mut TcpStream,
     mut rx: broadcast::Receiver<String>,
+    only: Option<String>,
+    resume: Option<String>,
 ) -> anyhow::Result<()> {
     stream
         .write_all(
             b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\n\r\n",
         )
         .await?;
+    // Before any live frame: what this conversation's turn has said so far. The
+    // receiver was subscribed before this write, so no frame can slip between the
+    // draft read and the stream starting; a delta already inside the draft may be
+    // replayed twice for one second, and the final `assistant.message` replaces
+    // the whole pane anyway.
+    if let Some(frame) = resume {
+        stream
+            .write_all(format!("data: {frame}\n\n").as_bytes())
+            .await?;
+    }
+    // Every frame is tagged with its conversation and puts `convo` first
+    // (`card_frame`, and the turn reader's own json), so a subscriber that asked
+    // for one chat can drop the rest on a prefix instead of parsing each frame.
+    // Tested: `a_conversations_stream_only_carries_its_own_frames`.
+    let only = only.map(|c| convo_prefix(&c));
     // A page that reloads reconnects; lagging behind means the tab was asleep,
     // which is worth a `: skip` comment rather than a dropped connection.
     loop {
         match rx.recv().await {
             Ok(frame) => {
+                if let Some(prefix) = &only
+                    && !frame.starts_with(prefix.as_str())
+                {
+                    continue;
+                }
                 if stream
                     .write_all(format!("data: {frame}\n\n").as_bytes())
                     .await
@@ -5779,6 +5939,26 @@ mod tests {
             serde_json::from_str(&card_frame("cB", "webrain.ask", json!({"id":"u1"}))).unwrap();
         assert_eq!(q["convo"], "cB");
         assert_eq!(q["type"], "webrain.ask");
+    }
+
+    /// A stream opened with `?convo=` carries that conversation and nothing else.
+    /// This is the isolation the page relies on instead of filtering a
+    /// server-wide stream itself: before it, every frame a tab did not recognise
+    /// — a usage block, an error, the idle of a turn it was not watching — landed
+    /// in whichever chat was on screen.
+    #[test]
+    fn a_conversations_stream_only_carries_its_own_frames() {
+        let mine = convo_prefix("cA");
+        // Both producers tag the same way, so one prefix covers both.
+        assert!(card_frame("cA", "webrain.usage", json!({})).starts_with(&mine));
+        assert!(card_frame("cA", "webrain.error", json!({})).starts_with(&mine));
+        // Another chat's frame — and a chat whose id merely starts with mine.
+        assert!(!card_frame("cB", "webrain.usage", json!({})).starts_with(&mine));
+        assert!(!card_frame("cA2", "webrain.usage", json!({})).starts_with(&mine));
+        // The id is JSON-escaped, so a quote in an id cannot forge a neighbour.
+        let odd = convo_prefix("c\"A");
+        assert!(card_frame("c\"A", "webrain.usage", json!({})).starts_with(&odd));
+        assert!(!card_frame("cB", "webrain.usage", json!({})).starts_with(&odd));
     }
 
     /// Each chat keeps its own setup, and a chat that never picked one takes the

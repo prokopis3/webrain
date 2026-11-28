@@ -42,12 +42,29 @@ impl Store {
     }
 
     fn open_at(path: PathBuf) -> Option<Self> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).ok()?;
+        // A store that cannot be opened used to return `None` in silence, and the
+        // chat then ran memory-only: every message died with the process, with no
+        // word about why. The history MENU is a convenience; the transcript is the
+        // record. Say which one is missing.
+        let fail = |what: String, e: String| {
+            eprintln!("webrain: chat history is NOT being saved — {what}: {e}");
+            None
+        };
+        if let Some(dir) = path.parent()
+            && let Err(e) = std::fs::create_dir_all(dir)
+        {
+            return fail(format!("cannot create {}", dir.display()), e.to_string());
         }
-        let db = Connection::open(path).ok()?;
-        db.execute_batch(
+        let db = match Connection::open(&path) {
+            Ok(db) => db,
+            Err(e) => return fail(format!("cannot open {}", path.display()), e.to_string()),
+        };
+        if let Err(e) = db.execute_batch(
             "PRAGMA journal_mode=WAL;
+             -- WAL + FULL: a committed message survives a power cut. NORMAL is the
+             -- usual WAL pairing and is one fsync cheaper, which buys nothing at one
+             -- write per message.
+             PRAGMA synchronous=FULL;
              CREATE TABLE IF NOT EXISTS messages (
                  id    INTEGER PRIMARY KEY AUTOINCREMENT,
                  convo TEXT NOT NULL,
@@ -121,33 +138,185 @@ impl Store {
              CREATE TABLE IF NOT EXISTS seen (
                  convo TEXT PRIMARY KEY,
                  ts    TEXT NOT NULL DEFAULT (datetime('now'))
-             );",
-        )
-        .ok()?;
+             );
+             -- The text of a turn that has not committed yet, one row replaced as
+             -- the model streams. `assistant.message` is the durable write, but it
+             -- arrives once at the END of a turn: without this, killing the process
+             -- mid-answer threw the whole reply away. One row per conversation, not
+             -- a log — the caller throttles it to about once a second, so what a
+             -- kill can cost is the last slice, not the answer.
+             CREATE TABLE IF NOT EXISTS drafts (
+                 convo TEXT PRIMARY KEY,
+                 body  TEXT NOT NULL,
+                 ts    TEXT NOT NULL DEFAULT (datetime('now'))
+             );
+             -- The OS processes this session started (the agent's `terminal`), as
+             -- the job list showed them. A job that ends while no tab is open used
+             -- to exist only as one event nobody received; its output is the
+             -- agent's tool result, so the row is kept rather than announced once.
+             CREATE TABLE IF NOT EXISTS jobs (
+                 id   INTEGER PRIMARY KEY,
+                 body TEXT NOT NULL,
+                 ts   TEXT NOT NULL DEFAULT (datetime('now'))
+             );
+             -- Rows are written by id and a restart starts numbering again, so the
+             -- table would otherwise only ever grow. Keep a bounded window of
+             -- finished jobs: the recent ones are the ones anyone asks about.
+             DELETE FROM jobs WHERE rowid NOT IN
+                 (SELECT rowid FROM jobs ORDER BY ts DESC, rowid DESC LIMIT 200);",
+        ) {
+            return fail("cannot create its tables".to_string(), e.to_string());
+        }
         Some(Self { db: Mutex::new(db) })
     }
 
     fn lock(&self) -> Option<std::sync::MutexGuard<'_, Connection>> {
         // ponytail: a blocked thread here is a 1 ms write on a local file; a
         // channel+worker only pays off if history ever leaves this machine.
-        self.db.lock().ok()
+        // A poisoned lock means some thread panicked mid-write. Handing back `None`
+        // made every later write vanish; the connection itself is still usable, so
+        // recover it and keep the history.
+        Some(self.db.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     pub fn append(&self, convo: &str, role: &str, body: &str) {
         if body.trim().is_empty() {
             return;
         }
-        if let Some(db) = self.lock() {
-            let _ = db.execute(
+        if let Some(db) = self.lock()
+            && let Err(e) = db.execute(
                 "INSERT INTO messages (convo, role, body) VALUES (?1, ?2, ?3)",
                 params![convo, role, body],
-            );
+            )
+        {
+            // The conversation itself. A failed insert used to be dropped on the
+            // floor, so a full disk read as a turn that simply left no trace.
+            eprintln!("webrain: lost a {role} message for {convo}: {e}");
         }
     }
 
+    /// The text of a turn that is still streaming. Called at most a few times a
+    /// second by the reader, never per token: one row replaced in place, so the
+    /// cost is a small upsert rather than the whole answer rewritten.
+    pub fn save_draft(&self, convo: &str, body: &str) -> bool {
+        if convo.is_empty() || body.trim().is_empty() {
+            return false;
+        }
+        self.lock().is_some_and(|db| {
+            db.execute(
+                "INSERT INTO drafts (convo, body) VALUES (?1, ?2)
+                 ON CONFLICT(convo) DO UPDATE SET body = excluded.body, ts = datetime('now')
+                 WHERE drafts.body != excluded.body",
+                params![convo, body],
+            )
+            .is_ok()
+        })
+    }
+
+    /// What a turn has said so far, for a tab that reconnects mid-answer.
+    pub fn draft(&self, convo: &str) -> Option<String> {
+        let db = self.lock()?;
+        db.query_row(
+            "SELECT body FROM drafts WHERE convo = ?1",
+            params![convo],
+            |r| r.get(0),
+        )
+        .ok()
+    }
+
+    /// The turn committed: its final text is in `messages`, the draft has no work.
+    pub fn clear_draft(&self, convo: &str) {
+        if let Some(db) = self.lock() {
+            let _ = db.execute("DELETE FROM drafts WHERE convo = ?1", params![convo]);
+        }
+    }
+
+    /// Make every draft durable as a message, then drop it. The two ways a turn
+    /// ends without its final `assistant.message` are a process kill and a chat
+    /// evicted from the live map, so this runs once at boot and before an evict.
+    ///
+    /// Idempotent: a draft identical to the last assistant message is a turn that
+    /// committed and died between the append and the clear, so it is only cleared.
+    pub fn flush_drafts(&self, only: Option<&str>) -> usize {
+        let Some(db) = self.lock() else { return 0 };
+        let pending: Vec<(String, String)> = {
+            let Ok(mut stmt) =
+                db.prepare("SELECT convo, body FROM drafts WHERE ?1 IS NULL OR convo = ?1")
+            else {
+                return 0;
+            };
+            match stmt.query_map(params![only], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            }) {
+                Ok(rows) => rows.filter_map(Result::ok).collect(),
+                Err(_) => return 0,
+            }
+        };
+        let mut kept = 0;
+        for (convo, draft) in pending {
+            let last: Option<String> = db
+                .query_row(
+                    "SELECT body FROM messages WHERE convo = ?1 AND role = 'assistant' \
+                     ORDER BY id DESC LIMIT 1",
+                    params![convo],
+                    |r| r.get(0),
+                )
+                .ok();
+            if last.as_deref() != Some(draft.as_str())
+                && db
+                    .execute(
+                        "INSERT INTO messages (convo, role, body) VALUES (?1, 'assistant', ?2)",
+                        params![convo, draft],
+                    )
+                    .is_ok()
+            {
+                kept += 1;
+            }
+            let _ = db.execute("DELETE FROM drafts WHERE convo = ?1", params![convo]);
+        }
+        kept
+    }
+
+    /// One finished job, exactly as the job list rendered it: command, pid, exit
+    /// code, byte count and the output tail. Written when the job ends, because a
+    /// tab that is closed at that moment receives nothing.
+    pub fn save_job(&self, id: i64, body: &str) -> bool {
+        // Refused at the door rather than stored and filtered on read: a limit
+        // applies before the read filter, so one bad row would silently eat a
+        // slot of the list.
+        if serde_json::from_str::<Value>(body).is_err() {
+            return false;
+        }
+        self.lock().is_some_and(|db| {
+            db.execute(
+                "INSERT INTO jobs (id, body) VALUES (?1, ?2)
+                 ON CONFLICT(id) DO UPDATE SET body = excluded.body, ts = datetime('now')",
+                params![id, body],
+            )
+            .is_ok()
+        })
+    }
+
+    /// The newest stored jobs, for a page that has no live registry entry for them
+    /// (a tab that was closed while the job ran, or a previous server run).
+    pub fn jobs(&self, limit: usize) -> Vec<Value> {
+        let Some(db) = self.lock() else {
+            return Vec::new();
+        };
+        let Ok(mut stmt) = db.prepare("SELECT body FROM jobs ORDER BY id DESC LIMIT ?1") else {
+            return Vec::new();
+        };
+        stmt.query_map(params![limit as i64], |r| r.get::<_, String>(0))
+            .map(|rows| {
+                rows.filter_map(Result::ok)
+                    .filter_map(|body| serde_json::from_str::<Value>(&body).ok())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// Newest conversation first, titled by its opening user message.
-    /// The last page of a conversation, newest first: the one the reader opened
-    /// most recently, else the one whose last message is newest. Opening a thread
+    /// The last page of a conversation, newest first: the one the reader opened    /// most recently, else the one whose last message is newest. Opening a thread
     /// therefore lifts it to the top on the next read, which is what every chat app
     /// does and what a menu ordered by message time alone cannot do.
     ///
@@ -245,14 +414,20 @@ impl Store {
         if n == 0 || serde_json::from_str::<Value>(body).is_err() {
             return false;
         }
-        self.lock().is_some_and(|db| {
+        let ok = self.lock().is_some_and(|db| {
             db.execute(
                 "INSERT INTO turns (convo, n, body) VALUES (?1, ?2, ?3)
                  ON CONFLICT(convo, n) DO UPDATE SET body = excluded.body",
                 params![convo, n as i64, body],
             )
             .is_ok()
-        })
+        });
+        // The caller only logs `saved: false`; a reopened turn then shows a column
+        // of dashes with nothing saying why.
+        if !ok {
+            eprintln!("webrain: could not save turn {n}'s instruments for {convo}");
+        }
+        ok
     }
 
     /// Newest first, the order the page keeps its own ledger in.
@@ -299,6 +474,11 @@ impl Store {
                 && db
                     .execute("DELETE FROM seen WHERE convo = ?1", [convo])
                     .is_ok()
+                // Its in-flight draft too: left behind, boot recovery would append
+                // the text of a conversation the user just deleted and re-create it.
+                && db
+                    .execute("DELETE FROM drafts WHERE convo = ?1", [convo])
+                    .is_ok()
         })
     }
 
@@ -306,14 +486,41 @@ impl Store {
     /// A row that is not a JSON array is refused rather than stored, so replay
     /// never has to defend against its own database.
     pub fn save_rows(&self, convo: &str, body: &str) -> bool {
-        if convo.is_empty() || serde_json::from_str::<Value>(body).is_err() {
+        if convo.is_empty() {
             return false;
         }
+        let Ok(rows) = serde_json::from_str::<Value>(body) else {
+            return false;
+        };
+        // The page writes this whole-array, so an empty one is either a chat with
+        // nothing in it yet or a read that failed — and it cannot tell the two
+        // apart. Replacing a saved transcript with `[]` throws away every tool row
+        // the answer was checked against, so an empty write is refused: the first
+        // save that has rows creates the row, and nothing is lost in between.
+        if rows.as_array().is_none_or(|a| a.is_empty()) {
+            return false;
+        }
+        // A transcript is the same JSON keys repeated 400 times, so it deflates
+        // about tenfold; the page rewrites the whole array every 1.2 s while a turn
+        // streams, and 500 KB per save is the one write this database actually
+        // spends time on. Stored plain when compression does not win, so a one-row
+        // transcript costs exactly what it did before.
+        let raw = body.as_bytes();
+        let packed = gzip(raw);
+        let blob: &[u8] = if packed.len() < raw.len() {
+            &packed
+        } else {
+            raw
+        };
         self.lock().is_some_and(|db| {
             db.execute(
+                // `WHERE body != excluded.body`: a save that changes nothing must not
+                // cost a WAL record and an fsync. The same rows compress to the same
+                // bytes, so an unchanged debounced save is now a no-op.
                 "INSERT INTO transcript (convo, body) VALUES (?1, ?2)
-                 ON CONFLICT(convo) DO UPDATE SET body = excluded.body, ts = datetime('now')",
-                params![convo, body],
+                 ON CONFLICT(convo) DO UPDATE SET body = excluded.body, ts = datetime('now')
+                 WHERE transcript.body != excluded.body",
+                params![convo, blob],
             )
             .is_ok()
         })
@@ -323,13 +530,27 @@ impl Store {
     /// before transcripts were kept (those conversations still have `messages`).
     pub fn rows(&self, convo: &str) -> Option<Value> {
         let db = self.lock()?;
-        let body: String = db
+        // Read the cell as bytes: a compressed transcript is a BLOB, and one
+        // written before compression is TEXT. SQLite is dynamically typed, so the
+        // column holds both and the discriminator is the gzip magic.
+        let raw = db
             .query_row(
                 "SELECT body FROM transcript WHERE convo = ?1",
                 [convo],
-                |r| r.get(0),
+                |r| {
+                    Ok(match r.get_ref(0)? {
+                        rusqlite::types::ValueRef::Text(t) => t.to_vec(),
+                        rusqlite::types::ValueRef::Blob(b) => b.to_vec(),
+                        _ => Vec::new(),
+                    })
+                },
             )
             .ok()?;
+        let body = if raw.starts_with(&[0x1f, 0x8b]) {
+            gunzip(&raw)?
+        } else {
+            String::from_utf8(raw).ok()?
+        };
         serde_json::from_str::<Value>(&body).ok()
     }
 
@@ -339,14 +560,18 @@ impl Store {
         if convo.is_empty() || serde_json::from_str::<Value>(body).is_err() {
             return false;
         }
-        self.lock().is_some_and(|db| {
+        let ok = self.lock().is_some_and(|db| {
             db.execute(
                 "INSERT INTO context (convo, body) VALUES (?1, ?2)
                  ON CONFLICT(convo) DO UPDATE SET body = excluded.body, ts = datetime('now')",
                 params![convo, body],
             )
             .is_ok()
-        })
+        });
+        if !ok {
+            eprintln!("webrain: could not save the context snapshot for {convo}");
+        }
+        ok
     }
 
     /// The last snapshot for `convo`, with the time it was taken.
@@ -367,14 +592,18 @@ impl Store {
         if convo.is_empty() || serde_json::from_str::<Value>(body).is_err() {
             return false;
         }
-        self.lock().is_some_and(|db| {
+        let ok = self.lock().is_some_and(|db| {
             db.execute(
                 "INSERT INTO settings (convo, body) VALUES (?1, ?2)
                  ON CONFLICT(convo) DO UPDATE SET body = excluded.body, ts = datetime('now')",
                 params![convo, body],
             )
             .is_ok()
-        })
+        });
+        if !ok {
+            eprintln!("webrain: could not save this conversation's switches for {convo}");
+        }
+        ok
     }
 
     /// What that conversation was held with, or `None` for one that never saved —
@@ -547,9 +776,147 @@ impl Store {
     }
 }
 
+/// Gzip at the fast level. A transcript is highly repetitive, so level 1 already
+/// buys the order of magnitude; a slower level would trade milliseconds of CPU per
+/// save for bytes this file stores once per second.
+fn gzip(raw: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    // A `Vec` sink cannot fail short of OOM; an empty result is never stored
+    // because `save_rows` only uses the packed form when it is smaller.
+    match enc.write_all(raw) {
+        Ok(()) => enc.finish().unwrap_or_default(),
+        Err(_) => Vec::new(),
+    }
+}
+
+fn gunzip(raw: &[u8]) -> Option<String> {
+    use std::io::Read;
+    let mut out = String::new();
+    flate2::read::GzDecoder::new(raw)
+        .read_to_string(&mut out)
+        .ok()?;
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// A transcript is stored compressed and read back whole, an unchanged save
+    /// writes nothing, and a row written before compression still reads.
+    #[test]
+    fn a_transcript_compresses_round_trips_and_skips_identical_writes() {
+        let (s, p) = temp();
+        let rows = json!([{"id": 1, "kind": "user", "text": "hello"}]).to_string();
+        assert!(s.save_rows("c1", &rows));
+        assert_eq!(s.rows("c1").unwrap()[0]["text"], "hello");
+        // Same bytes in, nothing rewritten: the guard is `body != excluded.body`.
+        assert!(s.save_rows("c1", &rows));
+        assert_eq!(s.rows("c1").unwrap().as_array().map(Vec::len), Some(1));
+
+        // The point of the exercise: a real transcript is much smaller on disk.
+        let big = json!(
+            (0..200)
+                .map(|i| json!({"id": i, "kind": "tool", "name": "webrain_navigate", "text": "x".repeat(200)}))
+                .collect::<Vec<_>>()
+        )
+        .to_string();
+        assert!(s.save_rows("c2", &big));
+        let disk: i64 = s
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT length(body) FROM transcript WHERE convo = 'c2'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(
+            disk < big.len() as i64 / 2,
+            "stored {disk} of {} bytes",
+            big.len()
+        );
+        assert_eq!(s.rows("c2").unwrap().as_array().map(Vec::len), Some(200));
+
+        // A transcript saved before this change is plain TEXT and must still open.
+        s.lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO transcript (convo, body) VALUES ('c3', ?1)",
+                params![rows],
+            )
+            .unwrap();
+        assert_eq!(s.rows("c3").unwrap()[0]["text"], "hello");
+
+        let _ = std::fs::remove_file(&p);
+    }
+
+    /// A turn killed mid-answer leaves its streamed text in `drafts`, and boot
+    /// turns it into the message it was. The second half of the test is the other
+    /// way a turn can end: committed, then killed between the append and the
+    /// clear — recovery must not append the same words twice.
+    #[test]
+    fn a_draft_becomes_a_message_once_and_is_then_gone() {
+        let (s, p) = temp();
+        s.append("c1", "user", "scrape this");
+        s.save_draft("c1", "the answer so far");
+        assert_eq!(s.flush_drafts(Some("c1")), 1, "the draft is committed");
+        let msgs = s.messages("c1");
+        assert_eq!(msgs.len(), 2);
+        assert_eq!(msgs[1]["body"], "the answer so far");
+        assert!(s.draft("c1").is_none(), "recovery clears it");
+        assert_eq!(s.flush_drafts(None), 0, "a second boot recovers nothing");
+
+        s.save_draft("c2", "same text");
+        s.append("c2", "assistant", "same text");
+        assert_eq!(s.flush_drafts(Some("c2")), 0, "not appended twice");
+        assert_eq!(s.messages("c2").len(), 1);
+
+        // A deleted conversation takes its draft with it, or recovery would bring
+        // the text back under an id the user removed.
+        s.save_draft("c3", "about to be deleted");
+        assert!(s.forget("c3"));
+        assert_eq!(s.flush_drafts(None), 0);
+
+        let _ = std::fs::remove_file(&p);
+    }
+
+    /// A job that ends while no tab is open is announced to nobody, so the row
+    /// it would have rendered is written instead. Newest first, one row per id,
+    /// and a body that is not JSON is dropped rather than shown as `null`.
+    #[test]
+    fn a_finished_job_is_recorded_once_and_survives_a_restart() {
+        let (s, p) = temp();
+        assert!(s.jobs(50).is_empty(), "nothing has run");
+        assert!(s.save_job(7, r#"{"id":7,"exit":0,"output":"done"}"#));
+        assert!(s.save_job(8, r#"{"id":8,"exit":1,"output":"boom"}"#));
+        assert!(!s.save_job(9, "not json"), "garbage is refused at the door");
+
+        let rows = s.jobs(50);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["id"], 8, "newest first");
+        assert_eq!(rows[1]["output"], "done", "the tail survives");
+
+        assert!(
+            s.save_job(7, r#"{"id":7,"exit":1,"output":"second run"}"#),
+            "upsert"
+        );
+        assert_eq!(s.jobs(50).len(), 2, "one row per id, not a log");
+        assert_eq!(s.jobs(1).len(), 1, "the limit is honoured");
+
+        drop(s);
+        let again = Store::open_at(p.clone()).expect("reopen");
+        let kept = again
+            .jobs(50)
+            .into_iter()
+            .find(|r| r["id"] == 7)
+            .expect("the job outlived the process that ran it");
+        assert_eq!(
+            kept["output"], "second run",
+            "the last state is the one kept"
+        );
+        let _ = std::fs::remove_file(&p);
+    }
 
     fn temp() -> (Store, PathBuf) {
         let p = std::env::temp_dir().join(format!(

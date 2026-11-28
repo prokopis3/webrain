@@ -77,6 +77,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **mcp: the tool surface's `json!` literal no longer overflows the macro budget.**
+  `list_tools` is one nested map for every schema, and the crawl knobs push the
+  128-level default recursion limit over the edge — the crate stopped compiling on
+  `recursion_limit reached while expanding json_internal!`. The crate budget is 256
+  rather than flattening the literal, which would hide the schema's shape.
 - **chat: one event stream per conversation.** `/events` is a server-wide broadcast, so
   every tab received every chat's frames and the page filtered them itself — anything it
   did not recognise landed in whichever chat was on screen. `GET /events?convo=` now

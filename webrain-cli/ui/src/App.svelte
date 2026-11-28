@@ -1295,6 +1295,15 @@
         if (mine >= 0) return void echoed.splice(mine, 1);
         return push({ kind: "user", text: said });
       }
+      // A tab that reconnected mid-answer is handed the text this turn has said so
+      // far, straight from the server's draft. Without it a reconnect in the middle
+      // of a long answer left the pane blank until the final message landed.
+      case "webrain.resume":
+        if (d.text) {
+          streamText = d.text;
+          paintStream();
+        }
+        return;
       case "assistant.message_delta":
         streamText += text(d);
         return paintStream();
@@ -1929,12 +1938,15 @@
       // the runtime's own accounting is enough to draw it.
       if (!ctx) seedCtx();
       // A turn keeps running on the server across a reload; without this a
-      // refreshed page looks idle while the agent is still working. Only ever
-      // raised here — `assistant.idle` is what lowers it, so a turn this page
-      // just started cannot be cancelled by a list refresh that raced it.
-      if (j.busy) {
+      // refreshed page looks idle while the agent is still working. Read from the
+      // row of the thread ON SCREEN: the server's scalar answered for whichever
+      // chat was claimed last, which is how a new chat opened showing the previous
+      // one's turn. Only ever raised here — `assistant.idle` is what lowers it, so
+      // a list refresh cannot cancel a turn this page started.
+      const onScreen = convos.find((c) => c.id === (viewing || current));
+      if (onScreen?.busy && !busy) {
         busy = true;
-        busyConvo = current;
+        busyConvo = onScreen.id;
         state = "running";
       }
       // The live ledger survives a reload the same way the transcript does;
@@ -4323,6 +4335,56 @@
     }
   }
 
+  // One stream per conversation. `/events?convo=` is narrowed on the server, so a
+  // turn running in another chat cannot paint its rows, its cost or its "working"
+  // into the one on screen. This page used to filter a single server-wide stream
+  // itself, and every frame it did not recognise — a usage block, an error,
+  // another chat's idle — landed in whichever chat happened to be open.
+  let stream = null;
+  let streamFor = "";
+  function attachEvents() {
+    const id = current;
+    if (!id || streamFor === id) return;
+    stream?.close();
+    streamFor = id;
+    const es = (stream = new EventSource(`/events?convo=${encodeURIComponent(id)}`));
+    es.onmessage = (e) => {
+      try {
+        const f = JSON.parse(e.data);
+        // A frame from another conversation can now only be a race with a switch.
+        // It still has to release the composer when it is the turn this page was
+        // showing as running, or the chat you switched away from leaves "working"
+        // on screen with nothing behind it.
+        const ends =
+          f.type === "assistant.idle" || f.type === "session.idle" || f.type === "session.shutdown";
+        if (f.convo && current && f.convo !== current) {
+          if (ends && f.convo === busyConvo) {
+            busy = false;
+            busyConvo = "";
+            state = "ready";
+          }
+          return;
+        }
+        if (ends) runningIn = "";
+        handle(f);
+      } catch {
+        /* a frame we cannot parse is dropped, not fatal */
+      }
+    };
+    // EventSource reconnects on its own, so a dropped stream is news, not a
+    // death sentence — the badge has to clear when it comes back or the page
+    // reads "error" forever after one blip.
+    es.onopen = () => {
+      if (state === "error") state = busy ? "running" : "ready";
+    };
+    es.onerror = () => {
+      if (!busy) state = "error";
+    };
+  }
+  // The address bar, a rail pick and "new chat" all move `current`, so the stream
+  // follows it. No switch path can leave this tab listening to the chat it left.
+  $effect(() => attachEvents());
+
   // Boot, once. The body reaches `pushHints` through `loadSettings`, which reads
   // the instructions, the html switch and the value it last pushed — and the POST
   // that follows then writes that last one, so a tracked block ran the whole boot
@@ -4348,39 +4410,7 @@
     // Saved approvals are the server's, so they are read on boot: a grant made in
     // another tab (or a previous run) must silence the prompt here too.
     loadApprovals();
-    const es = new EventSource("/events");
-    es.onmessage = (e) => {
-      try {
-        const f = JSON.parse(e.data);
-        // A frame from another conversation is not this tab's business. The end
-        // of a turn is the exception: `busy` is one flag for the one live
-        // session, and a tab that ignored the end of a turn would sit disabled
-        // forever with nothing running.
-        const ends =
-          f.type === "assistant.idle" || f.type === "session.idle" || f.type === "session.shutdown";
-        if (f.convo && current && f.convo !== current) {
-          // Not this thread's rows, so they cannot join its transcript — but a
-          // permission waiting in it or a job that ended there is exactly what a
-          // snackbar is for. Dropping them read as "nothing happened".
-          runningIn = ends ? "" : f.convo;
-          notify(f);
-          return;
-        }
-        if (ends) runningIn = "";
-        handle(f);
-      } catch {
-        /* a frame we cannot parse is dropped, not fatal */
-      }
-    };
-    // EventSource reconnects on its own, so a dropped stream is news, not a
-    // death sentence — the badge has to clear when it comes back or the page
-    // reads "error" forever after one blip.
-    es.onopen = () => {
-      if (state === "error") state = busy ? "running" : "ready";
-    };
-    es.onerror = () => {
-      if (!busy) state = "error";
-    };
+    attachEvents();
     const keys = (e) => {
       if ((e.key === "k" || e.key === "K") && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
