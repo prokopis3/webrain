@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "webrain": {
+      "command": "webrain",
+      "args": ["mcp"],
+      "env": { "WEBRAIN_STEALTH_NOISE": "0" }
+    }
+  }
+}

@@ -206,10 +206,29 @@ jobs:
         shell: bash
         run: |
           VER="${GITHUB_REF_NAME#v}"
+          # The body is what someone reads BEFORE they download, so it needs an
+          # identity line and install steps; the changelog section has neither.
+          # v0.22.0 shipped without them because only the section was extracted.
+          REL_DATE="$(awk -v h="[$VER]" '
+            index($0, "## " h) { sub(/^.*- /, ""); print; exit }
+          ' CHANGELOG.md)"
+          {
+            printf '# webrain v%s\n\n' "$VER"
+            printf '**Released:** %s\n' "${REL_DATE:-$(date -u +%F)}"
+          } > body.md
           awk -v h="[$VER]" '
             /^## \[/ { if (inblock) exit; if (index($0, h)) inblock = 1; next }
             inblock { print }
-          ' CHANGELOG.md > body.md
+          ' CHANGELOG.md >> body.md
+          cat >> body.md <<'TAIL'
+
+          ## Install / upgrade
+
+          - Download the asset for your platform from the **Assets** section below.
+          - New installs: use the installer in the README, or put the binary on PATH.
+          - Upgrades: replace the binary (or use `webrain self-update` where supported).
+          - Verify downloads against the attached `checksums.txt`.
+          TAIL
           test -s body.md || { echo "empty release body for ${VER}"; exit 1; }
 
       # Publish a checksums.txt alongside the binaries so installers and

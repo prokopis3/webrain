@@ -1,0 +1,11 @@
+{
+  "name": "webrain",
+  "version": "1.0.0",
+  "description": "Browser scraping, crawling and anti-bot navigation for OpenClaw, backed by the webrain MCP server: real Chrome / obscura / lightpanda engines, per-origin robots, retry with Retry-After, crawl stats, replay cache, persistent stealth sessions.",
+  "author": { "name": "prokopis3", "url": "https://github.com/prokopis3/webrain" },
+  "homepage": "https://github.com/prokopis3/webrain",
+  "repository": "https://github.com/prokopis3/webrain",
+  "license": "MIT",
+  "keywords": ["scraping", "browser-automation", "crawl", "mcp", "anti-bot", "stealth"],
+  "skills": "./skills"
+}
