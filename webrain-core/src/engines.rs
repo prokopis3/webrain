@@ -585,6 +585,16 @@ still code inside the fence</code></pre>
     }
 
     #[test]
+    fn polite_delay_takes_the_largest_of_base_seed_and_origin() {
+        // A stranger asking for 2 s must not be crawled at the seed's 0.2 s…
+        assert_eq!(super::polite_delay_ms(0, 200, 2_000), 2_000);
+        // …and a caller's explicit 3 s is never sped up by either policy.
+        assert_eq!(super::polite_delay_ms(3_000, 200, 2_000), 3_000);
+        // No robots / no floors: the caller's own delay stands.
+        assert_eq!(super::polite_delay_ms(100, 0, 0), 100);
+    }
+
+    #[test]
     fn origin_of_normalises_scheme_host_and_port() {
         // Path/query/fragment never belong to the robots key.
         assert_eq!(
@@ -974,6 +984,14 @@ fn robots_path(link: &str) -> String {
             p
         })
         .unwrap_or_else(|_| link.to_ascii_lowercase())
+}
+
+/// Politeness delay for one request: the caller's own delay, the seed policy's
+/// floor, and the **target origin's** floor. The largest wins, so a host that
+/// asks for 2 s is never crawled at the seed's 0.2 s (and a caller asking for
+/// 3 s is never sped up by either).
+fn polite_delay_ms(base_ms: u64, seed_floor_ms: u64, origin_floor_ms: u64) -> u64 {
+    base_ms.max(seed_floor_ms).max(origin_floor_ms)
 }
 
 /// Backoff for the Nth retry of a page that failed or came back blocked.
@@ -1796,6 +1814,7 @@ impl SpiderEngine {
             // robots policy for THIS url's origin (lazily fetched + cached).
             // Claim-time rather than enqueue-time is what makes it correct across
             // hosts: the origin is only known once the URL is about to load.
+            let mut origin_floor_ms = 0u64;
             if self.respect_robots {
                 let rules = self
                     .robots_for_origin(&origin_of(&url), &robots_cache)
@@ -1804,19 +1823,25 @@ impl SpiderEngine {
                     stats.links_robots += 1;
                     continue;
                 }
+                // This host's own Crawl-delay/Request-rate, not the seed's.
+                origin_floor_ms = rules.delay_floor_ms();
             }
 
             // AutoThrottle: sleep the learned delay for this domain before
             // fetching (floor = delay_ms; starts at autothrottle_start_delay_ms).
             let domain = url.split('/').nth(2).unwrap_or("").to_string();
             let pre_delay = if self.autothrottle {
-                throttle
-                    .get(&domain)
-                    .copied()
-                    .unwrap_or(self.autothrottle_start_delay_ms)
-                    .max(self.delay_ms)
+                polite_delay_ms(
+                    throttle
+                        .get(&domain)
+                        .copied()
+                        .unwrap_or(self.autothrottle_start_delay_ms)
+                        .max(self.delay_ms),
+                    polite_ms,
+                    origin_floor_ms,
+                )
             } else {
-                self.delay_ms
+                polite_delay_ms(self.delay_ms, polite_ms, origin_floor_ms)
             };
             if pre_delay > 0 {
                 tokio::time::sleep(std::time::Duration::from_millis(pre_delay)).await;
@@ -2414,6 +2439,7 @@ impl SpiderEngine {
             // robots for THIS url's origin (lazily fetched + cached). Claim-time
             // is the only point where the target origin is known, which is what
             // makes a cross-host crawl obey each site's own rules.
+            let mut origin_floor_ms = 0u64;
             if engine.respect_robots {
                 let rules = engine
                     .robots_for_origin(&origin_of(&url), &robots_cache)
@@ -2427,6 +2453,8 @@ impl SpiderEngine {
                     }
                     continue;
                 }
+                // The target host's own Crawl-delay/Request-rate, not the seed's.
+                origin_floor_ms = rules.delay_floor_ms();
             }
             // robots `Crawl-delay` / `Request-rate` is a floor under the user's
             // delay and the learned adapter, so an explicitly polite crawl is
@@ -2437,13 +2465,16 @@ impl SpiderEngine {
             // learned autothrottle delay) instead of N simultaneous requests.
             let delay = if engine.autothrottle {
                 let m = throttle.lock().await;
-                m.get(&domain)
-                    .copied()
-                    .unwrap_or(engine.autothrottle_start_delay_ms)
-                    .max(engine.delay_ms)
-                    .max(polite_ms)
+                polite_delay_ms(
+                    m.get(&domain)
+                        .copied()
+                        .unwrap_or(engine.autothrottle_start_delay_ms)
+                        .max(engine.delay_ms),
+                    polite_ms,
+                    origin_floor_ms,
+                )
             } else {
-                engine.delay_ms.max(polite_ms)
+                polite_delay_ms(engine.delay_ms, polite_ms, origin_floor_ms)
             };
             if delay > 0 {
                 let wake = {

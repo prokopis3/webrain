@@ -116,6 +116,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   itself; `'1'` in a row override restores the shim. Bundle `0.1.2`.
 
 ### Changed
+- **crawl: a host's own `Crawl-delay` now applies to that host.** Enforcing
+  robots per origin was incomplete while the politeness delay still came from
+  the seed: a slow stranger and a fast seed were paced by the same number. The
+  per-request delay is now `max(caller delay, seed floor, target origin floor)`
+  on both crawl paths, so an origin asking for 2 s is honoured even when the
+  seed asks for 0.2 s — and an explicit 3 s from the caller is never lowered.
+  Three-case unit test covers the composition.
 - **crawl: `cache_ttl_secs` bounds a replay cache's age.** `cache_dir` entries
   never expired by default — right for one selector session, wrong once the cache
   outlives a deploy. A TTL turns an older entry into a miss, deletes the file so
