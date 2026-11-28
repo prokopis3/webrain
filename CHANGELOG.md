@@ -5492,22 +5492,22 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   path too — it was silently forced onto the HTTP engine, so the advertised
   yt-dlp engine was dead over HTTP. One shared `engines::download_ytdlp`
   implementation serves both the stdio and HTTP transports.
-- **core/mcp**: `webrain_spider` gains Scrapling `AutoThrottle` — adaptive
+- **core/mcp**: `webrain_spider` gains `AutoThrottle` — adaptive
   per-domain delay tuned from observed latency (speeds up on fast servers,
   doubles on a blocked/error page, capped at `autothrottle_max_ms`, floored at
   `delay_ms`). Never guess a delay again.
-- **core/mcp**: `webrain_spider` gains Scrapling `crawldir` checkpoint/resume —
+- **core/mcp**: `webrain_spider` gains `crawldir` checkpoint/resume —
   persists `{queue, seen}` every N pages; a later crawl with the same `crawldir`
   resumes from where it stopped. Checkpoint deleted on a clean (queue-drained)
   finish, kept when the crawl is capped/timed-out so resume continues.
 - **core/mcp**: `webrain_spider` returns a `stats` block `{elapsed_ms,
   pages_ok, pages_err, page_ms_total}` — consistent with the batch stats block.
 - **core/mcp**: `webrain_sitemap` tool — discover crawlable URLs from a site's
-  sitemap (spider-rs `crawl_sitemap` / Scrapling `SitemapSpider`). Follows
+  sitemap (spider-rs `crawl_sitemap` / `SitemapSpider`). Follows
   robots.txt `Sitemap:` → sitemap_index.xml → leaf sitemaps → every `<loc>`.
   Pure HTTP via the pooled agent, zero new deps (regex `<loc>` parse). Feed the
   returned URLs into `webrain_batch`/`webrain_spider` for a full crawl.
-- **core/mcp**: `webrain_spider` gains Scrapling/spider-rs features:
+- **core/mcp**: `webrain_spider` gains spider-rs features:
   `allow`/`deny` URL regex filters (LinkExtractor `allow`/`deny`,
   spider-rs whitelist/blacklist), `retry` (re-fetch failed pages, 200ms backoff),
   `delay_ms` (polite crawl), and `crawl_timeout_secs` (hard wall-clock cap).
@@ -5531,7 +5531,7 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   offset shortcut for load-more/infinite pages (fastest path, dedupe sliding
   windows), the async-eval-on-obscura null caveat (use `op=interact`), and the
   obscura Docker `--host 0.0.0.0` requirement.
-- **core**: adaptive selectors (Scrapling-style `adaptive=True`) — `webrain_extract_json`
+- **core**: adaptive selectors ( `adaptive=True`) — `webrain_extract_json`
   gains `adaptive: bool`. When the base selector matches 0 items (site redesigned / class
   renamed), the extractor auto-relocates to elements that still contain ≥2 of the field
   selectors, keeping only the deepest (row-level) candidates. Zero-LLM structural
@@ -5622,7 +5622,7 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   backend 2.0s warm, multi-backend (2 Chrome) 2.3s — same throughput expected
   (single-backend already parallelizes tabs); multi-backend's win is isolation,
   not raw speed.
-- **navigate/batch**: request-quality params (Scrapling-style) — `disable_resources`
+- **navigate/batch**: request-quality params () — `disable_resources`
   (block font/image/media/stylesheet), `network_idle`, `wait_selector` +
   `wait_selector_state` (attached|visible|hidden|detached), `css_selector`
   narrowing. Threaded through ONE shared root (`navigate_opts` +
