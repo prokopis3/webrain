@@ -21,51 +21,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `webrain_batch op=network` collects requested URLs across many pages without
   CDP network arming. A bundled **`domain-links`** skill covers sitemap-first,
   no-sitemap, internal/external, media/documents/network and link-audit recipes.
-- **`dsh-webrain`: webrain as an installable DeepSeek Harness bundle.** `dsh` composes
-  MCP servers through Loader patches rather than a client-side JSON file, so webrain now
-  ships as a bundle under `integrations/dsh-webrain`: one `@deepseek-ai/dsh-mcp-client`
-  row over stdio (`webrain mcp`) that registers all 19 tools as `mcp__webrain__*`, with
-  display metadata, an icon, a detail document, and eight locales. It installs from the
-  `@ixnk` scope on npm (`dsh plugin --profile <p> add @ixnk/dsh-webrain`, once the
-  release workflow has published it), from a pinned commit
-  (`github:prokopis3/webrain#<sha>::path:integrations/dsh-webrain`,
-  pnpm 11+), from a local directory, or from **Plugins → Add plugin** in the Web UI; the
-  row is configurable through an `id: webrain-mcp` patch (absolute `command` for GUI
-  launches, `CDP_URL`, timeouts) and fails visibly when the binary or its browser engine
-  is missing. New
-  `docs/mcp/deepseek-harness.mdx` owns the guide and the failure modes found while
-  dogfooding: a missing `pnpm` on the harness `PATH`, the profile-workspace
-  `ERR_PNPM_ADDING_TO_ROOT`, and the `serverName` collision with a hand-written webrain
-  MCP row. `scripts/check-bundle.mjs` validates the packaged bundle, and
-  `.github/workflows/publish-dsh-plugin.yml` publishes it at each release tag once an
-  `NPM_TOKEN` secret exists.
-- **`dsh-webrain` starts webrain with `WEBRAIN_STEALTH_NOISE=0`.** The MCP row carries
-  the same fingerprint-noise choice `webrain chat --serve` makes for itself — the
-  documented fix when a page renders but never mounts — and `'1'` in a row override
-  restores the shim. The bundle is now `0.1.2`.
 ### Changed
 - `webrain_crawl` frontier canonicalisation now removes tracking/campaign
   parameters (`utm_*`, `fbclid`, `gclid`, `mc_cid`, …) before dedupe, so one page
   reached with different campaign tags is crawled once. Sitemap and HTTP-only
   crawls share the same seeded frontier and the same filters.
 
-### Fixed
-- `build`: **the two static musl binaries ship without `chat`, because the SDK forbids
-  the only OpenSSL a static binary can have.** Tagging 0.20.0 failed on both musl jobs
-  with `failed to run custom build command for copilot-sdk v2.0.1` →
-  *"Linux SDK target requires OS OpenSSL 3, not vendored OpenSSL"*
-  (`build/openssl_linkage.rs:68`). The same check also demands `OPENSSL_STATIC=0` and
-  `OPENSSL_NO_VENDOR=1`, so a `static-pie` binary can satisfy none of it — the vendored
-  `openssl` table written for the old `github-copilot-sdk` 1.x has no legal counterpart
-  under 2.0.1. The 0.19.0 musl rows were green only because they predate the migration.
-  The two musl matrix rows now build `pdfium` alone (`musl-tools`, no `perl`/`make`/
-  `libssl-dev`), the push-only CI job became `musl build (static)` with the same feature
-  set, and the vendored target table is deleted instead of left dead. Every other target
-  still ships `chat`; `cargo check -p webrain-cli --features pdfium,chat` stays green
-  (the direct `openssl` dependency only ever served the musl vendor). The chat guide's
-  target table, the installation notes and the README now say which binary has it.
+## [0.21.0] - 2026-11-27
 
+> Per-conversation chat sessions, the DeepSeek Harness bundle, and static-musl builds without `chat`.
+
+### Added
+- **`dsh-webrain`: webrain as an installable DeepSeek Harness bundle.** `dsh`
+  composes MCP servers through Loader patches rather than a client-side JSON
+  file, so webrain ships a bundle under `integrations/dsh-webrain`: one
+  `@deepseek-ai/dsh-mcp-client` row over stdio (`webrain mcp`) exposing the
+  tools as `mcp__webrain__*`, with display metadata, icon, detail document and
+  eight locales. Installs from the `@ixnk` npm scope, a pinned commit, a local
+  directory, or Plugins → Add plugin; configurable via an `id: webrain-mcp`
+  patch and fails visibly when the binary/engine is missing. New
+  `docs/mcp/deepseek-harness.mdx` covers the failure modes found while
+  dogfooding; `scripts/check-bundle.mjs` validates the bundle and
+  `.github/workflows/publish-dsh-plugin.yml` publishes it on release tags.
+- **`dsh-webrain` starts webrain with `WEBRAIN_STEALTH_NOISE=0`.** The MCP row
+  carries the same fingerprint-noise choice `webrain chat --serve` makes for
+  itself; `'1'` in a row override restores the shim. Bundle `0.1.2`.
+
+### Changed
+- **chat: one runtime session per conversation.** Every conversation now owns
+  its runtime session, live state, busy flag, settings, approval cards and
+  uploads, so two chats can work concurrently instead of sharing a single
+  `live`/`busy`/`convo`. `POST /turn` names its conversation and the other
+  routes take `?convo=` with a last-opened fallback; turn state, uploads and
+  approval cards are scoped to the conversation that raised them.
+
+### Fixed
+- **static musl builds ship without `chat`.** `copilot-sdk` 2.0.1 requires OS
+  OpenSSL 3, `OPENSSL_STATIC=0`, and no vendored copy, so a static-pie binary
+  cannot carry the feature. The two musl matrix rows build `pdfium` alone;
+  every other target still ships `chat`, and the chat guide/install notes now
+  state which binary includes it.
 ## [0.20.0] - 2026-11-24
+
+> Batch extraction over HTTP, restart-safe chat context, and a resizable composer.
 
 ### Added
 
@@ -918,6 +916,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.19.0] - 2026-11-21
 
+> A chat page you can read tables in, browser-engine fixes, and a recorded README demo.
+
 ### Added
 
 - **chat (rendering)**: Settings → Chat has a **reply rendering** switch, `markdown`
@@ -1749,7 +1749,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   renders the same cards twice — a hidden mobile container first, the visible
   desktop copy second — so the poll locked onto the hidden copy and `visible`
   never arrived, burning the whole `wait_timeout_secs` on a page that was ready
-  in under a second. Measured on masoutis.gr, 27 search URLs, `concurrency: 6`:
+  in under a second. Measured on a large supermarket SPA, 27 search URLs, `concurrency: 6`:
   `visible` + 30 s = **159.4 s** (`ms_total` 858 s, of which 27 × 30 s = **810 s,
   94 %,** was pure wait); `attached` + 6 s = **10.1 s** with identical rows. The
   box test is `getClientRects()`, so `position: fixed` counts as visible and
@@ -1759,6 +1759,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on a shell element that exists before the cards).
 
 ## [0.17.1] - 2026-11-06
+
+> `chat --serve` accepts the bundled UI on Windows.
 
 ### Fixed
 
@@ -1776,6 +1778,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   still passes).
 
 ## [0.17.0] - 2026-11-06
+
+> `webrain chat` + `chat --serve`, 16 BYOK providers, dictation, and an honest batch report.
 
 ### Added
 
@@ -2770,6 +2774,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.16.2] - 2026-11-03
 
+> OCI image labels and container metadata in release builds.
+
 ### Added
 
 - **build**: OCI image labels (`org.opencontainers.image.title/description/source/
@@ -2902,6 +2908,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.15.3] - 2026-11-03
 
+> `webrain_pdf` accepts http(s) URLs plus PDF extraction fixes.
+
 ### Added
 
 - **core**: `webrain_pdf` accepts an `http(s)` URL anywhere it took a file path
@@ -2950,6 +2958,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.14.5] - 2026-11-02
 
+> Timezone/locale coherence and browser fixes.
+
 ### Added
 
 - **core**: `WEBRAIN_TZ` / `WEBRAIN_LOCALE` are applied as CDP
@@ -2985,6 +2995,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bucket hash typo is corrected in place.
 
 ## [0.14.0] - 2026-11-02
+
+> Per-platform and per-architecture release binaries plus installers.
 
 ### Added
 
@@ -3104,6 +3116,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.13.0] - 2026-11-02
 
+> Bundled operator skills install via `webrain install skills`.
+
 ### Added
 
 - **cli**: `webrain install skills` writes the bundled operator skills
@@ -3187,7 +3201,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the Rust source to learn: (1) cookie transfer moves **login state, not bot
   clearance** — `cf_clearance`/DataDome/`_abck` are TLS-fingerprint-bound, so
   lightpanda and obscura stay on the challenge page even with a byte-identical UA
-  and the full jar (verified on skroutz.gr: 46 s wait, 12/12 pages only in the
+  and the full jar (verified on a large marketplace: 46 s wait, 12/12 pages only in the
   Chrome that minted the cookie); (2) **engine identity** — obscura
   `--storage-dir` is a real profile (persists cookies across restarts, lifts
   per-connection jar isolation), obscura `--user-agent`, lightpanda
@@ -3231,6 +3245,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   models cannot transcribe non-English audio at all).
 
 ## [0.12.1] - 2026-10-29
+
+> Vision model install allowlist and related fixes.
 
 ### Added
 
@@ -3345,6 +3361,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.11.0] - 2026-10-26
 
+> Yahoo, Baidu and Yandex SERP engines on HTTP and browser paths.
+
 ### Added
 
 - **serp**: three more engines — `yahoo`, `baidu`, `yandex` — on **both** paths
@@ -3416,6 +3434,8 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
 
 ## [0.10.0] - 2026-10-26
 
+> Progressive `webrain_guide` and tool-surface improvements.
+
 ### Added
 
 - **mcp**: `webrain_guide` answers **progressively**. With no `topic` it returns
@@ -3455,7 +3475,7 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   `docs/AGENT_DECISION_GUIDE.md` (§8) and `skills/webrain/SKILL.md` now describe
   each variable's *agent-visible* effect. `WEBRAIN_STEALTH_NOISE` carries the
   verified hydration cause (Next.js aborting on the spoofed
-  `Object.defineProperty`/canvas hooks, measured on `ab.gr/storelocator`) instead
+  `Object.defineProperty`/canvas hooks, measured on a large e-commerce store locator) instead
   of the earlier guess "sites that distrust the spoofed profile".
 
 ### Fixed
@@ -3463,12 +3483,12 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   turns per-URL wait lists into batches was built **inside** the
   `if cdp_urls.is_empty()` branch, so with `cdp_urls` set the plural argument was
   silently dropped and no wait was applied — a site that hydrates after
-  `readyState: complete` (masoutis.gr: cards render ~1 s later) came back as
+  `readyState: complete` (a large supermarket SPA: cards render ~1 s later) came back as
   shells with an empty title. Probed against the live server with a
   never-matching selector and a 5 s cap: plural returned in 492 ms (ignored),
   singular took 12 604 ms. The grouping now runs before the branch, and the
   per-group batches fan out per backend inside one `fan_out()`, so a
-  multi-backend call applies its waits too. Re-probed: 13 019 ms, and masoutis
+  multi-backend call applies its waits too. Re-probed: 13 019 ms, and the supermarket SPA
   then honoured `h1.item-title` and returned names + prices on the `cdp_urls`
   path.
 - **core**: `wss://` CDP endpoints now connect at all. `tokio-tungstenite` was
@@ -3574,7 +3594,7 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   own docs and a direct test disagree: release archives ship the renderer, and
   `obscura.exe fetch https://example.com -s out.png` wrote a 63 KB PNG on v0.2.5.
   What actually fails on a data-driven SPA is **boot, not paint** —
-  `ab.gr/eshop/search` returns a ~1 MB shell with an empty Apollo cache (~518 B),
+  a heavy e-commerce search page returns a ~1 MB shell with an empty Apollo cache (~518 B),
   0 product links and 0 prices, both at the default 30 s
   `OBSCURA_SCRIPT_DEADLINE_MS` and at 120 s, through `webrain_batch` and through
   the bare binary with no webrain injection. `AGENTS.md`,
@@ -3588,7 +3608,7 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   if the page needs it + `WEBRAIN_NO_STEALTH` **deleted**", and it now appears in
   `AGENT_GUIDE` (so the binary explains it), `docs/AGENT_DECISION_GUIDE.md` §8,
   `docs/reference/environment.mdx`, `skills/webrain/SKILL.md` and `AGENTS.md`.
-- **docs**: obscura's ab.gr failure now has a named cause instead of a guess. It
+- **docs**: obscura's e-commerce SPA failure now has a named cause instead of a guess. It
   is not the renderer and not our injection: obscura gives **every** element one
   shared `Element` prototype (`HTMLTemplateElement.prototype === Element.prototype`),
   so an app that feature-detects and polyfills `HTMLTemplateElement.firstChild`
@@ -3704,6 +3724,8 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   keyed API — now stated in `webrain serp --help` instead of looking like a bug.
 
 ## [0.9.0] - 2026-10-23
+
+> Optional Brave Search API provider.
 
 ### Added
 
@@ -3984,6 +4006,8 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   identical list).
 
 ## [0.8.0] - 2026-08-27
+
+> Batch `op=markdown` and page-markdown extraction.
 
 ### Added
 
@@ -4368,7 +4392,7 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   capabilities grid saved under `design/landing/` (not yet wired into the
   page — they match the live tokens).
 - **docs**: the "Proven on real jobs" section gains a "Real operations, end
-  to end" block — two full agent jobs as bento cards: the live skroutz.gr
+  to end" block — two full agent jobs as bento cards: the live marketplace
   hardware-buy (16 tool calls · 0 challenges · 100% price match · ~$0.04,
   verdict Acer Helios 16 AI @ 3.699 €) and the multi-source drone-build
   research (2× serp · 6 sources · 1m43s · 12-part plan). Reuses the existing
@@ -4402,6 +4426,8 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   completed with `IMPROVE_PLAN.md` + `SERP_CLAIMS_REVIEW.md`.
 
 ## [0.7.3] - 2026-08-15
+
+> Google guest SERP flow via direct search URL and pagination.
 
 ### Added
 
@@ -4654,6 +4680,8 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
 
 ## [0.6.2] - 2026-08-12
 
+> Rebuilt documentation landing page.
+
 ### Added
 
 - **docs**: landing page (now `docs/index.mdx`, served at `/`) rebuilt with a
@@ -4766,6 +4794,8 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
 
 ## [0.6.1] - 2026-08-09
 
+> RustCrypto dependency stack upgrade.
+
 ### Changed
 
 - **deps**: RustCrypto stack upgraded together (sha1 0.10→0.11, sha2 0.10→0.11,
@@ -4782,6 +4812,8 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   delete-branch-on-merge, CodeQL scanning.
 
 ## [0.6.0] - 2026-08-08
+
+> Docs synced to the 16-tool intent-based MCP surface.
 
 ### Added
 
@@ -5011,6 +5043,8 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
 
 ## [0.5.0] - 2026-08-06
 
+> Local video watch/transcription (`webrain_watch` / `webrain watch`).
+
 ### Added
 
 - **watch videos** (`webrain_core::video` + `webrain_watch` + `webrain watch`):
@@ -5116,6 +5150,8 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   `h-captcha`/`g-recaptcha`.
 
 ## [0.4.0] - 2026-08-06
+
+> Init-script tooling (`webrain_add_init_script`) and browser parity.
 
 ### Added
 
@@ -5262,6 +5298,8 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
 
 ## [0.3.3] - 2026-08-05
 
+> Runtime-flow documentation.
+
 ### Added
 
 - **docs**: new `concepts/runtime-flow.mdx` — source-grounded runtime flow and
@@ -5282,6 +5320,8 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   itself as a running instance of webrain and refuses to replace the binary.
 
 ## [0.3.2] - 2026-08-05
+
+> Mintlify documentation site in `docs/`.
 
 ### Added
 
@@ -5308,6 +5348,8 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
 - **style**: `cargo fmt` on the mcp session-routing match indent.
 
 ## [0.3.1] - 2026-08-05
+
+> Lightpanda engine install.
 
 ### Added
 
@@ -5339,6 +5381,8 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
 
 ## [0.3.0] - 2026-08-05
 
+> `webrain_page_info` page metadata tool.
+
 ### Added
 
 - **tools** `webrain_page_info` —
@@ -5369,6 +5413,8 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
 
 ## [0.2.0] - 2026-08-05
 
+> `webrain upgrade` self-update command.
+
 ### Added
 - **cli**: `webrain upgrade` — updates to the latest release. Delegates to
   Homebrew/Scoop when installed through one (`brew upgrade webrain` /
@@ -5388,6 +5434,8 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
 
 ## [0.1.1] - 2026-08-04
 
+> Real all-OS install one-liners.
+
 ### Added
 - **docs**: real all-OS install one-liners (PowerShell + curl against release
   binaries) and the working scoop bucket (`prokopis3/scoop-webrain`).
@@ -5397,6 +5445,8 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   failed with "GLIBC_2.39 not found" on Ubuntu 22.04 / Debian 12 and older.
 
 ## [0.1.0] - 2026-08-04
+
+> Initial Cargo workspace and MCP scraping core.
 
 ### Added
 - **workspace**: Cargo workspace (`resolver 3`, `edition 2024`, Rust 1.85) with
@@ -5820,3 +5870,32 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   `.header()` for ureq 3 (unblocked the workspace build).
 - **core**: regex `url` pattern unterminated-char-literal build error.
 - **core**: open-tab double-load (tab opened blank, then navigated once).
+
+[Unreleased]: https://github.com/prokopis3/webrain/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/prokopis3/webrain/compare/v0.19.0...v0.20.0
+[0.19.0]: https://github.com/prokopis3/webrain/compare/v0.17.1...v0.19.0
+[0.17.1]: https://github.com/prokopis3/webrain/compare/v0.17.0...v0.17.1
+[0.17.0]: https://github.com/prokopis3/webrain/compare/v0.16.2...v0.17.0
+[0.16.2]: https://github.com/prokopis3/webrain/compare/v0.15.3...v0.16.2
+[0.15.3]: https://github.com/prokopis3/webrain/compare/v0.14.5...v0.15.3
+[0.14.5]: https://github.com/prokopis3/webrain/compare/v0.14.0...v0.14.5
+[0.14.0]: https://github.com/prokopis3/webrain/compare/a4387fc2588ca0de12f6c40862e78fd81b680ab6...v0.14.0
+[0.13.0]: https://github.com/prokopis3/webrain/compare/v0.12.1...a4387fc2588ca0de12f6c40862e78fd81b680ab6
+[0.12.1]: https://github.com/prokopis3/webrain/compare/v0.11.0...v0.12.1
+[0.11.0]: https://github.com/prokopis3/webrain/compare/v0.10.0...v0.11.0
+[0.10.0]: https://github.com/prokopis3/webrain/compare/v0.9.0...v0.10.0
+[0.9.0]: https://github.com/prokopis3/webrain/compare/v0.8.0...v0.9.0
+[0.8.0]: https://github.com/prokopis3/webrain/compare/v0.7.3...v0.8.0
+[0.7.3]: https://github.com/prokopis3/webrain/compare/v0.6.2...v0.7.3
+[0.6.2]: https://github.com/prokopis3/webrain/compare/v0.6.1...v0.6.2
+[0.6.1]: https://github.com/prokopis3/webrain/compare/v0.6.0...v0.6.1
+[0.6.0]: https://github.com/prokopis3/webrain/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/prokopis3/webrain/compare/v0.4.0...v0.5.0
+[0.4.0]: https://github.com/prokopis3/webrain/compare/v0.3.3...v0.4.0
+[0.3.3]: https://github.com/prokopis3/webrain/compare/v0.3.2...v0.3.3
+[0.3.2]: https://github.com/prokopis3/webrain/compare/v0.3.1...v0.3.2
+[0.3.1]: https://github.com/prokopis3/webrain/compare/v0.3.0...v0.3.1
+[0.3.0]: https://github.com/prokopis3/webrain/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/prokopis3/webrain/compare/v0.1.1...v0.2.0
+[0.1.1]: https://github.com/prokopis3/webrain/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/prokopis3/webrain/releases/tag/v0.1.0
