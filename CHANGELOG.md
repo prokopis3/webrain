@@ -11,7 +11,7 @@ _No unreleased changes yet._
 
 ## [0.22.0] - 2026-11-29
 
-> Crawl resilience, domain link discovery, and a chat whose history and jobs survive a closed tab.
+> Per-origin robots and politeness for the crawler, sitemap-first link discovery without a browser, and a chat whose history, stream and background jobs survive a closed tab.
 
 ### Added
 
