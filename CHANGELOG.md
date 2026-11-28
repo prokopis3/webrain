@@ -43,6 +43,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reconnect, and nothing has to be retained per subscriber in memory. Pinned by
   `a_conversations_stream_only_carries_its_own_frames`.
 
+- **Link discovery: sitemap-seeded and browserless crawls, plus a full asset
+  inventory.** `webrain_crawl mode=spider` accepts `seed_from_sitemap` (seed the
+  frontier from robots.txt/sitemap.xml, falling back to the seed URL) and
+  `http_only` (pooled HTTP GET + `scraper` for `<a>/<area>`, no tab and no JS —
+  the fast path for static sites). `webrain_assets` now also returns
+  `documents` (stylesheets, scripts, preloads, iframes, forms, meta-refresh,
+  manifest) and `network` (Resource Timing: every URL the page requested, with
+  initiator type/transfer size), and its CSS-background pass scans a bounded,
+  visible candidate set instead of every node. `webrain_batch op=assets` gained
+  the same fields (per-array default 200, max 2000), and the new
+  `webrain_batch op=network` collects requested URLs across many pages without
+  CDP network arming. A bundled **`domain-links`** skill covers sitemap-first,
+  no-sitemap, internal/external, media/documents/network and link-audit recipes.
+
 ### Changed
 
 - **chat history: the transcript is stored compressed, and an unchanged save writes
@@ -55,6 +69,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written before this change still opens — no migration. Pinned by
   `a_transcript_compresses_round_trips_and_skips_identical_writes`, which also asserts a
   200-row body lands at under half its JSON size.
+
+- `webrain_crawl` frontier canonicalisation now removes tracking/campaign
+  parameters (`utm_*`, `fbclid`, `gclid`, `mc_cid`, …) before dedupe, so one page
+  reached with different campaign tags is crawled once. Sitemap and HTTP-only
+  crawls share the same seeded frontier and the same filters.
 
 ### Fixed
 
