@@ -4,8 +4,8 @@ Two artifacts are published from here to <https://clawhub.ai>:
 
 | Artifact | Path | Command |
 |---|---|---|
-| Bundle plugin `webrain` | `clawhub/webrain-plugin/` | `clawhub package publish . --family bundle-plugin --bundle-format claude --version 1.0.0 --wait` |
-| Skill `webrain` | `clawhub/webrain-plugin/skills/webrain/` | `clawhub skill publish . --slug webrain --name "Webrain" --categories research --topics "scraping,browser-automation,mcp,anti-bot,stealth"` |
+| Bundle plugin `webrain` | `clawhub/webrain/` | `clawhub package publish . --family bundle-plugin --bundle-format claude --version 1.0.0 --wait` |
+| Skill `webrain` | `clawhub/webrain/skills/webrain/` | `clawhub skill publish . --slug webrain --name "Webrain" --categories research --topics "scraping,browser-automation,mcp,anti-bot,stealth"` |
 
 The bundle is the single source of truth for the published skill payload:
 `.claude-plugin/plugin.json` marks it as a Claude-format bundle, `.mcp.json`
