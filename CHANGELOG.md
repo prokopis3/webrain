@@ -7,7 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-_No unreleased changes yet._
+### Fixed
+
+- **chat: one event stream per conversation.** `/events` is a server-wide broadcast, so
+  every tab received every chat's frames and the page filtered them itself — anything it
+  did not recognise landed in whichever chat was on screen. `GET /events?convo=` now
+  narrows the stream on the server (`convo_prefix`, pinned by
+  `a_conversations_stream_only_carries_its_own_frames`), and the page opens one stream
+  per conversation, reopening when `current` moves. Four frames the turn emits itself —
+  `webrain.model`, both `webrain.error`s and `webrain.usage` — went out with no `convo`
+  at all; they are built with `card_frame` now, which is what let another chat's model
+  line and bill paint into the chat being read.
+- **chat: a new conversation no longer opens "working".** `GET /sessions` reported
+  `busy` from `shared.chat(&convo)`, which falls back to the PRIMARY chat for a
+  conversation that has never run here — so the flag belonged to a different chat, and
+  a brand-new one opened under the previous one's turn. It is now read from that
+  conversation's own row, and `processing` is only asked of a conversation that has a
+  session. `loadSessions()` stops trusting the summary scalar for the same reason: it
+  raises `busy` from the row of the thread on screen, and a turn that ends in the chat
+  this page was showing releases the composer even when the frame arrives after a
+  switch.
+
+### Fixed (history durability)
+
+- **chat history: a store that cannot open now says so.** `Store::open_at` returned
+  `None` on any failure — unwritable directory, locked or corrupt database — and the
+  chat then ran memory-only with no word about it, so every message died with the
+  process. Each failure now names the step that failed. Beside `journal_mode=WAL` it
+  sets `synchronous=FULL` explicitly, so a committed message survives a power cut
+  instead of depending on the build's default; a failed message insert is reported
+  rather than dropped (`let _ = …` was the whole error path); a poisoned lock recovers
+  instead of silently skipping every later write; and `save_rows` refuses to replace a
+  saved transcript with `[]`, because the page writes that array whole and an empty one
+  cannot be told apart from a read that failed.
 
 ## [0.21.0] - 2026-11-27
 
@@ -30,6 +62,15 @@ _No unreleased changes yet._
   itself; `'1'` in a row override restores the shim. Bundle `0.1.2`.
 
 ### Changed
+- **crawl: the stats block now explains the crawl, not just its size.** Beside
+  `pages_ok`/`pages_err` the reply carries `links_seen`, `links_offsite`,
+  `links_filtered`, `links_robots`, `links_duplicate`, `challenged` and
+  `retries`. A page that ended as a gate is counted in `challenged` (its error
+  is `challenge: <kind>`), skipped links say *which* filter dropped them, and
+  `retries` makes the backoff budget visible. Both crawl paths update the same
+  `CrawlStats`, the parallel one under the shared lock, so a concurrent crawl
+  reports identical counters to a serial one. Verified live: `links_seen:1`,
+  `links_offsite:1` on a seed whose only link leaves the domain.
 - **crawl: a blocked page is retried instead of recorded as content.** The
   `retry` budget now covers both load failures and anti-bot challenge pages:
   500 ms → 1 s → 2 s → 4 s (cap 30 s), raised to the origin's `Retry-After`

@@ -538,6 +538,39 @@ still code inside the fence</code></pre>
     }
 
     #[test]
+    fn crawl_stats_counts_challenges_separately_from_errors() {
+        let mut s = super::CrawlStats::default();
+        let page = |err: Option<&str>| super::PageResult {
+            url: "https://x/".into(),
+            title: None,
+            content: None,
+            error: err.map(str::to_string),
+            duration_ms: 0,
+        };
+        s.record_page(&page(Some("challenge: cloudflare_challenge")));
+        assert_eq!(s.challenged, 1);
+        s.record_page(&page(Some("net::ERR_TIMED_OUT")));
+        assert_eq!(s.challenged, 1, "a plain error is not a challenge");
+        s.record_page(&page(None));
+        assert_eq!(s.challenged, 1);
+        // Every counter is present in the reply shape the tool merges.
+        s.links_seen = 7;
+        let v = serde_json::to_value(&s).unwrap();
+        for key in [
+            "links_seen",
+            "links_offsite",
+            "links_filtered",
+            "links_robots",
+            "links_duplicate",
+            "challenged",
+            "retries",
+        ] {
+            assert!(v.get(key).is_some(), "missing {key}");
+        }
+        assert_eq!(v["links_seen"].as_u64(), Some(7));
+    }
+
+    #[test]
     fn retry_backoff_grows_then_caps() {
         assert_eq!(super::retry_backoff_ms(0), 500);
         assert_eq!(super::retry_backoff_ms(1), 1_000);
@@ -931,6 +964,40 @@ pub struct SpiderResult {
     pub links: Vec<String>,
 }
 
+/// Per-crawl counters surfaced beside the results. Deliberately small and
+/// additive: `pages_ok`/`pages_err` already exist in the tool reply, so these
+/// explain *why* pages were skipped rather than duplicating the totals.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct CrawlStats {
+    /// Every link examined from a fetched page (before any filter).
+    pub links_seen: u64,
+    /// Dropped by the domain filter (`same_domain` / `allowed_domains`).
+    pub links_offsite: u64,
+    /// Dropped by the `allow`/`deny` URL filters.
+    pub links_filtered: u64,
+    /// Dropped by the robots policy.
+    pub links_robots: u64,
+    /// Already in the frontier/visited set (including query-param reorderings).
+    pub links_duplicate: u64,
+    /// Pages that ended as an anti-bot challenge after the retry budget.
+    pub challenged: u64,
+    /// Extra fetches spent on the retry budget (load failures + blocks).
+    pub retries: u64,
+}
+
+impl CrawlStats {
+    /// Fold one finished page into the counters.
+    pub fn record_page(&mut self, page: &PageResult) {
+        if page
+            .error
+            .as_deref()
+            .is_some_and(|e| e.starts_with("challenge:"))
+        {
+            self.challenged += 1;
+        }
+    }
+}
+
 /// Shared frontier/result state for the concurrent (multi-tab) crawl path. All
 /// mutations — claim, enqueue, result-push, checkpoint — happen under ONE mutex
 /// so workers can't double-crawl a URL or lose a result. Contention is nil vs
@@ -949,6 +1016,8 @@ struct SpiderShared {
     robots: RobotsRules,
     /// `max(delay_ms, robots.delay_floor_ms())` — computed once per crawl.
     polite_ms: u64,
+    /// Counters surfaced in the tool reply (links_*, challenged, retries).
+    stats: CrawlStats,
     deadline: Option<std::time::Instant>,
 }
 
@@ -1238,7 +1307,19 @@ impl SpiderEngine {
         host == seed_host || host.ends_with(&format!(".{seed_host}"))
     }
 
+    /// Crawl the seed and return the pages (the stats-carrying variant is
+    /// `crawl_with_stats`).
     pub async fn crawl(&self, browser: &CdpBackend, seed_url: &str) -> Vec<SpiderResult> {
+        self.crawl_with_stats(browser, seed_url).await.0
+    }
+
+    /// Crawl the seed and return the pages plus the counter block the tool
+    /// reports (`links_*`, `challenged`, `retries`).
+    pub async fn crawl_with_stats(
+        &self,
+        browser: &CdpBackend,
+        seed_url: &str,
+    ) -> (Vec<SpiderResult>, CrawlStats) {
         // Multi-tab concurrent crawl (real Chrome/obscura) when concurrency > 1
         // on a multi-target backend. Single-target (lightpanda) and concurrency
         // = 1 fall through to the exact sequential path below. The capability
@@ -1306,6 +1387,7 @@ impl SpiderEngine {
             queue.push_back((seed, 0));
         }
         let mut since_checkpoint = 0usize;
+        let mut stats = CrawlStats::default();
 
         loop {
             // Budget/deadline checked BEFORE popping so an early stop never drops
@@ -1355,6 +1437,13 @@ impl SpiderEngine {
                         links,
                     ),
                     Err(e) => {
+                        stats.record_page(&PageResult {
+                            url: url.clone(),
+                            title: None,
+                            content: None,
+                            error: Some(e.to_string()),
+                            duration_ms: 0,
+                        });
                         results.push(SpiderResult {
                             page: PageResult {
                                 url: url.clone(),
@@ -1391,6 +1480,7 @@ impl SpiderEngine {
                                     let wait = retry_backoff_ms(attempts)
                                         .max(retry_after_ms(&url).await.unwrap_or(0));
                                     attempts += 1;
+                                    stats.retries += 1;
                                     tokio::time::sleep(std::time::Duration::from_millis(wait))
                                         .await;
                                     continue;
@@ -1422,11 +1512,13 @@ impl SpiderEngine {
                             let wait = retry_backoff_ms(attempts)
                                 .max(retry_after_ms(&url).await.unwrap_or(0));
                             attempts += 1;
+                            stats.retries += 1;
                             tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
                         }
                     }
                 }
                 if page_result.error.is_some() {
+                    stats.record_page(&page_result);
                     results.push(SpiderResult {
                         page: page_result,
                         depth,
@@ -1456,6 +1548,7 @@ impl SpiderEngine {
                 (page_result, links)
             };
 
+            stats.record_page(&page_result);
             results.push(SpiderResult {
                 page: page_result,
                 depth,
@@ -1464,15 +1557,26 @@ impl SpiderEngine {
 
             if depth < self.max_depth {
                 for link in &links {
+                    stats.links_seen += 1;
                     let link = canonical_url(link);
-                    if !visited.contains(&link)
-                        && self.domain_ok(&link, &seed_host)
-                        && self.url_ok(&link)
-                        && robots_ok(&link)
-                    {
-                        visited.insert(link.clone());
-                        self.push_link(&mut queue, link, depth + 1);
+                    if visited.contains(&link) {
+                        stats.links_duplicate += 1;
+                        continue;
                     }
+                    if !self.domain_ok(&link, &seed_host) {
+                        stats.links_offsite += 1;
+                        continue;
+                    }
+                    if !self.url_ok(&link) {
+                        stats.links_filtered += 1;
+                        continue;
+                    }
+                    if !robots_ok(&link) {
+                        stats.links_robots += 1;
+                        continue;
+                    }
+                    visited.insert(link.clone());
+                    self.push_link(&mut queue, link, depth + 1);
                 }
             }
 
@@ -1516,7 +1620,7 @@ impl SpiderEngine {
             }
         }
 
-        results
+        (results, stats)
     }
 
     /// Fetch and parse the seed origin's robots.txt once (blocking ureq off the
@@ -1555,7 +1659,7 @@ impl SpiderEngine {
         seed_url: &str,
         seed_host: String,
         robots: RobotsRules,
-    ) -> Vec<SpiderResult> {
+    ) -> (Vec<SpiderResult>, CrawlStats) {
         use std::collections::{HashMap, HashSet, VecDeque};
 
         // Restore prior crawl state (frontier + collected results) like the
@@ -1589,6 +1693,7 @@ impl SpiderEngine {
             seed_host,
             polite_ms: self.delay_ms.max(robots.delay_floor_ms()),
             robots,
+            stats: CrawlStats::default(),
             deadline,
         }));
         // Per-domain learned delay (autothrottle) + polite start-spacing gate.
@@ -1632,7 +1737,7 @@ impl SpiderEngine {
         // Every worker is joined, so the results can be moved out instead of
         // cloned — a clone would duplicate every page body at peak memory.
         let mut sh = shared.lock().await;
-        std::mem::take(&mut sh.results)
+        (std::mem::take(&mut sh.results), sh.stats.clone())
     }
 
     /// Fetch one page on a given tab session (concurrent path). Mirrors
@@ -1646,8 +1751,10 @@ impl SpiderEngine {
         sid: &str,
         url: &str,
         start: std::time::Instant,
-    ) -> (PageResult, Vec<String>) {
+    ) -> (PageResult, Vec<String>, u32) {
         let links_expr = "Array.from(document.querySelectorAll('a[href]')).map(a => a.href)";
+        // Extra fetches spent on this page (reported in the crawl stats).
+        let mut retries_used = 0u32;
 
         // Discover-only fast path (crawl4ai prefetch): short-cap nav + links only.
         if self.discover_only {
@@ -1679,6 +1786,7 @@ impl SpiderEngine {
                     duration_ms: start.elapsed().as_millis() as u64,
                 },
                 links,
+                0,
             );
         }
 
@@ -1761,12 +1869,13 @@ impl SpiderEngine {
                     let wait =
                         retry_backoff_ms(attempts).max(retry_after_ms(url).await.unwrap_or(0));
                     attempts += 1;
+                    retries_used += 1;
                     tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
                 }
             }
         }
         if page.error.is_some() {
-            return (page, Vec::new());
+            return (page, Vec::new(), retries_used);
         }
         // SPA/VitePress render links after initial DOM — short settle.
         tokio::time::sleep(std::time::Duration::from_millis(400)).await;
@@ -1784,7 +1893,7 @@ impl SpiderEngine {
             }
             Err(_) => vec![],
         };
-        (page, links)
+        (page, links, retries_used)
     }
 
     /// One crawl worker: opens its own tab, then loops claiming frontier URLs
@@ -1871,7 +1980,8 @@ impl SpiderEngine {
             }
 
             let start = std::time::Instant::now();
-            let (page, links) = engine.fetch_page_session(&browser, &sid, &url, start).await;
+            let (page, links, retries_used) =
+                engine.fetch_page_session(&browser, &sid, &url, start).await;
             if engine.autothrottle {
                 let blocked = page.error.is_some();
                 let mut m = throttle.lock().await;
@@ -1885,6 +1995,8 @@ impl SpiderEngine {
 
             let pending_checkpoint = {
                 let mut sh = shared.lock().await;
+                sh.stats.retries += u64::from(retries_used);
+                sh.stats.record_page(&page);
                 sh.results.push(SpiderResult {
                     page,
                     depth,
@@ -1894,15 +2006,26 @@ impl SpiderEngine {
                 if depth < engine.max_depth {
                     // Consume `links`: the result above already owns its copy.
                     for link in links {
+                        sh.stats.links_seen += 1;
                         let link = canonical_url(&link);
-                        if !sh.visited.contains(&link)
-                            && engine.domain_ok(&link, &sh.seed_host)
-                            && engine.url_ok(&link)
-                            && engine.robots_ok(&sh.robots, &link)
-                        {
-                            sh.visited.insert(link.clone());
-                            engine.push_link(&mut sh.queue, link, depth + 1);
+                        if sh.visited.contains(&link) {
+                            sh.stats.links_duplicate += 1;
+                            continue;
                         }
+                        if !engine.domain_ok(&link, &sh.seed_host) {
+                            sh.stats.links_offsite += 1;
+                            continue;
+                        }
+                        if !engine.url_ok(&link) {
+                            sh.stats.links_filtered += 1;
+                            continue;
+                        }
+                        if !engine.robots_ok(&sh.robots, &link) {
+                            sh.stats.links_robots += 1;
+                            continue;
+                        }
+                        sh.visited.insert(link.clone());
+                        engine.push_link(&mut sh.queue, link, depth + 1);
                     }
                 }
                 if engine.crawldir.is_some() && sh.results.len() >= sh.next_checkpoint {
