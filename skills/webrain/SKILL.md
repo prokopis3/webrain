@@ -274,6 +274,27 @@ registered per target for its lifetime, so re-navigating the same tab keeps the
 old shim and the change looks ignored. Then compare with a hand-opened tab of the
 same URL; if the human tab works, it is our injection, not the site.
 
+## Crawl knobs (`mode:"spider"`)
+
+Defaults are safe for a small crawl; these are the arguments that change its
+behaviour, and the ones worth setting deliberately on a real site.
+
+| Argument | Default | What it changes |
+|---|---|---|
+| `respect_robots` | `false` | Fetch **each origin's** robots.txt (cached per origin) and honour `Allow`/`Disallow` (longest match, `Allow` wins ties, `*`/`$` patterns) plus `Crawl-delay`/`Request-rate` as a **floor** under `delay_ms`. A slow host is never crawled at the seed's speed. |
+| `retry` | `0` (max 5) | Re-fetch a page that failed **or returned an anti-bot challenge**: 500 ms → 1 s → 2 s → 4 s (cap 30 s), raised to the origin's `Retry-After` when sent. A page still blocked is recorded as `challenge: <kind>` and counted in `stats.challenged`. |
+| `concurrency` | `4` | Worker tabs. Multi-target engines only (Chrome/obscura); lightpanda serialises. |
+| `concurrency_per_domain` | `0` (no cap) | Max in-flight requests to one host while the global workers stay wide. A capped URL waits in the frontier — skipped, never dropped. |
+| `cache_dir` + `cache_ttl_secs` | off / never expires | Replay successful pages from disk instead of fetching (selector iteration). Failures are never cached; a TTL expires and deletes stale entries. |
+| `crawldir` + `checkpoint_every` | off / `10` | Atomic `{queue, seen, results}` checkpoint; a resume with the same dir returns prior + new results without re-fetching. `max_pages` counts the whole dir — raise it on resume. |
+| `autothrottle` | `false` | Learn a per-domain delay from observed latency; backs off on failures. |
+| `allow` / `deny` | — | Regex filters on discovered links (deny is applied after allow). |
+| `same_domain` / `allowed_domains` | `true` / — | Host scope. `same_domain:false` + `allowed_domains` = a fixed host set. |
+
+Read the reply's `stats` before re-running: `challenged`, `retries`, and the
+`links_*` counters say **why** pages were skipped, which is usually the answer to
+"why only N pages?".
+
 ## Proxies (egress)
 
 Three places a proxy can be set. Picking the wrong one is the usual bug.

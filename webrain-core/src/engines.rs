@@ -481,6 +481,366 @@ still code inside the fence</code></pre>
             "never exceeds max"
         );
     }
+
+    // robots.txt: an `Allow:` carve-out must win inside a blocked tree, the
+    // longest pattern decides, and a blank Disallow means "everything allowed".
+    #[test]
+    fn robots_allow_carve_out_wins_inside_disallowed_tree() {
+        let r =
+            super::RobotsRules::parse("User-agent: *\nDisallow: /private/\nAllow: /private/help\n");
+        assert!(!r.allows("/private/secret"));
+        assert!(r.allows("/private/help/page"));
+        assert!(r.allows("/public"));
+    }
+
+    #[test]
+    fn robots_other_agents_are_ignored() {
+        let r = super::RobotsRules::parse(
+            "User-agent: googlebot\nDisallow: /\n\nUser-agent: *\nDisallow: /tmp\n",
+        );
+        assert!(r.allows("/products"));
+        assert!(!r.allows("/tmp/x"));
+    }
+
+    #[test]
+    fn robots_wildcards_and_end_anchor() {
+        let r = super::RobotsRules::parse("User-agent: *\nDisallow: /*/checkout$\n");
+        assert!(!r.allows("/en/checkout"));
+        assert!(r.allows("/en/checkout/step2"));
+        assert!(r.allows("/en/cart"));
+    }
+
+    #[test]
+    fn robots_blank_disallow_allows_everything() {
+        let r = super::RobotsRules::parse("User-agent: *\nDisallow:\n");
+        assert!(r.blocks_nothing());
+        assert!(r.allows("/anything"));
+    }
+
+    #[test]
+    fn robots_delay_floor_prefers_crawl_delay_then_request_rate() {
+        let r = super::RobotsRules::parse("User-agent: *\nCrawl-delay: 1.5\n");
+        assert_eq!(r.delay_floor_ms(), 1500);
+        // Request-rate is the fallback: 6 requests / 60 s = one per 10 s.
+        let r = super::RobotsRules::parse("User-agent: *\nRequest-rate: 6/60\n");
+        assert_eq!(r.delay_floor_ms(), 10_000);
+        // Neither present = no floor at all.
+        let r = super::RobotsRules::parse("User-agent: *\nDisallow: /x\n");
+        assert_eq!(r.delay_floor_ms(), 0);
+    }
+
+    #[test]
+    fn robots_rules_never_lower_an_explicit_delay() {
+        // The crawler takes max(delay_ms, floor) — a fast robots policy must not
+        // speed up a caller who asked for a slower crawl.
+        let r = super::RobotsRules::parse("User-agent: *\nCrawl-delay: 0.2\n");
+        assert_eq!(2000u64.max(r.delay_floor_ms()), 2000);
+    }
+
+    #[test]
+    fn robots_are_fetched_per_origin_and_cached() {
+        use std::io::{Read, Write};
+        // One-shot robots.txt server: accepts a single request, replies, exits —
+        // so the listener is gone by the time the second call would need it.
+        fn stub(body: &'static str) -> std::net::SocketAddr {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = l.local_addr().unwrap();
+            std::thread::spawn(move || {
+                if let Ok((mut s, _)) = l.accept() {
+                    let mut buf = [0u8; 1024];
+                    let _ = s.read(&mut buf);
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = s.write_all(resp.as_bytes());
+                }
+            });
+            addr
+        }
+        let strict = stub("User-agent: *\nDisallow: /\n");
+        let partial = stub("User-agent: *\nDisallow: /blocked\n");
+
+        let engine = super::SpiderEngine::new(1, 2).with_respect_robots(true);
+        let cache: super::RobotsCache =
+            std::sync::Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new()));
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+
+        let a = rt.block_on(engine.robots_for_origin(&format!("http://{strict}"), &cache));
+        let b = rt.block_on(engine.robots_for_origin(&format!("http://{partial}"), &cache));
+        // Different origins, different policies — not the seed's applied to all.
+        assert!(!a.allows("/anything"));
+        assert!(!b.allows("/blocked/x"));
+        assert!(b.allows("/ok"));
+
+        // Both servers are gone now: the answers above must come from the cache,
+        // and a repeat call must still answer (no network, default would allow).
+        let again = rt.block_on(engine.robots_for_origin(&format!("http://{partial}"), &cache));
+        assert!(!again.allows("/blocked/x"));
+        assert_eq!(cache.blocking_lock().len(), 2);
+    }
+
+    #[test]
+    fn polite_delay_takes_the_largest_of_base_seed_and_origin() {
+        // A stranger asking for 2 s must not be crawled at the seed's 0.2 s…
+        assert_eq!(super::polite_delay_ms(0, 200, 2_000), 2_000);
+        // …and a caller's explicit 3 s is never sped up by either policy.
+        assert_eq!(super::polite_delay_ms(3_000, 200, 2_000), 3_000);
+        // No robots / no floors: the caller's own delay stands.
+        assert_eq!(super::polite_delay_ms(100, 0, 0), 100);
+    }
+
+    #[test]
+    fn origin_of_normalises_scheme_host_and_port() {
+        // Path/query/fragment never belong to the robots key.
+        assert_eq!(
+            super::origin_of("https://Example.com/a/b?q=1#frag"),
+            "https://example.com"
+        );
+        assert_eq!(
+            super::origin_of("http://localhost:8080/x"),
+            "http://localhost:8080"
+        );
+        // Non-URL input keeps the old take(3) behaviour instead of panicking.
+        assert_eq!(super::origin_of("not a url"), "not a url");
+    }
+
+    #[test]
+    fn per_domain_cap_skips_capped_domains_and_keeps_order() {
+        use std::collections::{HashMap, VecDeque};
+        let q: VecDeque<(String, usize)> = [
+            ("https://a.com/1", 0),
+            ("https://a.com/2", 0),
+            ("https://b.com/1", 0),
+        ]
+        .into_iter()
+        .map(|(u, d)| (u.to_string(), d))
+        .collect();
+
+        let bfs = super::SpiderEngine::new(2, 10);
+        let mut counts = HashMap::new();
+        counts.insert("a.com".to_string(), 1usize);
+
+        // a.com is at its cap (1 in flight): the b.com entry (index 2) is next,
+        // and the a.com entries stay in the frontier — skipped, not dropped.
+        assert_eq!(bfs.next_claim_index(&q, &counts, 1), Some(2));
+        // No cap: the front stays the front.
+        assert_eq!(bfs.next_claim_index(&q, &counts, 0), Some(0));
+        // Everything capped: claim nothing (the worker waits, then retries).
+        counts.insert("b.com".to_string(), 1);
+        assert_eq!(bfs.next_claim_index(&q, &counts, 1), None);
+
+        // DFS consumes the back, so it must skip a capped b.com and take the
+        // last eligible a.com instead of silently reordering the crawl.
+        let mut dfs_counts = HashMap::new();
+        dfs_counts.insert("b.com".to_string(), 1usize);
+        let dfs = super::SpiderEngine::new(2, 10).with_strategy(super::CrawlStrategy::Dfs);
+        assert_eq!(dfs.next_claim_index(&q, &dfs_counts, 1), Some(1));
+    }
+
+    #[test]
+    fn cache_ttl_expires_and_deletes_stale_entries() {
+        let dir = std::env::temp_dir().join(format!(
+            "webrain-cache-ttl-{}",
+            std::process::id() as u64 ^ 0x5bd1_e995
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let url = "https://example.com/ttl";
+        let page = super::PageResult {
+            url: url.into(),
+            title: Some("T".into()),
+            content: Some("body".into()),
+            error: None,
+            duration_ms: 0,
+        };
+        let plain = super::SpiderEngine::new(1, 2).with_cache_dir(Some(dir.clone()));
+        plain.cache_put(url, &page, &[]);
+        assert!(plain.cache_get(url).is_some(), "no TTL = always valid");
+
+        // Age the entry: saved_at two minutes in the past.
+        let path = plain.cache_file(url).expect("cache path");
+        let mut entry: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        entry["saved_at"] = serde_json::json!(now.saturating_sub(120));
+        std::fs::write(&path, serde_json::to_string(&entry).unwrap()).unwrap();
+
+        let ttl = super::SpiderEngine::new(1, 2)
+            .with_cache_dir(Some(dir.clone()))
+            .with_cache_ttl(Some(60));
+        assert!(ttl.cache_get(url).is_none(), "older than TTL = miss");
+        assert!(
+            !path.exists(),
+            "expired entry is removed for a clean refetch"
+        );
+
+        // TTL 0 / None is the same as no expiry.
+        plain.cache_put(url, &page, &[]);
+        let no_ttl = super::SpiderEngine::new(1, 2)
+            .with_cache_dir(Some(dir.clone()))
+            .with_cache_ttl(Some(0));
+        assert!(no_ttl.cache_get(url).is_some());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn response_cache_round_trips_a_page_and_its_links() {
+        let dir = std::env::temp_dir().join(format!(
+            "webrain-cache-test-{}",
+            std::process::id() as u64 ^ 0x9e37_79b9
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let engine = super::SpiderEngine::new(2, 10).with_cache_dir(Some(dir.clone()));
+
+        // Nothing cached yet.
+        assert!(engine.cache_get("https://example.com/a").is_none());
+
+        let page = super::PageResult {
+            url: "https://example.com/a".into(),
+            title: Some("A".into()),
+            content: Some("hello".into()),
+            error: None,
+            duration_ms: 12,
+        };
+        engine.cache_put(
+            "https://example.com/a",
+            &page,
+            &["https://example.com/b".to_string()],
+        );
+        let hit = engine
+            .cache_get("https://example.com/a")
+            .expect("cached page");
+        assert_eq!(hit.title.as_deref(), Some("A"));
+        assert_eq!(hit.content.as_deref(), Some("hello"));
+        assert_eq!(hit.links, vec!["https://example.com/b".to_string()]);
+        assert!(engine.cache_get("https://example.com/other").is_none());
+
+        // A failure must never be cached: replaying it would look like the site
+        // is still down after it recovered.
+        let failed = super::PageResult {
+            url: "https://example.com/bad".into(),
+            title: None,
+            content: None,
+            error: Some("timeout".into()),
+            duration_ms: 0,
+        };
+        engine.cache_put("https://example.com/bad", &failed, &[]);
+        assert!(engine.cache_get("https://example.com/bad").is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn crawl_stats_counts_challenges_separately_from_errors() {
+        let mut s = super::CrawlStats::default();
+        let page = |err: Option<&str>| super::PageResult {
+            url: "https://x/".into(),
+            title: None,
+            content: None,
+            error: err.map(str::to_string),
+            duration_ms: 0,
+        };
+        s.record_page(&page(Some("challenge: cloudflare_challenge")));
+        assert_eq!(s.challenged, 1);
+        s.record_page(&page(Some("net::ERR_TIMED_OUT")));
+        assert_eq!(s.challenged, 1, "a plain error is not a challenge");
+        s.record_page(&page(None));
+        assert_eq!(s.challenged, 1);
+        // Every counter is present in the reply shape the tool merges.
+        s.links_seen = 7;
+        let v = serde_json::to_value(&s).unwrap();
+        for key in [
+            "links_seen",
+            "links_offsite",
+            "links_filtered",
+            "links_robots",
+            "links_duplicate",
+            "challenged",
+            "retries",
+            "cache_hits",
+            "cache_misses",
+        ] {
+            assert!(v.get(key).is_some(), "missing {key}");
+        }
+        assert_eq!(v["links_seen"].as_u64(), Some(7));
+    }
+
+    #[test]
+    fn retry_backoff_grows_then_caps() {
+        assert_eq!(super::retry_backoff_ms(0), 500);
+        assert_eq!(super::retry_backoff_ms(1), 1_000);
+        assert_eq!(super::retry_backoff_ms(3), 4_000);
+        assert_eq!(super::retry_backoff_ms(6), 30_000); // 32 s capped
+        assert_eq!(super::retry_backoff_ms(20), 30_000); // shift must not overflow
+    }
+
+    #[test]
+    fn retry_after_parses_seconds_and_http_date() {
+        let now = 1_445_412_000; // 2015-10-21T06:20:00Z
+        assert_eq!(super::parse_retry_after("120", now), Some(120_000));
+        // Same instant the header names (+8 min in the future).
+        assert_eq!(
+            super::parse_retry_after("Wed, 21 Oct 2015 07:28:00 GMT", now),
+            Some(480_000)
+        );
+        // A date already in the past must not produce a negative wait.
+        assert_eq!(
+            super::parse_retry_after("Wed, 21 Oct 2015 07:28:00 GMT", now + 100_000),
+            Some(0)
+        );
+        assert_eq!(super::parse_retry_after("later", now), None);
+        assert_eq!(super::parse_retry_after("  ", now), None);
+    }
+
+    #[test]
+    fn http_date_epoch_is_correct() {
+        assert_eq!(
+            super::parse_http_date_epoch("Sun, 06 Nov 1994 08:49:37 GMT"),
+            Some(784_111_777)
+        );
+        assert_eq!(
+            super::parse_http_date_epoch("Wed, 21 Oct 2015 07:28:00 GMT"),
+            Some(1_445_412_480)
+        );
+        assert_eq!(super::parse_http_date_epoch("not a date"), None);
+        assert_eq!(
+            super::parse_http_date_epoch("Wed, 99 Oct 2015 07:28:00 GMT"),
+            None
+        );
+    }
+
+    #[test]
+    fn retry_after_ms_reads_a_live_retry_after_header() {
+        // A real HEAD against a 429 stub: proves the probe reads the header, not
+        // just the parser. std listener + one-shot thread, no test framework.
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            if let Ok((mut sock, _)) = listener.accept() {
+                let mut buf = [0u8; 1024];
+                let _ = sock.read(&mut buf);
+                let _ = sock.write_all(
+                    b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 2\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
+            }
+        });
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let got = rt.block_on(super::retry_after_ms(&format!("http://{addr}/throttled")));
+        let _ = server.join();
+        assert_eq!(got, Some(2_000));
+    }
 }
 
 /// Spider engine: BFS, DFS, or BestFirst crawler (crawl4ai deep-crawl strategies).
@@ -492,6 +852,271 @@ pub enum CrawlStrategy {
     Dfs,
     BestFirst,
 }
+
+/// Parsed robots.txt policy for one origin — the RFC 9309 subset a crawler
+/// actually acts on: `Allow` + `Disallow` with **longest-match** precedence
+/// (`Allow` wins a tie, §2.2.2), `Crawl-delay`, and `Request-rate`.
+///
+/// Previously this was a lowercase `Vec<String>` of `Disallow` prefixes, so an
+/// `Allow:` carve-out inside a blocked tree was ignored and `Crawl-delay` /
+/// `Request-rate` never became a politeness floor.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RobotsRules {
+    /// (is_allow, pattern) in file order.
+    rules: Vec<(bool, String)>,
+    /// `Crawl-delay: N` → milliseconds (fractional seconds truncated).
+    pub crawl_delay_ms: u64,
+    /// `Request-rate: N/S` → N requests per S seconds.
+    pub request_rate: Option<(u32, u64)>,
+}
+
+impl RobotsRules {
+    /// Parse the group(s) addressed to `*` (and anything before the first
+    /// `User-agent`, which is how a one-group file is usually written).
+    pub fn parse(txt: &str) -> Self {
+        let mut out = Self::default();
+        let mut applies = true;
+        for raw in txt.lines() {
+            let line = raw.split('#').next().unwrap_or("").trim();
+            let Some((k, v)) = line.split_once(':') else {
+                continue;
+            };
+            let key = k.trim().to_ascii_lowercase();
+            let val = v.trim().to_ascii_lowercase();
+            match key.as_str() {
+                "user-agent" => applies = val == "*" || val.is_empty(),
+                "allow" if applies && !val.is_empty() => out.rules.push((true, val)),
+                "disallow" if applies && !val.is_empty() => out.rules.push((false, val)),
+                "crawl-delay" if applies => {
+                    if let Ok(secs) = val.parse::<f64>() {
+                        if secs.is_finite() && secs > 0.0 {
+                            out.crawl_delay_ms = (secs * 1000.0).round() as u64;
+                        }
+                    }
+                }
+                "request-rate" if applies => {
+                    if let Some((n, s)) = val.split_once('/') {
+                        if let (Ok(n), Ok(s)) = (n.trim().parse::<u32>(), s.trim().parse::<u64>())
+                            && n > 0
+                            && s > 0
+                        {
+                            out.request_rate = Some((n, s));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// Is anything forbidden? An empty rule set must not slow a crawl down.
+    pub fn blocks_nothing(&self) -> bool {
+        !self.rules.iter().any(|(allow, _)| !allow)
+    }
+
+    /// Longest matching rule wins; `Allow` wins an equal-length tie.
+    pub fn allows(&self, path: &str) -> bool {
+        let path = path.to_ascii_lowercase();
+        let mut best: Option<(usize, bool)> = None;
+        for (allow, pat) in &self.rules {
+            if !robots_pattern_matches(pat, &path) {
+                continue;
+            }
+            let len = pat.len();
+            match best {
+                Some((best_len, best_allow))
+                    if len < best_len || (len == best_len && best_allow) => {}
+                _ => best = Some((len, *allow)),
+            }
+        }
+        best.map(|(_, allow)| allow).unwrap_or(true)
+    }
+
+    /// Politeness floor: `Crawl-delay`, else the `Request-rate` window divided
+    /// by its request count. 0 = no floor.
+    pub fn delay_floor_ms(&self) -> u64 {
+        if self.crawl_delay_ms > 0 {
+            return self.crawl_delay_ms;
+        }
+        match self.request_rate {
+            Some((n, s)) if n > 0 => (s.saturating_mul(1000)) / u64::from(n),
+            _ => 0,
+        }
+    }
+}
+
+/// robots pattern match: `*` = any run of characters, trailing `$` = end
+/// anchor; otherwise the pattern is a path prefix (the RFC's default).
+fn robots_pattern_matches(pat: &str, path: &str) -> bool {
+    let anchored = pat.ends_with('$');
+    let pat = if anchored { &pat[..pat.len() - 1] } else { pat };
+    let mut rest = path;
+    for (i, seg) in pat.split('*').enumerate() {
+        if seg.is_empty() {
+            continue;
+        }
+        if i == 0 {
+            let Some(r) = rest.strip_prefix(seg) else {
+                return false;
+            };
+            rest = r;
+        } else {
+            let Some(pos) = rest.find(seg) else {
+                return false;
+            };
+            rest = &rest[pos + seg.len()..];
+        }
+    }
+    !anchored || rest.is_empty()
+}
+
+/// PATH + QUERY of a link, lowercased — what robots rules are matched against.
+/// Relative links fall back to the whole string.
+fn robots_path(link: &str) -> String {
+    url::Url::parse(link)
+        .map(|u| {
+            let mut p = u.path().to_ascii_lowercase();
+            if let Some(q) = u.query() {
+                p.push('?');
+                p.push_str(&q.to_ascii_lowercase());
+            }
+            p
+        })
+        .unwrap_or_else(|_| link.to_ascii_lowercase())
+}
+
+/// Politeness delay for one request: the caller's own delay, the seed policy's
+/// floor, and the **target origin's** floor. The largest wins, so a host that
+/// asks for 2 s is never crawled at the seed's 0.2 s (and a caller asking for
+/// 3 s is never sped up by either).
+fn polite_delay_ms(base_ms: u64, seed_floor_ms: u64, origin_floor_ms: u64) -> u64 {
+    base_ms.max(seed_floor_ms).max(origin_floor_ms)
+}
+
+/// Backoff for the Nth retry of a page that failed or came back blocked.
+/// 500 ms, 1 s, 2 s, 4 s … capped at 30 s. Deterministic on purpose: the crawl
+/// is already paced per domain, and a jittered curve cannot be asserted in a
+/// unit test.
+fn retry_backoff_ms(attempt: u32) -> u64 {
+    const BASE: u64 = 500;
+    const CAP: u64 = 30_000;
+    BASE.saturating_mul(1u64 << attempt.min(6)).min(CAP)
+}
+
+fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * i64::from(mp) + 2) / 5 + i64::from(d) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// `Retry-After` in either RFC 9309 form: delay-seconds (`120`) or an
+/// IMF-fixdate (`Wed, 21 Oct 2015 07:28:00 GMT`). Returns milliseconds to wait,
+/// clamped at 0 for a date already in the past.
+fn parse_retry_after(value: &str, now_epoch: u64) -> Option<u64> {
+    let v = value.trim();
+    if v.is_empty() {
+        return None;
+    }
+    if let Ok(secs) = v.parse::<u64>() {
+        return Some(secs.saturating_mul(1000));
+    }
+    parse_http_date_epoch(v).map(|epoch| epoch.saturating_sub(now_epoch).saturating_mul(1000))
+}
+
+/// Epoch seconds for an IMF-fixdate (`Sun, 06 Nov 1994 08:49:37 GMT`), or
+/// `None` when the string is not one. Hand-rolled so the crawler needs no date
+/// dependency; the format is fixed-width and case-insensitive by month name.
+fn parse_http_date_epoch(s: &str) -> Option<u64> {
+    let parts: Vec<&str> = s.split_whitespace().collect();
+    if parts.len() < 5 {
+        return None;
+    }
+    // ["Wed,", "21", "Oct", "2015", "07:28:00", "GMT"] — the weekday and the
+    // trailing zone are ignored (the format only ever carries GMT/UTC).
+    let day: u32 = parts[1].parse().ok()?;
+    let month = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ]
+    .iter()
+    .position(|m| m.eq_ignore_ascii_case(&parts[2]))? as u32
+        + 1;
+    let year: i64 = parts[3].parse().ok()?;
+    let mut hms = parts[4].split(':');
+    let hour: u64 = hms.next()?.parse().ok()?;
+    let min: u64 = hms.next()?.parse().ok()?;
+    let sec: u64 = hms.next()?.parse::<u64>().ok()?;
+    if !(1..=31).contains(&day) || hour > 23 || min > 59 || sec > 60 {
+        return None;
+    }
+    let days = days_from_civil(year, month, day);
+    let secs = days * 86_400 + i64::try_from(hour * 3600 + min * 60 + sec).ok()?;
+    u64::try_from(secs).ok()
+}
+
+/// Probe a blocked URL for `Retry-After` (HEAD, pooled agent, no browser).
+/// The page itself already told the browser the status; this only reads the
+/// header cheaply so the retry can wait exactly as long as the origin asked.
+async fn retry_after_ms(url: &str) -> Option<u64> {
+    let url = url.to_string();
+    tokio::task::spawn_blocking(move || {
+        // ureq 3 treats 4xx/5xx as errors by default, which would discard the
+        // very header we are here for — the 429 response. Ask for the response
+        // object regardless of status.
+        let resp = browser_req(
+            browser_agent()
+                .head(&url)
+                .config()
+                .http_status_as_error(false)
+                .build(),
+        )
+        .call()
+        .ok()?;
+        let raw = resp
+            .headers()
+            .get("retry-after")?
+            .to_str()
+            .ok()?
+            .to_string();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_secs();
+        parse_retry_after(&raw, now)
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// Host part of a crawl URL (`""` for a relative or malformed one). The single
+/// definition used by the frontier, the throttle and the per-domain cap, so a
+/// cap and a delay can never disagree about which domain a URL belongs to.
+fn domain_of(url: &str) -> String {
+    url.split('/').nth(2).unwrap_or("").to_string()
+}
+
+/// `scheme://host[:port]` — the key a robots policy is fetched and cached under.
+fn origin_of(url: &str) -> String {
+    if let Ok(u) = url::Url::parse(url)
+        && let Some(host) = u.host_str()
+    {
+        return match u.port() {
+            Some(p) => format!("{}://{host}:{p}", u.scheme()),
+            None => format!("{}://{host}", u.scheme()),
+        };
+    }
+    url.split('/').take(3).collect::<Vec<_>>().join("/")
+}
+
+/// Per-origin robots policies for one crawl. Built lazily: a cross-host crawl
+/// asks each new origin for its own robots.txt instead of applying the seed's.
+type RobotsCache =
+    std::sync::Arc<tokio::sync::Mutex<std::collections::HashMap<String, RobotsRules>>>;
 
 #[derive(Debug, Clone)]
 pub struct SpiderEngine {
@@ -507,10 +1132,10 @@ pub struct SpiderEngine {
     respect_robots: bool,
     /// KeywordRelevanceScorer for BestFirst (crawl4ai): URL scored by keyword hits.
     keywords: Vec<String>,
-    /// Only follow URLs matching ALL of these regexes (Scrapling LinkExtractor
+    /// Only follow URLs matching ALL of these regexes (LinkExtractor
     /// `allow` / spider-rs `whitelist_url`). Empty = allow all.
     allow: Vec<regex::Regex>,
-    /// Skip URLs matching ANY of these regexes (Scrapling `deny` / spider-rs
+    /// Skip URLs matching ANY of these regexes (`deny` / spider-rs
     /// `blacklist_url`). Applied after allow.
     deny: Vec<regex::Regex>,
     /// Retry a failed page fetch up to N extra times (200ms backoff between).
@@ -519,13 +1144,13 @@ pub struct SpiderEngine {
     delay_ms: u64,
     /// Hard wall-clock cap on the whole crawl, seconds (spider-rs `crawl_timeout`).
     crawl_timeout_secs: Option<u64>,
-    /// AutoThrottle (Scrapling AutoThrottle): per-domain adaptive delay tuned from
+    /// AutoThrottle (AutoThrottle): per-domain adaptive delay tuned from
     /// observed latency. Speeds up on fast servers, doubles on a blocked/challenge
     /// response, capped at max. Floor = delay_ms (never undercut politeness).
     autothrottle: bool,
     autothrottle_start_delay_ms: u64,
     autothrottle_max_delay_ms: u64,
-    /// Checkpoint/resume (Scrapling crawldir): persist {queue, seen, results}
+    /// Checkpoint/resume (crawldir): persist {queue, seen, results}
     /// atomically every N NEW pages so a long crawl survives interruption; a
     /// resumed run returns prior + new results without re-fetching. Deleted on
     /// a clean finish.
@@ -536,9 +1161,34 @@ pub struct SpiderEngine {
     /// 1 = sequential (legacy behavior); single-target backends (lightpanda)
     /// always fall back to 1 regardless of this.
     concurrency: usize,
+    /// Cap on concurrent requests to ONE domain inside a parallel crawl
+    /// (0 = no per-domain cap). Global `concurrency` stays the worker count, so
+    /// a wide crawl of one host can be held to e.g. 2 in flight while a crawl of
+    /// many hosts still uses every worker.
+    concurrency_per_domain: usize,
+    /// Fetch pages with the pooled HTTP agent instead of a browser tab. Intended
+    /// for link discovery on static sites: no tab, no JS, no 300 ms settle. A
+    /// JS-rendered site still needs the browser path.
+    http_only: bool,
+    /// Seed the frontier from robots.txt / sitemap.xml before crawling, so a
+    /// crawl can start from the published URL inventory instead of rediscovering
+    /// it one depth at a time.
+    seed_from_sitemap: bool,
     /// NavOpts applied to every page fetch (stealth is always injected by the
     /// backend; these control blocking, waiting, and timeout).
     nav_opts: NavOpts,
+    /// Optional response cache directory: pages that loaded successfully are
+    /// stored there and replayed on the next run instead of being re-fetched.
+    /// This is a *development* aid (iterate on selectors without hitting the
+    /// site); it is off unless the caller names a directory.
+    cache_dir: Option<std::path::PathBuf>,
+    /// Maximum age of a cached page, seconds (None = never expires). Only
+    /// meaningful with `cache_dir`; an expired entry is refetched and replaced.
+    cache_ttl_secs: Option<u64>,
+    /// Cache counters are engine-level (Arc) because the parallel workers and
+    /// the serial loop both report into one stats block.
+    cache_hits: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    cache_misses: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl Default for SpiderEngine {
@@ -563,7 +1213,14 @@ impl Default for SpiderEngine {
             crawldir: None,
             checkpoint_every: 10,
             concurrency: 1,
+            concurrency_per_domain: 0,
+            http_only: false,
+            seed_from_sitemap: false,
             nav_opts: NavOpts::default(),
+            cache_dir: None,
+            cache_ttl_secs: None,
+            cache_hits: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            cache_misses: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
         }
     }
 }
@@ -573,6 +1230,71 @@ pub struct SpiderResult {
     pub page: PageResult,
     pub depth: usize,
     pub links: Vec<String>,
+}
+
+/// One page stored by `cache_dir`, replayed on a later run.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct CachedPage {
+    url: String,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    content: Option<String>,
+    #[serde(default)]
+    links: Vec<String>,
+    /// Epoch seconds — informational only; the cache never expires on its own.
+    #[serde(default)]
+    saved_at: u64,
+}
+
+impl CachedPage {
+    fn into_page(self) -> PageResult {
+        PageResult {
+            url: self.url,
+            title: self.title,
+            content: self.content,
+            error: None,
+            duration_ms: 0,
+        }
+    }
+}
+
+/// Per-crawl counters surfaced beside the results. Deliberately small and
+/// additive: `pages_ok`/`pages_err` already exist in the tool reply, so these
+/// explain *why* pages were skipped rather than duplicating the totals.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct CrawlStats {
+    /// Every link examined from a fetched page (before any filter).
+    pub links_seen: u64,
+    /// Dropped by the domain filter (`same_domain` / `allowed_domains`).
+    pub links_offsite: u64,
+    /// Dropped by the `allow`/`deny` URL filters.
+    pub links_filtered: u64,
+    /// Dropped by the robots policy.
+    pub links_robots: u64,
+    /// Already in the frontier/visited set (including query-param reorderings).
+    pub links_duplicate: u64,
+    /// Pages that ended as an anti-bot challenge after the retry budget.
+    pub challenged: u64,
+    /// Extra fetches spent on the retry budget (load failures + blocks).
+    pub retries: u64,
+    /// Pages served from `cache_dir` instead of the network.
+    pub cache_hits: u64,
+    /// Pages the cache could not serve (empty or disabled cache counts 0).
+    pub cache_misses: u64,
+}
+
+impl CrawlStats {
+    /// Fold one finished page into the counters.
+    pub fn record_page(&mut self, page: &PageResult) {
+        if page
+            .error
+            .as_deref()
+            .is_some_and(|e| e.starts_with("challenge:"))
+        {
+            self.challenged += 1;
+        }
+    }
 }
 
 /// Shared frontier/result state for the concurrent (multi-tab) crawl path. All
@@ -588,16 +1310,52 @@ struct SpiderShared {
     /// results.len() at which the next checkpoint save fires.
     next_checkpoint: usize,
     /// Constant per-crawl context (never checkpointed): seed host for the domain
-    /// filter, robots Disallow prefixes, and the wall-clock deadline.
+    /// filter, the per-origin robots cache, its politeness floor, and the deadline.
     seed_host: String,
-    disallowed: Vec<String>,
+    robots_cache: RobotsCache,
+    /// `max(delay_ms, robots.delay_floor_ms())` — computed once per crawl.
+    polite_ms: u64,
+    /// Counters surfaced in the tool reply (links_*, challenged, retries).
+    stats: CrawlStats,
+    /// Pages currently in flight per domain — the per-domain concurrency cap.
+    inflight_domains: std::collections::HashMap<String, usize>,
     deadline: Option<std::time::Instant>,
 }
 
+/// Tracking/campaign parameters that never change the document a crawler gets;
+/// keeping them turns one page into dozens of frontier entries.
+fn is_tracking_param(param: &str) -> bool {
+    let key = param
+        .split_once('=')
+        .map(|(k, _)| k)
+        .unwrap_or(param)
+        .to_ascii_lowercase();
+    key.starts_with("utm_")
+        || matches!(
+            key.as_str(),
+            "fbclid"
+                | "gclid"
+                | "dclid"
+                | "gbraid"
+                | "wbraid"
+                | "mc_cid"
+                | "mc_eid"
+                | "yclid"
+                | "msclkid"
+                | "_ga"
+                | "_gl"
+                | "igshid"
+                | "mkt_tok"
+                | "ref_src"
+                | "ref_url"
+        )
+}
+
 /// Dedupe key for the crawl frontier: drop the fragment and sort the query
-/// params, so `?b=2&a=1#top` and `?a=1&b=2` are the same page. Nothing else is
-/// rewritten — lowercasing a path or trimming a trailing slash can change what
-/// the server returns, and a wrong page costs more than a duplicate.
+/// params, so `?b=2&a=1#top` and `?a=1&b=2` are the same page. Tracking
+/// parameters are removed (they select a campaign, not a document); every other
+/// rewrite is avoided — lowercasing a path or trimming a trailing slash can
+/// change what the server returns, and a wrong page costs more than a duplicate.
 fn canonical_url(url: &str) -> String {
     let head = match url.split_once('#') {
         // A hash route (`#/page/2`, `#!/x`) is a real page in an SPA; an anchor
@@ -609,7 +1367,13 @@ fn canonical_url(url: &str) -> String {
     match head.split_once('?') {
         None => head.to_string(),
         Some((path, q)) => {
-            let mut params: Vec<&str> = q.split('&').filter(|s| !s.is_empty()).collect();
+            let mut params: Vec<&str> = q
+                .split('&')
+                .filter(|s| !s.is_empty() && !is_tracking_param(s))
+                .collect();
+            if params.is_empty() {
+                return path.to_string();
+            }
             params.sort_unstable();
             format!("{path}?{}", params.join("&"))
         }
@@ -681,7 +1445,7 @@ impl SpiderEngine {
         self.crawl_timeout_secs = if secs > 0 { Some(secs) } else { None };
         self
     }
-    /// Enable Scrapling-style AutoThrottle. `floor_ms` = the spider's own
+    /// Enable AutoThrottle. `floor_ms` = the spider's own
     /// `delay_ms` floor (never undercut). `max_ms` caps the adaptive delay.
     pub fn with_autothrottle(mut self, enabled: bool, start_ms: u64, max_ms: u64) -> Self {
         self.autothrottle = enabled;
@@ -704,6 +1468,116 @@ impl SpiderEngine {
         self.concurrency = n.max(1);
         self
     }
+    /// Cap concurrent requests to one domain inside a parallel crawl
+    /// (0 = no per-domain cap; the global worker count still applies).
+    pub fn with_concurrency_per_domain(mut self, n: usize) -> Self {
+        self.concurrency_per_domain = n;
+        self
+    }
+
+    /// Replay successfully loaded pages from this directory instead of fetching
+    /// them again (development aid for selector work). Empty = cache off.
+    pub fn with_cache_dir(mut self, dir: Option<std::path::PathBuf>) -> Self {
+        self.cache_dir = dir.filter(|d| !d.as_os_str().is_empty());
+        self
+    }
+
+    /// Maximum age of a cached page, seconds. `None`/`0` = never expire: a
+    /// replay stays valid until the file is deleted, which is what selector work
+    /// wants. Set it when the cache is reused across sessions against a site
+    /// whose content moves.
+    pub fn with_cache_ttl(mut self, secs: Option<u64>) -> Self {
+        self.cache_ttl_secs = secs.filter(|s| *s > 0);
+        self
+    }
+
+    /// Cache file for a canonical URL: one JSON file per page, named by a
+    /// stable hash so the directory is browsable and collisions are theoretical
+    /// (64-bit DefaultHasher over the exact URL string).
+    fn cache_file(&self, url: &str) -> Option<std::path::PathBuf> {
+        use std::hash::{Hash, Hasher};
+        let dir = self.cache_dir.as_ref()?;
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        url.hash(&mut h);
+        Some(dir.join(format!("{:016x}.json", h.finish())))
+    }
+
+    /// Cached page for a URL, when the cache is on and the entry is readable.
+    fn cache_get(&self, url: &str) -> Option<CachedPage> {
+        let path = self.cache_file(url)?;
+        let text = std::fs::read_to_string(&path).ok()?;
+        let entry: CachedPage = serde_json::from_str(&text).ok()?;
+        // A renamed/edited cache file must not serve another URL's page.
+        if entry.url != url {
+            return None;
+        }
+        // TTL: an entry older than the caller's window is a miss, and the file is
+        // removed so a refetch can replace it cleanly. saved_at = 0 (hand-written
+        // or older format) counts as expired whenever a TTL is set.
+        if let Some(ttl) = self.cache_ttl_secs {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            if entry.saved_at.saturating_add(ttl) <= now {
+                let _ = std::fs::remove_file(&path);
+                return None;
+            }
+        }
+        self.cache_hits
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Some(entry)
+    }
+
+    /// Store a successful page + its links. Failures are never cached: replaying
+    /// a transient error would look like a site that is still down. Writes are
+    /// atomic (temp file + rename) so a killed crawl cannot leave half a JSON.
+    fn cache_put(&self, url: &str, page: &PageResult, links: &[String]) {
+        let Some(path) = self.cache_file(url) else {
+            return;
+        };
+        if page.error.is_some() || page.content.is_none() {
+            return;
+        }
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let entry = CachedPage {
+            url: url.to_string(),
+            title: page.title.clone(),
+            content: page.content.clone(),
+            links: links.to_vec(),
+            saved_at: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0),
+        };
+        let Ok(json) = serde_json::to_string(&entry) else {
+            return;
+        };
+        let tmp = path.with_extension("json.tmp");
+        if std::fs::write(&tmp, json).is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
+        }
+    }
+
+    fn cache_miss(&self) {
+        if self.cache_dir.is_some() {
+            self.cache_misses
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+    /// Link-only crawls over plain HTTP: no browser tab. Falls back to the
+    /// browser path only if the caller leaves this false (the default).
+    pub fn with_http_only(mut self, v: bool) -> Self {
+        self.http_only = v;
+        self
+    }
+    /// Seed the frontier from robots.txt / sitemap.xml on a fresh crawl.
+    pub fn with_sitemap_seed(mut self, v: bool) -> Self {
+        self.seed_from_sitemap = v;
+        self
+    }
     pub fn with_nav_opts(mut self, opts: NavOpts) -> Self {
         self.nav_opts = opts;
         self
@@ -712,7 +1586,7 @@ impl SpiderEngine {
     /// AutoThrottle: move the per-domain delay toward observed latency (fast
     /// servers speed up), or double it on a block (slow/hostile servers back off).
     /// Returns the delay to sleep before the next request to that domain.
-    /// ponytail: `(cur + target) / 2` averaging like Scrapling; block doubling
+    /// ponytail: `(cur + target) / 2` averaging like the reference crawler; block doubling
     /// capped at max; delay never below the politeness floor.
     fn throttle_tick(
         &self,
@@ -747,7 +1621,7 @@ impl SpiderEngine {
         new_delay
     }
 
-    /// Scrapling LinkExtractor filter: URL must match every `allow` (if any) and
+    /// LinkExtractor filter: URL must match every `allow` (if any) and
     /// no `deny`. Empty allow = pass.
     fn url_ok(&self, url: &str) -> bool {
         if !self.allow.is_empty() && !self.allow.iter().all(|r| r.is_match(url)) {
@@ -880,7 +1754,35 @@ impl SpiderEngine {
         host == seed_host || host.ends_with(&format!(".{seed_host}"))
     }
 
+    /// Crawl the seed and return the pages (the stats-carrying variant is
+    /// `crawl_with_stats`).
     pub async fn crawl(&self, browser: &CdpBackend, seed_url: &str) -> Vec<SpiderResult> {
+        self.crawl_with_stats(browser, seed_url).await.0
+    }
+
+    /// Crawl the seed and return the pages plus the counter block the tool
+    /// reports (`links_*`, `challenged`, `retries`).
+    pub async fn crawl_with_stats(
+        &self,
+        browser: &CdpBackend,
+        seed_url: &str,
+    ) -> (Vec<SpiderResult>, CrawlStats) {
+        // Sitemap seeding happens before the path split: both the browser crawl
+        // and the browserless one start from the published URL inventory.
+        let sitemap_seeds = if self.seed_from_sitemap {
+            self.sitemap_seed_urls(seed_url)
+        } else {
+            Vec::new()
+        };
+        // Link-only HTTP crawl: no tab, no JS, no 300 ms settle. Use this for
+        // static sites and for `webrain_crawl {no_content:true,http_only:true}`;
+        // a JS-rendered site still needs the browser path below.
+        if self.http_only {
+            return (
+                self.crawl_http(seed_url, sitemap_seeds).await,
+                CrawlStats::default(),
+            );
+        }
         // Multi-tab concurrent crawl (real Chrome/obscura) when concurrency > 1
         // on a multi-target backend. Single-target (lightpanda) and concurrency
         // = 1 fall through to the exact sequential path below. The capability
@@ -892,13 +1794,13 @@ impl SpiderEngine {
                 .and_then(|u| u.host_str().map(String::from))
                 .unwrap_or_default();
             let seed_origin = seed_url.split('/').take(3).collect::<Vec<_>>().join("/");
-            let disallowed = if self.respect_robots {
+            let robots = if self.respect_robots {
                 self.fetch_robots(&seed_origin).await
             } else {
-                Vec::new()
+                RobotsRules::default()
             };
             return self
-                .crawl_parallel(browser, seed_url, seed_host, disallowed)
+                .crawl_parallel(browser, seed_url, seed_host, robots, sitemap_seeds)
                 .await;
         }
         use std::collections::{HashSet, VecDeque};
@@ -908,60 +1810,29 @@ impl SpiderEngine {
             .and_then(|u| u.host_str().map(String::from))
             .unwrap_or_default();
 
-        // robots.txt: fetch once for the seed origin, honor Disallow prefixes.
-        // ponytail: single fetch, prefix match only; per-origin fetch for
-        // multi-domain crawls when same_domain is disabled.
+        // robots.txt: one fetch for the seed origin (per-origin fetch for
+        // multi-domain crawls when same_domain is off). The parsed policy holds
+        // Allow/Disallow precedence plus Crawl-delay / Request-rate.
         let seed_origin = seed_url.split('/').take(3).collect::<Vec<_>>().join("/");
-        let disallowed: Vec<String> = if self.respect_robots {
-            // robots.txt fetch is blocking ureq — run it off the executor with
-            // the 30s-timed pooled agent (a bare `ureq::get` had NO timeout, so
-            // a hung robots server stalled the async worker forever).
-            let robots_url = format!("{seed_origin}/robots.txt");
-            let robots = tokio::task::spawn_blocking(move || {
-                browser_req(browser_agent().get(&robots_url))
-                    .call()
-                    .ok()
-                    .and_then(|r| r.into_body().read_to_string().ok())
-            })
-            .await
-            .unwrap_or(None);
-            robots
-                .map(|s| {
-                    s.lines()
-                        .filter_map(|l| {
-                            l.trim()
-                                .to_lowercase()
-                                .strip_prefix("disallow:")
-                                .map(|p| p.trim().to_string())
-                        })
-                        .filter(|p| !p.is_empty())
-                        .collect()
-                })
-                .unwrap_or_default()
+        let robots: RobotsRules = if self.respect_robots {
+            self.fetch_robots(&seed_origin).await
         } else {
-            vec![]
+            RobotsRules::default()
         };
-        let robots_ok = |link: &str| {
-            if disallowed.is_empty() {
-                return true;
-            }
-            // Match against the URL PATH + QUERY (RFC 9309 matches both) —
-            // splitn(3,'/').nth(2) kept the host, and path-only matching
-            // dropped rules like `Disallow: /search?q=` on links like
-            // `/search?q=foo&x=1`. Relative links already fell back to the
-            // full lowercased string (query included); now absolute ones do too.
-            let path = url::Url::parse(link)
-                .map(|u| {
-                    let mut p = u.path().to_lowercase();
-                    if let Some(q) = u.query() {
-                        p.push('?');
-                        p.push_str(&q.to_lowercase());
-                    }
-                    p
-                })
-                .unwrap_or_else(|_| link.to_lowercase());
-            !disallowed.iter().any(|p| path.starts_with(p))
-        };
+        // Crawl-delay is a floor under the user's own delay, never an override:
+        // asking for 2 s must not be silently lowered to 0.5 s by robots.
+        let polite_ms = self.delay_ms.max(robots.delay_floor_ms());
+        // Per-origin policies: the seed's is already fetched; any other host the
+        // crawl reaches gets its own robots.txt on first use (claim-time check),
+        // so a cross-host crawl never applies the seed's rules to a stranger.
+        let robots_cache: RobotsCache =
+            std::sync::Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new()));
+        if self.respect_robots {
+            robots_cache
+                .lock()
+                .await
+                .insert(seed_origin.clone(), robots.clone());
+        }
 
         let mut visited: HashSet<String> = HashSet::new();
         let mut queue: VecDeque<(String, usize)> = VecDeque::new();
@@ -984,11 +1855,26 @@ impl SpiderEngine {
         // kept checkpoint must never re-seed — the old `queue.is_empty()` guard
         // re-crawled the whole site after a drained-but-kept checkpoint.
         if visited.is_empty() && queue.is_empty() {
-            let seed = canonical_url(seed_url);
-            visited.insert(seed.clone());
-            queue.push_back((seed, 0));
+            if sitemap_seeds.is_empty() {
+                let seed = canonical_url(seed_url);
+                visited.insert(seed.clone());
+                queue.push_back((seed, 0));
+            } else {
+                for seed in sitemap_seeds.iter().take(self.max_pages) {
+                    let seed = canonical_url(seed);
+                    if visited.insert(seed.clone()) {
+                        queue.push_back((seed, 0));
+                    }
+                }
+            }
         }
         let mut since_checkpoint = 0usize;
+        // Fresh counters for this crawl (the engine may be reused).
+        self.cache_hits
+            .store(0, std::sync::atomic::Ordering::Relaxed);
+        self.cache_misses
+            .store(0, std::sync::atomic::Ordering::Relaxed);
+        let mut stats = CrawlStats::default();
 
         loop {
             // Budget/deadline checked BEFORE popping so an early stop never drops
@@ -1007,17 +1893,37 @@ impl SpiderEngine {
 
             let start = std::time::Instant::now();
 
+            // robots policy for THIS url's origin (lazily fetched + cached).
+            // Claim-time rather than enqueue-time is what makes it correct across
+            // hosts: the origin is only known once the URL is about to load.
+            let mut origin_floor_ms = 0u64;
+            if self.respect_robots {
+                let rules = self
+                    .robots_for_origin(&origin_of(&url), &robots_cache)
+                    .await;
+                if !self.robots_ok(&rules, &url) {
+                    stats.links_robots += 1;
+                    continue;
+                }
+                // This host's own Crawl-delay/Request-rate, not the seed's.
+                origin_floor_ms = rules.delay_floor_ms();
+            }
+
             // AutoThrottle: sleep the learned delay for this domain before
             // fetching (floor = delay_ms; starts at autothrottle_start_delay_ms).
             let domain = url.split('/').nth(2).unwrap_or("").to_string();
             let pre_delay = if self.autothrottle {
-                throttle
-                    .get(&domain)
-                    .copied()
-                    .unwrap_or(self.autothrottle_start_delay_ms)
-                    .max(self.delay_ms)
+                polite_delay_ms(
+                    throttle
+                        .get(&domain)
+                        .copied()
+                        .unwrap_or(self.autothrottle_start_delay_ms)
+                        .max(self.delay_ms),
+                    polite_ms,
+                    origin_floor_ms,
+                )
             } else {
-                self.delay_ms
+                polite_delay_ms(self.delay_ms, polite_ms, origin_floor_ms)
             };
             if pre_delay > 0 {
                 tokio::time::sleep(std::time::Duration::from_millis(pre_delay)).await;
@@ -1025,7 +1931,14 @@ impl SpiderEngine {
 
             // ponytail: discover_only uses the link-only fast path (no innerText,
             // no full-load fallback) — that's crawl4ai prefetch / "no navigation".
-            let (page_result, links): (PageResult, Vec<String>) = if self.discover_only {
+            // The response cache sits between the two: a cached page already has
+            // its links, so replaying it skips the fetch entirely.
+            let (page_result, links): (PageResult, Vec<String>) = if let Some(cached) =
+                self.cache_get(&url)
+            {
+                let links = cached.links.clone();
+                (cached.into_page(), links)
+            } else if self.discover_only {
                 match browser.discover_links(&url).await {
                     Ok(links) => (
                         PageResult {
@@ -1038,6 +1951,13 @@ impl SpiderEngine {
                         links,
                     ),
                     Err(e) => {
+                        stats.record_page(&PageResult {
+                            url: url.clone(),
+                            title: None,
+                            content: None,
+                            error: Some(e.to_string()),
+                            duration_ms: 0,
+                        });
                         results.push(SpiderResult {
                             page: PageResult {
                                 url: url.clone(),
@@ -1061,10 +1981,33 @@ impl SpiderEngine {
                     error: Some("unreached".into()),
                     duration_ms: 0,
                 };
-                let mut attempts = 0;
+                let mut attempts = 0u32;
                 loop {
                     match browser.navigate_opts(&url, &self.nav_opts).await {
                         Ok(state) => {
+                            // A challenge page is a **blocked** response, not a
+                            // successful fetch: back off (honouring Retry-After
+                            // when the origin sent one) and try again while the
+                            // retry budget lasts, instead of crawling the gate.
+                            if let Some(kind) = &state.challenge {
+                                if attempts < self.retry {
+                                    let wait = retry_backoff_ms(attempts)
+                                        .max(retry_after_ms(&url).await.unwrap_or(0));
+                                    attempts += 1;
+                                    stats.retries += 1;
+                                    tokio::time::sleep(std::time::Duration::from_millis(wait))
+                                        .await;
+                                    continue;
+                                }
+                                page_result = PageResult {
+                                    url: url.clone(),
+                                    title: Some(state.title.clone()),
+                                    content: Some(state.text.chars().take(3000).collect()),
+                                    error: Some(format!("challenge: {kind}")),
+                                    duration_ms: start.elapsed().as_millis() as u64,
+                                };
+                                break;
+                            }
                             page_result = PageResult {
                                 url: url.clone(),
                                 title: Some(state.title.clone()),
@@ -1075,17 +2018,21 @@ impl SpiderEngine {
                             break;
                         }
                         Err(e) => {
-                            attempts += 1;
-                            if attempts > self.retry {
+                            if attempts >= self.retry {
                                 page_result.error = Some(e.to_string());
                                 page_result.duration_ms = start.elapsed().as_millis() as u64;
                                 break;
                             }
-                            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                            let wait = retry_backoff_ms(attempts)
+                                .max(retry_after_ms(&url).await.unwrap_or(0));
+                            attempts += 1;
+                            stats.retries += 1;
+                            tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
                         }
                     }
                 }
                 if page_result.error.is_some() {
+                    stats.record_page(&page_result);
                     results.push(SpiderResult {
                         page: page_result,
                         depth,
@@ -1112,9 +2059,12 @@ impl SpiderEngine {
                     }
                     Err(_) => vec![],
                 };
+                self.cache_miss();
+                self.cache_put(&url, &page_result, &links);
                 (page_result, links)
             };
 
+            stats.record_page(&page_result);
             results.push(SpiderResult {
                 page: page_result,
                 depth,
@@ -1123,15 +2073,24 @@ impl SpiderEngine {
 
             if depth < self.max_depth {
                 for link in &links {
+                    stats.links_seen += 1;
                     let link = canonical_url(link);
-                    if !visited.contains(&link)
-                        && self.domain_ok(&link, &seed_host)
-                        && self.url_ok(&link)
-                        && robots_ok(&link)
-                    {
-                        visited.insert(link.clone());
-                        self.push_link(&mut queue, link, depth + 1);
+                    if visited.contains(&link) {
+                        stats.links_duplicate += 1;
+                        continue;
                     }
+                    if !self.domain_ok(&link, &seed_host) {
+                        stats.links_offsite += 1;
+                        continue;
+                    }
+                    if !self.url_ok(&link) {
+                        stats.links_filtered += 1;
+                        continue;
+                    }
+                    // robots is checked at claim time against the URL's own
+                    // origin, not here (a link may point at another host).
+                    visited.insert(link.clone());
+                    self.push_link(&mut queue, link, depth + 1);
                 }
             }
 
@@ -1148,12 +2107,12 @@ impl SpiderEngine {
                     start.elapsed().as_millis() as u64,
                     !blocked,
                 );
-            } else if self.delay_ms > 0 {
-                tokio::time::sleep(std::time::Duration::from_millis(self.delay_ms)).await;
+            } else if polite_ms > 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(polite_ms)).await;
             }
 
             // Checkpoint: persist {queue, seen, results} every N NEW pages so a
-            // long crawl survives interruption and resumes (Scrapling crawldir).
+            // long crawl survives interruption and resumes (crawldir).
             since_checkpoint += 1;
             if self.crawldir.is_some() && since_checkpoint >= self.checkpoint_every {
                 since_checkpoint = 0;
@@ -1175,14 +2134,18 @@ impl SpiderEngine {
             }
         }
 
-        results
+        stats.cache_hits = self.cache_hits.load(std::sync::atomic::Ordering::Relaxed);
+        stats.cache_misses = self.cache_misses.load(std::sync::atomic::Ordering::Relaxed);
+        (results, stats)
     }
 
-    /// Fetch the seed origin's robots.txt `Disallow` prefixes once (blocking
-    /// ureq off the executor, timed agent). Shared by the parallel path; the
-    /// serial path inlines the same fetch. ponytail: single fetch, prefix match
-    /// only; per-origin fetch for multi-domain crawls when same_domain is off.
-    async fn fetch_robots(&self, seed_origin: &str) -> Vec<String> {
+    /// Fetch and parse the seed origin's robots.txt once (blocking ureq off the
+    /// executor, timed agent). Used by both crawl paths.
+    ///
+    /// The policy is applied by `RobotsRules::allows`, so `Allow:` carve-outs,
+    /// `*`/`$` patterns and `Crawl-delay`/`Request-rate` are honoured rather
+    /// than a bare list of `Disallow` prefixes.
+    async fn fetch_robots(&self, seed_origin: &str) -> RobotsRules {
         let robots_url = format!("{seed_origin}/robots.txt");
         let robots = tokio::task::spawn_blocking(move || {
             browser_req(browser_agent().get(&robots_url))
@@ -1192,39 +2155,130 @@ impl SpiderEngine {
         })
         .await
         .unwrap_or(None);
-        robots
-            .map(|s| {
-                s.lines()
-                    .filter_map(|l| {
-                        l.trim()
-                            .to_lowercase()
-                            .strip_prefix("disallow:")
-                            .map(|p| p.trim().to_string())
-                    })
-                    .filter(|p| !p.is_empty())
-                    .collect()
-            })
-            .unwrap_or_default()
+        robots.map(|s| RobotsRules::parse(&s)).unwrap_or_default()
     }
 
-    /// RFC 9309 robots match against PATH + QUERY for a link. Shared helper for
-    /// the parallel path (the serial path inlines an identical closure — kept
-    /// verbatim for zero regression). ponytail: duplicate predicate, ~12 lines.
-    fn robots_ok(&self, disallowed: &[String], link: &str) -> bool {
-        if disallowed.is_empty() {
-            return true;
-        }
-        let path = url::Url::parse(link)
-            .map(|u| {
-                let mut p = u.path().to_lowercase();
-                if let Some(q) = u.query() {
-                    p.push('?');
-                    p.push_str(&q.to_lowercase());
+    /// RFC 9309 robots match against PATH + QUERY for a link. Shared by both
+    /// crawl paths so the serial and parallel decisions can never diverge.
+    fn robots_ok(&self, robots: &RobotsRules, link: &str) -> bool {
+        robots.blocks_nothing() || robots.allows(&robots_path(link))
+    }
+
+    /// Browserless link crawl: one pooled HTTP GET per URL, `scraper` for the
+    /// links, no tab and no JS. This is the fast path for static sites and the
+    /// fallback when a browser is unavailable; the caller can still use the
+    /// browser path for JS-rendered pages.
+    async fn crawl_http(&self, seed_url: &str, sitemap_seeds: Vec<String>) -> Vec<SpiderResult> {
+        use std::collections::{HashSet, VecDeque};
+
+        let seed_host = url::Url::parse(seed_url)
+            .ok()
+            .and_then(|u| u.host_str().map(String::from))
+            .unwrap_or_default();
+        let seed_origin = seed_url.split('/').take(3).collect::<Vec<_>>().join("/");
+        let robots = self
+            .robots_for_origin(&seed_origin, &RobotsCache::default())
+            .await;
+
+        let mut visited: HashSet<String> = HashSet::new();
+        let mut queue: VecDeque<(String, usize)> = VecDeque::new();
+        if !sitemap_seeds.is_empty() {
+            for seed in sitemap_seeds.iter().take(self.max_pages) {
+                let seed = canonical_url(seed);
+                if visited.insert(seed.clone()) {
+                    queue.push_back((seed, 0));
                 }
-                p
-            })
-            .unwrap_or_else(|_| link.to_lowercase());
-        !disallowed.iter().any(|p| path.starts_with(p))
+            }
+        }
+        if queue.is_empty() {
+            let seed = canonical_url(seed_url);
+            visited.insert(seed.clone());
+            queue.push_back((seed, 0));
+        }
+
+        let mut results = Vec::new();
+        let deadline = self
+            .crawl_timeout_secs
+            .map(|s| std::time::Instant::now() + std::time::Duration::from_secs(s));
+        while results.len() < self.max_pages {
+            if let Some(dl) = deadline
+                && std::time::Instant::now() >= dl
+            {
+                break;
+            }
+            let Some((url, depth)) = queue.pop_front() else {
+                break;
+            };
+            if self.delay_ms > 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(self.delay_ms)).await;
+            }
+            let start = std::time::Instant::now();
+            let (links, error) = match fetch_links_http(&url) {
+                Ok(links) => (links, None),
+                Err(e) => (Vec::new(), Some(e.to_string())),
+            };
+            results.push(SpiderResult {
+                page: PageResult {
+                    url: url.clone(),
+                    title: None,
+                    content: None,
+                    error,
+                    duration_ms: start.elapsed().as_millis() as u64,
+                },
+                depth,
+                links: links.clone(),
+            });
+            if depth < self.max_depth {
+                for link in links {
+                    let link = canonical_url(&link);
+                    if !visited.contains(&link)
+                        && self.domain_ok(&link, &seed_host)
+                        && self.url_ok(&link)
+                        && self.robots_ok(&robots, &link)
+                    {
+                        visited.insert(link.clone());
+                        self.push_link(&mut queue, link, depth + 1);
+                    }
+                }
+            }
+        }
+        results
+    }
+
+    /// The published URL inventory: robots.txt → sitemap index → leaves. Empty
+    /// when the site exposes no sitemap, so callers can fall back to BFS.
+    fn sitemap_seed_urls(&self, seed_url: &str) -> Vec<String> {
+        match sitemap_urls(seed_url, None) {
+            Ok(v) => v
+                .get("urls")
+                .and_then(|a| a.as_array())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|u| u.as_str().map(String::from))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            Err(e) => {
+                tracing::debug!("sitemap seed failed for {seed_url}: {e}");
+                Vec::new()
+            }
+        }
+    }
+
+    /// The policy for one origin, fetching it on first use and caching it for
+    /// the rest of the crawl. A cross-host crawl therefore obeys each site's own
+    /// rules instead of the seed's. Two workers racing on a brand-new origin can
+    /// both fetch it — idempotent, and rarer than the fetch itself.
+    async fn robots_for_origin(&self, origin: &str, cache: &RobotsCache) -> RobotsRules {
+        if !self.respect_robots {
+            return RobotsRules::default();
+        }
+        if let Some(r) = cache.lock().await.get(origin) {
+            return r.clone();
+        }
+        let rules = self.fetch_robots(origin).await;
+        cache.lock().await.insert(origin.to_string(), rules.clone());
+        rules
     }
 
     /// Parallel multi-tab crawl: N workers, each owning its own tab (opened via
@@ -1237,8 +2291,9 @@ impl SpiderEngine {
         browser: &CdpBackend,
         seed_url: &str,
         seed_host: String,
-        disallowed: Vec<String>,
-    ) -> Vec<SpiderResult> {
+        robots: RobotsRules,
+        sitemap_seeds: Vec<String>,
+    ) -> (Vec<SpiderResult>, CrawlStats) {
         use std::collections::{HashMap, HashSet, VecDeque};
 
         // Restore prior crawl state (frontier + collected results) like the
@@ -1253,9 +2308,18 @@ impl SpiderEngine {
             results = r;
         }
         if visited.is_empty() && queue.is_empty() {
-            let seed = canonical_url(seed_url);
-            visited.insert(seed.clone());
-            queue.push_back((seed, 0));
+            if sitemap_seeds.is_empty() {
+                let seed = canonical_url(seed_url);
+                visited.insert(seed.clone());
+                queue.push_back((seed, 0));
+            } else {
+                for seed in sitemap_seeds.iter().take(self.max_pages) {
+                    let seed = canonical_url(seed);
+                    if visited.insert(seed.clone()) {
+                        queue.push_back((seed, 0));
+                    }
+                }
+            }
         }
         // Combined budget across resumes: prior results count toward max_pages.
         let next_checkpoint = results.len() + self.checkpoint_every;
@@ -1270,7 +2334,16 @@ impl SpiderEngine {
             inflight: 0,
             next_checkpoint,
             seed_host,
-            disallowed,
+            robots_cache: {
+                let mut m = std::collections::HashMap::new();
+                if self.respect_robots {
+                    m.insert(origin_of(seed_url), robots.clone());
+                }
+                std::sync::Arc::new(tokio::sync::Mutex::new(m))
+            },
+            polite_ms: self.delay_ms.max(robots.delay_floor_ms()),
+            stats: CrawlStats::default(),
+            inflight_domains: std::collections::HashMap::new(),
             deadline,
         }));
         // Per-domain learned delay (autothrottle) + polite start-spacing gate.
@@ -1314,7 +2387,10 @@ impl SpiderEngine {
         // Every worker is joined, so the results can be moved out instead of
         // cloned — a clone would duplicate every page body at peak memory.
         let mut sh = shared.lock().await;
-        std::mem::take(&mut sh.results)
+        let mut stats = sh.stats.clone();
+        stats.cache_hits = self.cache_hits.load(std::sync::atomic::Ordering::Relaxed);
+        stats.cache_misses = self.cache_misses.load(std::sync::atomic::Ordering::Relaxed);
+        (std::mem::take(&mut sh.results), stats)
     }
 
     /// Fetch one page on a given tab session (concurrent path). Mirrors
@@ -1328,8 +2404,16 @@ impl SpiderEngine {
         sid: &str,
         url: &str,
         start: std::time::Instant,
-    ) -> (PageResult, Vec<String>) {
-        let links_expr = "Array.from(document.querySelectorAll('a[href]')).map(a => a.href)";
+    ) -> (PageResult, Vec<String>, u32) {
+        let links_expr = crate::browser::PAGE_LINKS_JS;
+        // Extra fetches spent on this page (reported in the crawl stats).
+        let mut retries_used = 0u32;
+        // Replayed page: no network, no polite delay, no retries.
+        if let Some(cached) = self.cache_get(url) {
+            let links = cached.links.clone();
+            return (cached.into_page(), links, 0);
+        }
+        self.cache_miss();
 
         // Discover-only fast path (crawl4ai prefetch): short-cap nav + links only.
         if self.discover_only {
@@ -1361,6 +2445,7 @@ impl SpiderEngine {
                     duration_ms: start.elapsed().as_millis() as u64,
                 },
                 links,
+                0,
             );
         }
 
@@ -1413,6 +2498,13 @@ impl SpiderEngine {
                         .unwrap_or("")
                         .to_string();
                 }
+                // Gated page = blocked response. Fail the attempt so the retry
+                // loop backs off (and honours Retry-After) instead of recording
+                // the challenge page as crawled content. Same classifier the
+                // serial path uses, so both paths agree on what a block is.
+                if let Some(kind) = crate::browser::detect_antibot(&title, &text) {
+                    anyhow::bail!("challenge: {kind}");
+                }
                 Ok((title, text))
             }
             .await;
@@ -1428,18 +2520,21 @@ impl SpiderEngine {
                     break;
                 }
                 Err(e) => {
-                    attempts += 1;
-                    if attempts > self.retry {
+                    if attempts >= self.retry {
                         page.error = Some(e.to_string());
                         page.duration_ms = start.elapsed().as_millis() as u64;
                         break;
                     }
-                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                    let wait =
+                        retry_backoff_ms(attempts).max(retry_after_ms(url).await.unwrap_or(0));
+                    attempts += 1;
+                    retries_used += 1;
+                    tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
                 }
             }
         }
         if page.error.is_some() {
-            return (page, Vec::new());
+            return (page, Vec::new(), retries_used);
         }
         // SPA/VitePress render links after initial DOM — short settle.
         tokio::time::sleep(std::time::Duration::from_millis(400)).await;
@@ -1457,7 +2552,8 @@ impl SpiderEngine {
             }
             Err(_) => vec![],
         };
-        (page, links)
+        self.cache_put(url, &page, &links);
+        (page, links, retries_used)
     }
 
     /// One crawl worker: opens its own tab, then loops claiming frontier URLs
@@ -1473,6 +2569,9 @@ impl SpiderEngine {
             tokio::sync::Mutex<std::collections::HashMap<String, tokio::time::Instant>>,
         >,
     ) {
+        // Per-origin robots cache — constant for the whole crawl, so grab the
+        // handle once instead of locking per link.
+        let robots_cache = shared.lock().await.robots_cache.clone();
         // Own tab (multi-target parallel path); closed when this worker exits.
         let (sid, tab_id) = match browser.open_tab("about:blank").await {
             Ok(id) => match browser.tab_session(&id).await {
@@ -1504,9 +2603,24 @@ impl SpiderEngine {
                     }
                     None
                 } else {
-                    let item = engine.pop(&mut sh.queue);
-                    sh.inflight += 1;
-                    item
+                    // One atomic decision: which URL may start, and bump both the
+                    // global and the per-domain in-flight counters while the same
+                    // lock is held. A cap checked outside the lock would overshoot.
+                    match engine.next_claim_index(
+                        &sh.queue,
+                        &sh.inflight_domains,
+                        engine.concurrency_per_domain,
+                    ) {
+                        Some(idx) => {
+                            let item = sh.queue.remove(idx);
+                            if let Some((url, _)) = &item {
+                                *sh.inflight_domains.entry(domain_of(url)).or_insert(0) += 1;
+                            }
+                            sh.inflight += 1;
+                            item
+                        }
+                        None => None, // every queued domain is at its cap — wait
+                    }
                 }
             };
             let Some((url, depth)) = claimed else {
@@ -1514,18 +2628,46 @@ impl SpiderEngine {
                 continue;
             };
 
-            let domain = url.split('/').nth(2).unwrap_or("").to_string();
+            let domain = domain_of(&url);
+            // robots for THIS url's origin (lazily fetched + cached). Claim-time
+            // is the only point where the target origin is known, which is what
+            // makes a cross-host crawl obey each site's own rules.
+            let mut origin_floor_ms = 0u64;
+            if engine.respect_robots {
+                let rules = engine
+                    .robots_for_origin(&origin_of(&url), &robots_cache)
+                    .await;
+                if !engine.robots_ok(&rules, &url) {
+                    let mut sh = shared.lock().await;
+                    sh.stats.links_robots += 1;
+                    sh.inflight -= 1;
+                    if let Some(c) = sh.inflight_domains.get_mut(&domain) {
+                        *c = c.saturating_sub(1);
+                    }
+                    continue;
+                }
+                // The target host's own Crawl-delay/Request-rate, not the seed's.
+                origin_floor_ms = rules.delay_floor_ms();
+            }
+            // robots `Crawl-delay` / `Request-rate` is a floor under the user's
+            // delay and the learned adapter, so an explicitly polite crawl is
+            // never sped up past what the origin asked for.
+            let polite_ms = shared.lock().await.polite_ms;
             // Polite spacing (parallel): workers coordinate request START times
             // so the site sees ~one request per `delay` (delay_ms floor, or the
             // learned autothrottle delay) instead of N simultaneous requests.
             let delay = if engine.autothrottle {
                 let m = throttle.lock().await;
-                m.get(&domain)
-                    .copied()
-                    .unwrap_or(engine.autothrottle_start_delay_ms)
-                    .max(engine.delay_ms)
+                polite_delay_ms(
+                    m.get(&domain)
+                        .copied()
+                        .unwrap_or(engine.autothrottle_start_delay_ms)
+                        .max(engine.delay_ms),
+                    polite_ms,
+                    origin_floor_ms,
+                )
             } else {
-                engine.delay_ms
+                polite_delay_ms(engine.delay_ms, polite_ms, origin_floor_ms)
             };
             if delay > 0 {
                 let wake = {
@@ -1539,7 +2681,8 @@ impl SpiderEngine {
             }
 
             let start = std::time::Instant::now();
-            let (page, links) = engine.fetch_page_session(&browser, &sid, &url, start).await;
+            let (page, links, retries_used) =
+                engine.fetch_page_session(&browser, &sid, &url, start).await;
             if engine.autothrottle {
                 let blocked = page.error.is_some();
                 let mut m = throttle.lock().await;
@@ -1553,24 +2696,39 @@ impl SpiderEngine {
 
             let pending_checkpoint = {
                 let mut sh = shared.lock().await;
+                sh.stats.retries += u64::from(retries_used);
+                sh.stats.record_page(&page);
                 sh.results.push(SpiderResult {
                     page,
                     depth,
                     links: links.clone(),
                 });
                 sh.inflight -= 1;
+                if let Some(c) = sh.inflight_domains.get_mut(&domain_of(&url)) {
+                    *c = c.saturating_sub(1);
+                }
                 if depth < engine.max_depth {
                     // Consume `links`: the result above already owns its copy.
                     for link in links {
+                        sh.stats.links_seen += 1;
                         let link = canonical_url(&link);
-                        if !sh.visited.contains(&link)
-                            && engine.domain_ok(&link, &sh.seed_host)
-                            && engine.url_ok(&link)
-                            && engine.robots_ok(&sh.disallowed, &link)
-                        {
-                            sh.visited.insert(link.clone());
-                            engine.push_link(&mut sh.queue, link, depth + 1);
+                        if sh.visited.contains(&link) {
+                            sh.stats.links_duplicate += 1;
+                            continue;
                         }
+                        if !engine.domain_ok(&link, &sh.seed_host) {
+                            sh.stats.links_offsite += 1;
+                            continue;
+                        }
+                        if !engine.url_ok(&link) {
+                            sh.stats.links_filtered += 1;
+                            continue;
+                        }
+                        // robots is enforced at claim time against the target
+                        // URL's own origin, so a cross-host link is not judged by
+                        // the seed's policy.
+                        sh.visited.insert(link.clone());
+                        engine.push_link(&mut sh.queue, link, depth + 1);
                     }
                 }
                 if engine.crawldir.is_some() && sh.results.len() >= sh.next_checkpoint {
@@ -1632,6 +2790,41 @@ impl SpiderEngine {
             // BestFirst keeps max-score at front
             CrawlStrategy::Bfs | CrawlStrategy::BestFirst => q.pop_front(),
             CrawlStrategy::Dfs => q.pop_back(),
+        }
+    }
+
+    /// Claim the next frontier item that is allowed to start under the
+    /// per-domain concurrency cap, without disturbing the crawl order for the
+    /// domains that are free. `limit == 0` means "no cap" and is exactly `pop`.
+    ///
+    /// Returns the queue INDEX (not the item) so the caller can remove it while
+    /// holding the same lock that owns the in-flight counter — the two updates
+    /// are one atomic decision, which is what keeps the cap from overshooting.
+    fn next_claim_index(
+        &self,
+        q: &std::collections::VecDeque<(String, usize)>,
+        inflight_domains: &std::collections::HashMap<String, usize>,
+        limit: usize,
+    ) -> Option<usize> {
+        if limit == 0 {
+            if q.is_empty() {
+                return None;
+            }
+            return Some(match self.strategy {
+                CrawlStrategy::Dfs => q.len() - 1,
+                CrawlStrategy::Bfs | CrawlStrategy::BestFirst => 0,
+            });
+        }
+        let allowed = |idx: usize| {
+            q.get(idx).is_some_and(|(url, _)| {
+                let d = domain_of(url);
+                inflight_domains.get(&d).copied().unwrap_or(0) < limit
+            })
+        };
+        match self.strategy {
+            // DFS consumes the back, so scan from the back to keep its order.
+            CrawlStrategy::Dfs => (0..q.len()).rev().find(|i| allowed(*i)),
+            CrawlStrategy::Bfs | CrawlStrategy::BestFirst => (0..q.len()).find(|i| allowed(*i)),
         }
     }
 }
@@ -2032,7 +3225,7 @@ mod batch_scrape_tests {
     }
 }
 
-/// Adaptive extraction (Scrapling-style `adaptive=True`): try the exact base selector, and if it
+/// Adaptive extraction (`adaptive=True`): try the exact base selector, and if it
 /// matches nothing (site redesigned/class renamed), relocate to elements that still contain >= 2 of
 /// the field selectors, keeping only the deepest (row-level) candidates.
 /// ponytail: zero-LLM structural re-anchoring in-page; opt-in via `adaptive: true` on extract_json.
@@ -3735,13 +4928,50 @@ mod autoschema_tests {
 }
 
 /// Discover crawlable URLs from the site's sitemap (spider-rs `crawl_sitemap` /
-/// Scrapling `SitemapSpider`). Flow: robots.txt `Sitemap:` → sitemap_index.xml
+/// `SitemapSpider`). Flow: robots.txt `Sitemap:` → sitemap_index.xml
 /// (or the URL given directly) → leaf sitemaps → every `<loc>`. Uses the pooled
 /// HTTP agent (no browser), zero new deps — regex `<loc>` parse, sitemap XML is
 /// simple enough. ponytail: no XML parser, `<loc>` regex is correct on the
 /// sitemap format; if a server serves a nonstandard sitemap, it yields fewer
 /// URLs, the agent falls back to crawl.
 /// Returns a JSON object: {urls: [...], sources: [fetched sitemap urls], error?}.
+/// Fetch one page over the pooled HTTP agent and return its http(s) links.
+/// This is the browserless half of a link-only crawl: one GET, `scraper` for
+/// `<a>/<area>`, no tab, no JS, no wait. Relative URLs are resolved against the
+/// page URL; duplicates are removed in page order.
+pub fn fetch_links_http(url: &str) -> anyhow::Result<Vec<String>> {
+    let agent = http_agent(None)?;
+    let resp = browser_req(agent.get(url)).call()?;
+    let status = resp.status().as_u16();
+    let body = resp.into_body().read_to_string()?;
+    if !(200..400).contains(&status) {
+        anyhow::bail!("GET {url} -> {status}");
+    }
+    let doc = scraper::Html::parse_document(&body);
+    let sel = scraper::Selector::parse("a[href], area[href]")
+        .map_err(|e| anyhow::anyhow!("link selector: {e}"))?;
+    let base = url::Url::parse(url)?;
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for el in doc.select(&sel) {
+        let Some(href) = el.value().attr("href").map(str::trim) else {
+            continue;
+        };
+        if href.is_empty() || href.starts_with('#') || href.starts_with("javascript:") {
+            continue;
+        }
+        let Ok(u) = base.join(href) else { continue };
+        if u.scheme() != "http" && u.scheme() != "https" {
+            continue;
+        }
+        let s = u.to_string();
+        if seen.insert(s.clone()) {
+            out.push(s);
+        }
+    }
+    Ok(out)
+}
+
 pub fn sitemap_urls(start_url: &str, proxy: Option<&str>) -> anyhow::Result<Value> {
     // A closure, not a nested fn: it needs the exit, and `http_agent` pools one
     // agent per proxy URL so the whole sitemap walk reuses one connection.
@@ -3774,50 +5004,99 @@ pub fn sitemap_urls(start_url: &str, proxy: Option<&str>) -> anyhow::Result<Valu
     // 1. If not given a sitemap URL, ask robots.txt for the Sitemap: line.
     let mut frontier: Vec<String> = Vec::new();
     let seed = start_url.trim_end_matches('/').to_string();
+    let origin = url::Url::parse(&seed).ok().and_then(|u| {
+        Some(format!(
+            "{}://{}",
+            u.scheme(),
+            u.host_str().filter(|h| !h.is_empty())?
+        ))
+    });
     if seed.contains("/sitemap") || seed.ends_with(".xml") {
         frontier.push(seed);
     } else {
-        let robots = format!("{seed}/robots.txt");
-        if let Ok(text) = get_text(&robots) {
-            // ponytail: multi-line Sitemap: entries; case-insensitive key.
-            for line in text.lines() {
-                if let Some(idx) = line.to_lowercase().find("sitemap:") {
-                    let url = line[idx + 8..].trim();
-                    if !url.is_empty() {
-                        frontier.push(url.to_string());
+        // A docs subpath (`/en/latest/`) usually has no robots.txt of its own;
+        // fall back to the origin's robots.txt and sitemap.xml so a caller can
+        // pass the page it cares about instead of having to know the site root.
+        let mut candidates = vec![format!("{seed}/robots.txt")];
+        if let Some(origin) = &origin {
+            if origin != &seed {
+                candidates.push(format!("{origin}/robots.txt"));
+            }
+        }
+        for robots in candidates {
+            if let Ok(text) = get_text(&robots) {
+                // ponytail: multi-line Sitemap: entries; case-insensitive key.
+                for line in text.lines() {
+                    if let Some(idx) = line.to_lowercase().find("sitemap:") {
+                        let url = line[idx + 8..].trim();
+                        if !url.is_empty() {
+                            frontier.push(url.to_string());
+                        }
                     }
                 }
+                sources.push(robots);
+                if !frontier.is_empty() {
+                    break;
+                }
             }
-            sources.push(robots);
+        }
+        if frontier.is_empty()
+            && let Some(origin) = &origin
+        {
+            frontier.push(format!("{origin}/sitemap.xml"));
         }
     }
 
     let mut seen = std::collections::HashSet::new();
-    while let Some(f) = frontier.pop() {
-        if !seen.insert(f.clone()) {
-            continue;
-        }
-        sources.push(f.clone());
-        match get_text(&f) {
-            Ok(xml) => {
-                if is_index(&xml) {
-                    // sitemap index → push child sitemaps onto the frontier.
-                    for child in locs(&xml) {
-                        if !seen.contains(&child) {
-                            frontier.push(child);
-                        }
-                    }
-                } else {
-                    urls.extend(locs(&xml));
-                }
+    // Sitemap indexes often list dozens of children; fetching them one at a
+    // time made a large site's inventory N round-trips. Walk the frontier in
+    // small parallel batches (the shared HTTP agent pools connections) while
+    // keeping the child order irrelevant — URLs are sorted at the end.
+    let batch_size = 8usize;
+    while !frontier.is_empty() {
+        let mut batch: Vec<String> = Vec::new();
+        while batch.len() < batch_size {
+            let Some(f) = frontier.pop() else { break };
+            if seen.insert(f.clone()) {
+                sources.push(f.clone());
+                batch.push(f);
             }
-            Err(e) => {
-                // A 404'd sitemap isn't fatal — keep going through the frontier.
-                tracing::debug!("sitemap fetch failed {f}: {e}");
+        }
+        if batch.is_empty() {
+            break;
+        }
+        let get = &get_text;
+        let fetched: Vec<(String, anyhow::Result<String>)> = std::thread::scope(|scope| {
+            let handles: Vec<_> = batch
+                .into_iter()
+                .map(|f| scope.spawn(move || (f.clone(), get(&f))))
+                .collect();
+            handles.into_iter().filter_map(|h| h.join().ok()).collect()
+        });
+        for (f, result) in fetched {
+            match result {
+                Ok(xml) => {
+                    if is_index(&xml) {
+                        // sitemap index → queue child sitemaps for the next batch.
+                        for child in locs(&xml) {
+                            if !seen.contains(&child) {
+                                frontier.push(child);
+                            }
+                        }
+                    } else {
+                        urls.extend(locs(&xml));
+                    }
+                }
+                Err(e) => {
+                    // A 404'd sitemap isn't fatal — keep going through the frontier.
+                    tracing::debug!("sitemap fetch failed {f}: {e}");
+                }
             }
         }
     }
 
+    sources.sort();
+    sources.dedup();
     urls.sort();
     urls.dedup();
     let mut v = json!({"urls": urls, "sources": sources, "count": urls.len()});
@@ -4691,6 +5970,70 @@ pub fn pdf_extract_batch(paths: &[String]) -> Vec<Value> {
             .flat_map(|h| h.join().unwrap_or_default())
             .collect()
     })
+}
+
+#[cfg(test)]
+mod crawl_url_tests {
+    use super::canonical_url;
+
+    #[test]
+    fn canonical_url_sorts_query_and_drops_fragment() {
+        assert_eq!(
+            canonical_url("https://site/p?b=2&a=1#section"),
+            "https://site/p?a=1&b=2"
+        );
+    }
+
+    #[test]
+    fn canonical_url_keeps_hash_routes() {
+        assert_eq!(
+            canonical_url("https://site/app#/page/2"),
+            "https://site/app#/page/2"
+        );
+    }
+
+    #[test]
+    fn canonical_url_strips_tracking_params() {
+        assert_eq!(
+            canonical_url("https://site/p?id=7&utm_source=x&fbclid=abc&gclid=1"),
+            "https://site/p?id=7"
+        );
+        assert_eq!(
+            canonical_url("https://site/p?utm_medium=email"),
+            "https://site/p"
+        );
+    }
+
+    #[test]
+    fn fetch_links_http_resolves_relative_links_and_skips_non_http() {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let body = "<html><body>\
+            <a href=\"/a\">A</a>\
+            <a href=\"https://x.test/b\">B</a>\
+            <a href=\"#fragment\">C</a>\
+            <a href=\"mailto:a@b.test\">D</a>\
+            </body></html>";
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body.len(),
+            body
+        );
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 2048];
+            let _ = socket.read(&mut buf);
+            let _ = socket.write_all(response.as_bytes());
+        });
+        let links = super::fetch_links_http(&format!("http://{addr}/page")).unwrap();
+        server.join().unwrap();
+        assert_eq!(
+            links,
+            vec![format!("http://{addr}/a"), "https://x.test/b".to_string()]
+        );
+    }
 }
 
 #[cfg(test)]
