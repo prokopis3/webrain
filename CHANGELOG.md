@@ -116,6 +116,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   itself; `'1'` in a row override restores the shim. Bundle `0.1.2`.
 
 ### Changed
+- **crawl: `cache_ttl_secs` bounds a replay cache's age.** `cache_dir` entries
+  never expired by default — right for one selector session, wrong once the cache
+  outlives a deploy. A TTL turns an older entry into a miss, deletes the file so
+  the refetch replaces it cleanly, and still reports through
+  `cache_hits`/`cache_misses`. `0`/omitted keeps the previous never-expire
+  behaviour. Test writes an aged entry, proves the miss and the file removal, and
+  that `TTL=0` still serves.
 - **crawl: robots are enforced per origin, not per crawl.** A cross-host crawl
   (`same_domain:false`) used to fetch robots.txt once for the seed and apply that
   policy to every host it reached — blocking a stranger's pages by the seed's
