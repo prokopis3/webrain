@@ -4938,6 +4938,50 @@ mod surface_tests {
 }
 
 #[cfg(test)]
+mod header_tests {
+    use super::extra_headers_from;
+    use serde_json::json;
+
+    /// `extra_headers` is an untyped JSON object from the model: non-string
+    /// values must be dropped rather than stringified into `"2"`, and the
+    /// `referer` shortcut must never duplicate an explicit `Referer`.
+    #[test]
+    fn extra_headers_collects_strings_and_the_referer_shortcut() {
+        let args = json!({
+            "extra_headers": {"X-A": "1", "X-B": 2},
+            "referer": "https://example.com/"
+        });
+        let mut got = extra_headers_from(&args);
+        got.sort();
+        assert_eq!(
+            got,
+            vec![
+                ("Referer".to_string(), "https://example.com/".to_string()),
+                ("X-A".to_string(), "1".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn explicit_referer_in_the_map_wins_over_the_shortcut() {
+        let args = json!({
+            "extra_headers": {"referer": "https://from-map/"},
+            "referer": "https://shortcut/"
+        });
+        let got = extra_headers_from(&args);
+        assert_eq!(got.len(), 1, "no duplicate Referer header");
+        assert_eq!(got[0].1, "https://from-map/");
+    }
+
+    #[test]
+    fn absent_or_empty_input_yields_no_headers() {
+        assert!(extra_headers_from(&json!({})).is_empty());
+        assert!(extra_headers_from(&json!({"referer": ""})).is_empty());
+        assert!(extra_headers_from(&json!({"extra_headers": {}})).is_empty());
+    }
+}
+
+#[cfg(test)]
 mod js_arg_tests {
     use super::js_arg;
     use serde_json::json;
