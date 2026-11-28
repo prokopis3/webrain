@@ -538,6 +538,68 @@ still code inside the fence</code></pre>
     }
 
     #[test]
+    fn robots_are_fetched_per_origin_and_cached() {
+        use std::io::{Read, Write};
+        // One-shot robots.txt server: accepts a single request, replies, exits —
+        // so the listener is gone by the time the second call would need it.
+        fn stub(body: &'static str) -> std::net::SocketAddr {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = l.local_addr().unwrap();
+            std::thread::spawn(move || {
+                if let Ok((mut s, _)) = l.accept() {
+                    let mut buf = [0u8; 1024];
+                    let _ = s.read(&mut buf);
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = s.write_all(resp.as_bytes());
+                }
+            });
+            addr
+        }
+        let strict = stub("User-agent: *\nDisallow: /\n");
+        let partial = stub("User-agent: *\nDisallow: /blocked\n");
+
+        let engine = super::SpiderEngine::new(1, 2).with_respect_robots(true);
+        let cache: super::RobotsCache =
+            std::sync::Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new()));
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+
+        let a = rt.block_on(engine.robots_for_origin(&format!("http://{strict}"), &cache));
+        let b = rt.block_on(engine.robots_for_origin(&format!("http://{partial}"), &cache));
+        // Different origins, different policies — not the seed's applied to all.
+        assert!(!a.allows("/anything"));
+        assert!(!b.allows("/blocked/x"));
+        assert!(b.allows("/ok"));
+
+        // Both servers are gone now: the answers above must come from the cache,
+        // and a repeat call must still answer (no network, default would allow).
+        let again = rt.block_on(engine.robots_for_origin(&format!("http://{partial}"), &cache));
+        assert!(!again.allows("/blocked/x"));
+        assert_eq!(cache.blocking_lock().len(), 2);
+    }
+
+    #[test]
+    fn origin_of_normalises_scheme_host_and_port() {
+        // Path/query/fragment never belong to the robots key.
+        assert_eq!(
+            super::origin_of("https://Example.com/a/b?q=1#frag"),
+            "https://example.com"
+        );
+        assert_eq!(
+            super::origin_of("http://localhost:8080/x"),
+            "http://localhost:8080"
+        );
+        // Non-URL input keeps the old take(3) behaviour instead of panicking.
+        assert_eq!(super::origin_of("not a url"), "not a url");
+    }
+
+    #[test]
     fn per_domain_cap_skips_capped_domains_and_keeps_order() {
         use std::collections::{HashMap, VecDeque};
         let q: VecDeque<(String, usize)> = [
@@ -971,6 +1033,24 @@ fn domain_of(url: &str) -> String {
     url.split('/').nth(2).unwrap_or("").to_string()
 }
 
+/// `scheme://host[:port]` — the key a robots policy is fetched and cached under.
+fn origin_of(url: &str) -> String {
+    if let Ok(u) = url::Url::parse(url)
+        && let Some(host) = u.host_str()
+    {
+        return match u.port() {
+            Some(p) => format!("{}://{host}:{p}", u.scheme()),
+            None => format!("{}://{host}", u.scheme()),
+        };
+    }
+    url.split('/').take(3).collect::<Vec<_>>().join("/")
+}
+
+/// Per-origin robots policies for one crawl. Built lazily: a cross-host crawl
+/// asks each new origin for its own robots.txt instead of applying the seed's.
+type RobotsCache =
+    std::sync::Arc<tokio::sync::Mutex<std::collections::HashMap<String, RobotsRules>>>;
+
 #[derive(Debug, Clone)]
 pub struct SpiderEngine {
     max_depth: usize,
@@ -1149,9 +1229,9 @@ struct SpiderShared {
     /// results.len() at which the next checkpoint save fires.
     next_checkpoint: usize,
     /// Constant per-crawl context (never checkpointed): seed host for the domain
-    /// filter, the parsed robots policy, its politeness floor, and the deadline.
+    /// filter, the per-origin robots cache, its politeness floor, and the deadline.
     seed_host: String,
-    robots: RobotsRules,
+    robots_cache: RobotsCache,
     /// `max(delay_ms, robots.delay_floor_ms())` — computed once per crawl.
     polite_ms: u64,
     /// Counters surfaced in the tool reply (links_*, challenged, retries).
@@ -1576,7 +1656,17 @@ impl SpiderEngine {
         // Crawl-delay is a floor under the user's own delay, never an override:
         // asking for 2 s must not be silently lowered to 0.5 s by robots.
         let polite_ms = self.delay_ms.max(robots.delay_floor_ms());
-        let robots_ok = |link: &str| robots.blocks_nothing() || robots.allows(&robots_path(link));
+        // Per-origin policies: the seed's is already fetched; any other host the
+        // crawl reaches gets its own robots.txt on first use (claim-time check),
+        // so a cross-host crawl never applies the seed's rules to a stranger.
+        let robots_cache: RobotsCache =
+            std::sync::Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new()));
+        if self.respect_robots {
+            robots_cache
+                .lock()
+                .await
+                .insert(seed_origin.clone(), robots.clone());
+        }
 
         let mut visited: HashSet<String> = HashSet::new();
         let mut queue: VecDeque<(String, usize)> = VecDeque::new();
@@ -1627,6 +1717,19 @@ impl SpiderEngine {
             }
 
             let start = std::time::Instant::now();
+
+            // robots policy for THIS url's origin (lazily fetched + cached).
+            // Claim-time rather than enqueue-time is what makes it correct across
+            // hosts: the origin is only known once the URL is about to load.
+            if self.respect_robots {
+                let rules = self
+                    .robots_for_origin(&origin_of(&url), &robots_cache)
+                    .await;
+                if !self.robots_ok(&rules, &url) {
+                    stats.links_robots += 1;
+                    continue;
+                }
+            }
 
             // AutoThrottle: sleep the learned delay for this domain before
             // fetching (floor = delay_ms; starts at autothrottle_start_delay_ms).
@@ -1802,10 +1905,8 @@ impl SpiderEngine {
                         stats.links_filtered += 1;
                         continue;
                     }
-                    if !robots_ok(&link) {
-                        stats.links_robots += 1;
-                        continue;
-                    }
+                    // robots is checked at claim time against the URL's own
+                    // origin, not here (a link may point at another host).
                     visited.insert(link.clone());
                     self.push_link(&mut queue, link, depth + 1);
                 }
@@ -1881,6 +1982,22 @@ impl SpiderEngine {
         robots.blocks_nothing() || robots.allows(&robots_path(link))
     }
 
+    /// The policy for one origin, fetching it on first use and caching it for
+    /// the rest of the crawl. A cross-host crawl therefore obeys each site's own
+    /// rules instead of the seed's. Two workers racing on a brand-new origin can
+    /// both fetch it — idempotent, and rarer than the fetch itself.
+    async fn robots_for_origin(&self, origin: &str, cache: &RobotsCache) -> RobotsRules {
+        if !self.respect_robots {
+            return RobotsRules::default();
+        }
+        if let Some(r) = cache.lock().await.get(origin) {
+            return r.clone();
+        }
+        let rules = self.fetch_robots(origin).await;
+        cache.lock().await.insert(origin.to_string(), rules.clone());
+        rules
+    }
+
     /// Parallel multi-tab crawl: N workers, each owning its own tab (opened via
     /// the backend, driven through a per-session CDP session — batch's proven
     /// pattern), pull URLs from the shared frontier and load them concurrently.
@@ -1924,8 +2041,14 @@ impl SpiderEngine {
             inflight: 0,
             next_checkpoint,
             seed_host,
+            robots_cache: {
+                let mut m = std::collections::HashMap::new();
+                if self.respect_robots {
+                    m.insert(origin_of(seed_url), robots.clone());
+                }
+                std::sync::Arc::new(tokio::sync::Mutex::new(m))
+            },
             polite_ms: self.delay_ms.max(robots.delay_floor_ms()),
-            robots,
             stats: CrawlStats::default(),
             inflight_domains: std::collections::HashMap::new(),
             deadline,
@@ -2153,6 +2276,9 @@ impl SpiderEngine {
             tokio::sync::Mutex<std::collections::HashMap<String, tokio::time::Instant>>,
         >,
     ) {
+        // Per-origin robots cache — constant for the whole crawl, so grab the
+        // handle once instead of locking per link.
+        let robots_cache = shared.lock().await.robots_cache.clone();
         // Own tab (multi-target parallel path); closed when this worker exits.
         let (sid, tab_id) = match browser.open_tab("about:blank").await {
             Ok(id) => match browser.tab_session(&id).await {
@@ -2210,6 +2336,23 @@ impl SpiderEngine {
             };
 
             let domain = domain_of(&url);
+            // robots for THIS url's origin (lazily fetched + cached). Claim-time
+            // is the only point where the target origin is known, which is what
+            // makes a cross-host crawl obey each site's own rules.
+            if engine.respect_robots {
+                let rules = engine
+                    .robots_for_origin(&origin_of(&url), &robots_cache)
+                    .await;
+                if !engine.robots_ok(&rules, &url) {
+                    let mut sh = shared.lock().await;
+                    sh.stats.links_robots += 1;
+                    sh.inflight -= 1;
+                    if let Some(c) = sh.inflight_domains.get_mut(&domain) {
+                        *c = c.saturating_sub(1);
+                    }
+                    continue;
+                }
+            }
             // robots `Crawl-delay` / `Request-rate` is a floor under the user's
             // delay and the learned adapter, so an explicitly polite crawl is
             // never sped up past what the origin asked for.
@@ -2282,10 +2425,9 @@ impl SpiderEngine {
                             sh.stats.links_filtered += 1;
                             continue;
                         }
-                        if !engine.robots_ok(&sh.robots, &link) {
-                            sh.stats.links_robots += 1;
-                            continue;
-                        }
+                        // robots is enforced at claim time against the target
+                        // URL's own origin, so a cross-host link is not judged by
+                        // the seed's policy.
                         sh.visited.insert(link.clone());
                         engine.push_link(&mut sh.queue, link, depth + 1);
                     }
