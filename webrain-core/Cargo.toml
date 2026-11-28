@@ -60,7 +60,7 @@ image = "0.25"
 # libavif, no C toolchain). default-features off = no `asm`, which would demand
 # NASM on the build machine (rav1e's own build.rs message); the encoder just
 # runs slower, which an opt-in format can afford.
-ravif = { version = "0.11", default-features = false }
+ravif = { version = "0.13", default-features = false }
 # Used directly for image XObject extraction from PDFs. Pinned to 0.41 to
 # MATCH pdf-inspector's transitive lopdf (0.44 compiled a second, duplicate PDF
 # stack). The extraction code already targets 0.41's API. Removed when
