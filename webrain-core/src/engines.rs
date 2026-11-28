@@ -633,6 +633,55 @@ still code inside the fence</code></pre>
     }
 
     #[test]
+    fn cache_ttl_expires_and_deletes_stale_entries() {
+        let dir = std::env::temp_dir().join(format!(
+            "webrain-cache-ttl-{}",
+            std::process::id() as u64 ^ 0x5bd1_e995
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let url = "https://example.com/ttl";
+        let page = super::PageResult {
+            url: url.into(),
+            title: Some("T".into()),
+            content: Some("body".into()),
+            error: None,
+            duration_ms: 0,
+        };
+        let plain = super::SpiderEngine::new(1, 2).with_cache_dir(Some(dir.clone()));
+        plain.cache_put(url, &page, &[]);
+        assert!(plain.cache_get(url).is_some(), "no TTL = always valid");
+
+        // Age the entry: saved_at two minutes in the past.
+        let path = plain.cache_file(url).expect("cache path");
+        let mut entry: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        entry["saved_at"] = serde_json::json!(now.saturating_sub(120));
+        std::fs::write(&path, serde_json::to_string(&entry).unwrap()).unwrap();
+
+        let ttl = super::SpiderEngine::new(1, 2)
+            .with_cache_dir(Some(dir.clone()))
+            .with_cache_ttl(Some(60));
+        assert!(ttl.cache_get(url).is_none(), "older than TTL = miss");
+        assert!(
+            !path.exists(),
+            "expired entry is removed for a clean refetch"
+        );
+
+        // TTL 0 / None is the same as no expiry.
+        plain.cache_put(url, &page, &[]);
+        let no_ttl = super::SpiderEngine::new(1, 2)
+            .with_cache_dir(Some(dir.clone()))
+            .with_cache_ttl(Some(0));
+        assert!(no_ttl.cache_get(url).is_some());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn response_cache_round_trips_a_page_and_its_links() {
         let dir = std::env::temp_dir().join(format!(
             "webrain-cache-test-{}",
@@ -1107,6 +1156,9 @@ pub struct SpiderEngine {
     /// This is a *development* aid (iterate on selectors without hitting the
     /// site); it is off unless the caller names a directory.
     cache_dir: Option<std::path::PathBuf>,
+    /// Maximum age of a cached page, seconds (None = never expires). Only
+    /// meaningful with `cache_dir`; an expired entry is refetched and replaced.
+    cache_ttl_secs: Option<u64>,
     /// Cache counters are engine-level (Arc) because the parallel workers and
     /// the serial loop both report into one stats block.
     cache_hits: std::sync::Arc<std::sync::atomic::AtomicU64>,
@@ -1138,6 +1190,7 @@ impl Default for SpiderEngine {
             concurrency_per_domain: 0,
             nav_opts: NavOpts::default(),
             cache_dir: None,
+            cache_ttl_secs: None,
             cache_hits: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             cache_misses: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
         }
@@ -1365,6 +1418,15 @@ impl SpiderEngine {
         self
     }
 
+    /// Maximum age of a cached page, seconds. `None`/`0` = never expire: a
+    /// replay stays valid until the file is deleted, which is what selector work
+    /// wants. Set it when the cache is reused across sessions against a site
+    /// whose content moves.
+    pub fn with_cache_ttl(mut self, secs: Option<u64>) -> Self {
+        self.cache_ttl_secs = secs.filter(|s| *s > 0);
+        self
+    }
+
     /// Cache file for a canonical URL: one JSON file per page, named by a
     /// stable hash so the directory is browsable and collisions are theoretical
     /// (64-bit DefaultHasher over the exact URL string).
@@ -1379,11 +1441,24 @@ impl SpiderEngine {
     /// Cached page for a URL, when the cache is on and the entry is readable.
     fn cache_get(&self, url: &str) -> Option<CachedPage> {
         let path = self.cache_file(url)?;
-        let text = std::fs::read_to_string(path).ok()?;
+        let text = std::fs::read_to_string(&path).ok()?;
         let entry: CachedPage = serde_json::from_str(&text).ok()?;
         // A renamed/edited cache file must not serve another URL's page.
         if entry.url != url {
             return None;
+        }
+        // TTL: an entry older than the caller's window is a miss, and the file is
+        // removed so a refetch can replace it cleanly. saved_at = 0 (hand-written
+        // or older format) counts as expired whenever a TTL is set.
+        if let Some(ttl) = self.cache_ttl_secs {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            if entry.saved_at.saturating_add(ttl) <= now {
+                let _ = std::fs::remove_file(&path);
+                return None;
+            }
         }
         self.cache_hits
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);

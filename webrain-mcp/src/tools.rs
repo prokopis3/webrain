@@ -1048,6 +1048,7 @@ pub fn list_tools() -> Vec<Value> {
                 "autothrottle_max_ms": {"type": "integer", "default": 30000},
                 "crawldir": {"type": "string", "description": "spider: checkpoint/resume dir. Persists {queue, seen, results} atomically; a resume (same crawldir) returns prior + new results and never re-fetches. max_pages counts the whole crawldir — raise it on resume to fetch more"},
                 "cache_dir": {"type": "string", "description": "spider: replay successful pages from this dir instead of fetching them (development aid while iterating selectors). Only pages that loaded are stored; failures are never cached. Report cache_hits/cache_misses in stats"},
+                "cache_ttl_secs": {"type": "integer", "minimum": 1, "description": "spider: max age of a replayed page in seconds (omit/0 = never expire). An expired entry is deleted and refetched — use it when the cache outlives one selector session"},
                 "checkpoint_every": {"type": "integer", "default": 10},
                 "dedupe_pages": {"type": "boolean", "default": false, "description": "spider: drop pages whose visible text repeats an earlier page and report `duplicates`. Off by default — it removes rows, so a caller wanting every facet/pagination row must leave it false"},
                 "concurrency": {"type": "integer", "default": 4, "description": "spider: concurrent page fetches across tabs (real Chrome/obscura multi-target); single-target/lightpanda auto-serializes"},
@@ -2675,6 +2676,12 @@ async fn call_crawl(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 .and_then(|v| v.as_str())
                 .filter(|s| !s.trim().is_empty())
                 .map(std::path::PathBuf::from);
+            // 0 = no expiry (default): a replay stays valid until the file is
+            // deleted, which is what selector work wants.
+            let cache_ttl_secs = args
+                .get("cache_ttl_secs")
+                .and_then(|v| v.as_u64())
+                .filter(|s| *s > 0);
             let concurrency = crate::clamp_concurrency(
                 args.get("concurrency")
                     .and_then(|v| v.as_i64())
@@ -2700,6 +2707,7 @@ async fn call_crawl(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 .with_retry(retry)
                 .with_concurrency_per_domain(concurrency_per_domain)
                 .with_cache_dir(cache_dir)
+                .with_cache_ttl(cache_ttl_secs)
                 .with_delay_ms(delay_ms)
                 .with_crawl_timeout(crawl_timeout)
                 .with_autothrottle(autothrottle, 200, autothrottle_max)
