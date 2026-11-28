@@ -7,23 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-
-- **deps**: `scraper` 0.27 → 0.29, `htmd` 0.5 → 0.6, `ravif` 0.11 → 0.13,
-  `criterion` 0.5 → 0.8 and `lopdf` 0.42 → **0.45**. The last one removes a
-  duplicate: `pdf-inspector` already resolves lopdf 0.45, so 0.42 beside it
-  compiled the whole PDF parser twice — `Cargo.lock` drops ~520 lines with it,
-  and the rav1e 0.7 copy that `ravif` 0.11 pulled in went with the 0.13 bump.
-  No source changed for any of them: `cargo check --workspace --all-targets
-  --features pdfium,chat`, the 244 workspace tests and `clippy --workspace
-  --all-targets` are green on the new versions. Actions, at the SHAs Dependabot
-  resolved: `softprops/action-gh-release` 3.0.4, `docker/login-action` 4.8.0,
-  `actions/setup-node` 7 (the job already pins `node-version: 22`),
-  `amannn/action-semantic-pull-request` 6.1.4.
+_No unreleased changes yet._
 
 ## [0.22.0] - 2026-11-29
 
-> Crawl resilience, domain link discovery, and a chat whose history and jobs survive a closed tab.
+> Per-origin robots and politeness for the crawler, sitemap-first link discovery without a browser, and a chat whose history, stream and background jobs survive a closed tab.
 
 ### Added
 
@@ -92,6 +80,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   parameters (`utm_*`, `fbclid`, `gclid`, `mc_cid`, …) before dedupe, so one page
   reached with different campaign tags is crawled once. Sitemap and HTTP-only
   crawls share the same seeded frontier and the same filters.
+
+- **deps**: `scraper` 0.27 → 0.29, `htmd` 0.5 → 0.6, `ravif` 0.11 → 0.13,
+  `criterion` 0.5 → 0.8 and `lopdf` 0.42 → **0.45**. The last one removes a
+  duplicate: `pdf-inspector` already resolves lopdf 0.45, so 0.42 beside it
+  compiled the whole PDF parser twice — `Cargo.lock` drops ~520 lines with it,
+  and the rav1e 0.7 copy that `ravif` 0.11 pulled in went with the 0.13 bump.
+  No source changed for any of them: `cargo check --workspace --all-targets
+  --features pdfium,chat`, the 244 workspace tests and `clippy --workspace
+  --all-targets` are green on the new versions. Actions, at the SHAs Dependabot
+  resolved: `softprops/action-gh-release` 3.0.4, `docker/login-action` 4.8.0,
+  `actions/setup-node` 7 (the job already pins `node-version: 22`),
+  `amannn/action-semantic-pull-request` 6.1.4.
 
 ### Fixed
 
