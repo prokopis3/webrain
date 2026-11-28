@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+_No unreleased changes yet._
+
+## [0.22.0] - 2026-11-29
+
+> Crawl resilience, domain link discovery, and a chat whose history and jobs survive a closed tab.
+
 ### Added
 
 - **chat: a background job that ends with no tab open is still recorded.** The exit
@@ -6046,7 +6052,9 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
 - **core**: regex `url` pattern unterminated-char-literal build error.
 - **core**: open-tab double-load (tab opened blank, then navigated once).
 
-[Unreleased]: https://github.com/prokopis3/webrain/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/prokopis3/webrain/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/prokopis3/webrain/compare/v0.21.0...v0.22.0
+[0.21.0]: https://github.com/prokopis3/webrain/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/prokopis3/webrain/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/prokopis3/webrain/compare/v0.17.1...v0.19.0
 [0.17.1]: https://github.com/prokopis3/webrain/compare/v0.17.0...v0.17.1
