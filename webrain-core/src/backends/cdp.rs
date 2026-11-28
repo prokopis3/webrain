@@ -444,6 +444,37 @@ pub struct NavOpts {
     pub autothrottle: bool,
     /// Upper bound for the adaptive pause, ms.
     pub autothrottle_max_ms: u64,
+    /// Extra HTTP headers for the next navigation on this tab, set through
+    /// `Network.setExtraHTTPHeaders` (merged with the browser's own headers,
+    /// not a replacement). Invalid names/values are dropped — see
+    /// `header_map` — so a caller cannot smuggle a second protocol line.
+    pub extra_headers: Vec<(String, String)>,
+}
+
+/// Header names the CDP wire format can carry: printable ASCII, no colon, no
+/// whitespace beyond the name itself.
+fn valid_header_name(name: &str) -> bool {
+    !name.is_empty() && name.bytes().all(|b| (33..=126).contains(&b) && b != b':')
+}
+
+/// Header values must not contain CR/LF: `Network.setExtraHTTPHeaders` takes a
+/// JSON object, but a folded value would still let a caller inject extra header
+/// lines into the request the browser sends.
+fn valid_header_value(value: &str) -> bool {
+    !value.contains('\r') && !value.contains('\n')
+}
+
+/// Build the JSON header object, dropping invalid pairs instead of failing the
+/// navigation. Empty input yields an empty object, which CLEARS the sticky set.
+fn header_map(headers: &[(String, String)]) -> serde_json::Map<String, Value> {
+    let mut map = serde_json::Map::new();
+    for (k, v) in headers {
+        let k = k.trim();
+        if valid_header_name(k) && valid_header_value(v) {
+            map.insert(k.to_string(), Value::String(v.clone()));
+        }
+    }
+    map
 }
 
 /// Effective `Page.navigate` cap: `navigate_timeout_ms` clamped to 5–120 s.
@@ -2072,6 +2103,7 @@ impl CdpBackend {
         opts: &NavOpts,
     ) -> anyhow::Result<()> {
         self.apply_blocking(Some(sid), opts).await?;
+        self.apply_extra_headers(Some(sid), opts).await?;
         self.send_cmd_with_cap(
             Some(sid),
             "Page.navigate",
@@ -2141,6 +2173,22 @@ impl CdpBackend {
             urls.extend_from_slice(tracker_domains());
         }
         self.set_blocked_urls(sid, &urls).await?;
+        Ok(())
+    }
+
+    /// Apply the caller's extra request headers for the next navigation.
+    ///
+    /// Sent for EVERY navigation, even when the list is empty: Chrome keeps the
+    /// header set sticky per session, so a previous page's `Referer`/`X-*` would
+    /// otherwise leak into every later page on that tab.
+    async fn apply_extra_headers(&self, sid: Option<&str>, opts: &NavOpts) -> anyhow::Result<()> {
+        let headers = header_map(&opts.extra_headers);
+        self.send_cmd_with(
+            sid,
+            "Network.setExtraHTTPHeaders",
+            json!({ "headers": headers }),
+        )
+        .await?;
         Ok(())
     }
 
@@ -2619,6 +2667,8 @@ impl CdpBackend {
         *self.fp.lock().await = None;
 
         self.apply_blocking(self.active_session().await.as_deref(), opts)
+            .await?;
+        self.apply_extra_headers(self.active_session().await.as_deref(), opts)
             .await?;
         self.send_cmd_cap("Page.navigate", json!({"url": url}), navigate_cap(opts))
             .await?;
@@ -4306,12 +4356,43 @@ fn css_escape(id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::RetryOn;
+    use super::header_map;
     use super::human_path;
     use super::navigate_cap;
     use super::one_tab_only;
+    use super::valid_header_name;
+    use super::valid_header_value;
     use super::wait_state_js;
     use super::{build_dom_paths, collect_shadow_root_ids};
     use serde_json::json;
+
+    /// Header validation is a security boundary, not cosmetics: a CR/LF in a
+    /// value is a request-splitting attempt, and a colon or space in a name is
+    /// not a header at all.
+    #[test]
+    fn extra_headers_reject_protocol_injection() {
+        assert!(valid_header_name("X-Webrain-Test"));
+        assert!(!valid_header_name(""));
+        assert!(!valid_header_name("Bad Name"));
+        assert!(!valid_header_name("X-Test: injected"));
+
+        assert!(valid_header_value("plain value"));
+        assert!(!valid_header_value("value\r\nX-Injected: 1"));
+        assert!(!valid_header_value("line\nbreak"));
+
+        let map = header_map(&[
+            ("X-Ok".to_string(), "1".to_string()),
+            (" X-Trimmed ".to_string(), "2".to_string()),
+            ("Bad Name".to_string(), "3".to_string()),
+            ("X-Evil".to_string(), "a\r\nX-Injected: 1".to_string()),
+        ]);
+        assert_eq!(map.len(), 2);
+        assert_eq!(map.get("X-Ok").and_then(|v| v.as_str()), Some("1"));
+        assert_eq!(map.get("X-Trimmed").and_then(|v| v.as_str()), Some("2"));
+        assert!(map.get("X-Evil").is_none());
+        // Empty input is meaningful: it CLEARS whatever the tab carried before.
+        assert!(header_map(&[]).is_empty());
+    }
 
     /// A batch retry must be opt-in and must only claim the failures the caller
     /// asked for: a timeout policy must NOT swallow an auth/login failure (which

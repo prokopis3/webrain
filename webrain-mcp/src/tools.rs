@@ -878,7 +878,9 @@ pub fn list_tools() -> Vec<Value> {
                 "wait_selector": {"type": "string"},
                 "wait_selector_state": {"type": "string", "enum": ["attached","visible","hidden","detached"], "default": "visible"},
                 "wait_timeout_secs": {"type": "integer", "default": 20, "description": "Max seconds to wait for page load + conditions"},
-                "css_selector": {"type": "string", "description": "Narrow returned text to this element"}
+                "css_selector": {"type": "string", "description": "Narrow returned text to this element"},
+                "extra_headers": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Extra request headers for this navigation (merged with the browser's own). Invalid names/values (CR/LF) are dropped. The next navigation resets them, so they never leak between pages."},
+                "referer": {"type": "string", "description": "Shortcut for the `Referer` header (ignored when extra_headers sets one)."}
             }, "required": ["url"]}
         }),
         json!({
@@ -1018,6 +1020,8 @@ pub fn list_tools() -> Vec<Value> {
                 "delay_ms": {"type": "integer", "default": 0, "description": "Fixed pause before each URL per worker (rate-limit friendly)."},
                 "autothrottle": {"type": "boolean", "default": false, "description": "Grow the pause after failures (200ms → autothrottle_max_ms) and decay it on success."},
                 "autothrottle_max_ms": {"type": "integer", "default": 30000},
+                "extra_headers": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Extra request headers for every navigation in this call (Network.setExtraHTTPHeaders — merged with the browser's own). Names/values containing CR/LF or invalid characters are dropped, not forwarded. Reset on the next navigation, so headers never leak between pages."},
+                "referer": {"type": "string", "description": "Shortcut for the `Referer` header (ignored when extra_headers already sets one)."},
             }, "required": ["op", "urls"]}
         }),
         json!({
@@ -1925,7 +1929,28 @@ fn nav_opts(args: &Value) -> webrain_core::backends::cdp::NavOpts {
             .and_then(|v| v.as_u64())
             .unwrap_or(30_000)
             .max(200),
+        extra_headers: extra_headers_from(args),
     }
+}
+
+/// `extra_headers: {"X-Test": "1"} plus an optional `referer` shortcut, which
+/// is just a `Referer` header. Both are validated in core (CR/LF dropped), so
+/// this only has to collect them deterministically.
+fn extra_headers_from(args: &Value) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    if let Some(map) = args.get("extra_headers").and_then(|v| v.as_object()) {
+        for (k, v) in map {
+            if let Some(v) = v.as_str() {
+                out.push((k.clone(), v.to_string()));
+            }
+        }
+    }
+    if let Some(referer) = args.get("referer").and_then(|v| v.as_str()) {
+        if !referer.is_empty() && !out.iter().any(|(k, _)| k.eq_ignore_ascii_case("referer")) {
+            out.push(("Referer".to_string(), referer.to_string()));
+        }
+    }
+    out
 }
 /// `js` / `interaction` may be a literal expression or `@path` — the convention
 /// `webrain tool` already uses for its args, so a script full of quotes and regexes
