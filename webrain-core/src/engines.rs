@@ -481,6 +481,61 @@ still code inside the fence</code></pre>
             "never exceeds max"
         );
     }
+
+    // robots.txt: an `Allow:` carve-out must win inside a blocked tree, the
+    // longest pattern decides, and a blank Disallow means "everything allowed".
+    #[test]
+    fn robots_allow_carve_out_wins_inside_disallowed_tree() {
+        let r =
+            super::RobotsRules::parse("User-agent: *\nDisallow: /private/\nAllow: /private/help\n");
+        assert!(!r.allows("/private/secret"));
+        assert!(r.allows("/private/help/page"));
+        assert!(r.allows("/public"));
+    }
+
+    #[test]
+    fn robots_other_agents_are_ignored() {
+        let r = super::RobotsRules::parse(
+            "User-agent: googlebot\nDisallow: /\n\nUser-agent: *\nDisallow: /tmp\n",
+        );
+        assert!(r.allows("/products"));
+        assert!(!r.allows("/tmp/x"));
+    }
+
+    #[test]
+    fn robots_wildcards_and_end_anchor() {
+        let r = super::RobotsRules::parse("User-agent: *\nDisallow: /*/checkout$\n");
+        assert!(!r.allows("/en/checkout"));
+        assert!(r.allows("/en/checkout/step2"));
+        assert!(r.allows("/en/cart"));
+    }
+
+    #[test]
+    fn robots_blank_disallow_allows_everything() {
+        let r = super::RobotsRules::parse("User-agent: *\nDisallow:\n");
+        assert!(r.blocks_nothing());
+        assert!(r.allows("/anything"));
+    }
+
+    #[test]
+    fn robots_delay_floor_prefers_crawl_delay_then_request_rate() {
+        let r = super::RobotsRules::parse("User-agent: *\nCrawl-delay: 1.5\n");
+        assert_eq!(r.delay_floor_ms(), 1500);
+        // Request-rate is the fallback: 6 requests / 60 s = one per 10 s.
+        let r = super::RobotsRules::parse("User-agent: *\nRequest-rate: 6/60\n");
+        assert_eq!(r.delay_floor_ms(), 10_000);
+        // Neither present = no floor at all.
+        let r = super::RobotsRules::parse("User-agent: *\nDisallow: /x\n");
+        assert_eq!(r.delay_floor_ms(), 0);
+    }
+
+    #[test]
+    fn robots_rules_never_lower_an_explicit_delay() {
+        // The crawler takes max(delay_ms, floor) — a fast robots policy must not
+        // speed up a caller who asked for a slower crawl.
+        let r = super::RobotsRules::parse("User-agent: *\nCrawl-delay: 0.2\n");
+        assert_eq!(2000u64.max(r.delay_floor_ms()), 2000);
+    }
 }
 
 /// Spider engine: BFS, DFS, or BestFirst crawler (crawl4ai deep-crawl strategies).
@@ -491,6 +546,139 @@ pub enum CrawlStrategy {
     Bfs,
     Dfs,
     BestFirst,
+}
+
+/// Parsed robots.txt policy for one origin — the RFC 9309 subset a crawler
+/// actually acts on: `Allow` + `Disallow` with **longest-match** precedence
+/// (`Allow` wins a tie, §2.2.2), `Crawl-delay`, and `Request-rate`.
+///
+/// Previously this was a lowercase `Vec<String>` of `Disallow` prefixes, so an
+/// `Allow:` carve-out inside a blocked tree was ignored and `Crawl-delay` /
+/// `Request-rate` never became a politeness floor.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RobotsRules {
+    /// (is_allow, pattern) in file order.
+    rules: Vec<(bool, String)>,
+    /// `Crawl-delay: N` → milliseconds (fractional seconds truncated).
+    pub crawl_delay_ms: u64,
+    /// `Request-rate: N/S` → N requests per S seconds.
+    pub request_rate: Option<(u32, u64)>,
+}
+
+impl RobotsRules {
+    /// Parse the group(s) addressed to `*` (and anything before the first
+    /// `User-agent`, which is how a one-group file is usually written).
+    pub fn parse(txt: &str) -> Self {
+        let mut out = Self::default();
+        let mut applies = true;
+        for raw in txt.lines() {
+            let line = raw.split('#').next().unwrap_or("").trim();
+            let Some((k, v)) = line.split_once(':') else {
+                continue;
+            };
+            let key = k.trim().to_ascii_lowercase();
+            let val = v.trim().to_ascii_lowercase();
+            match key.as_str() {
+                "user-agent" => applies = val == "*" || val.is_empty(),
+                "allow" if applies && !val.is_empty() => out.rules.push((true, val)),
+                "disallow" if applies && !val.is_empty() => out.rules.push((false, val)),
+                "crawl-delay" if applies => {
+                    if let Ok(secs) = val.parse::<f64>() {
+                        if secs.is_finite() && secs > 0.0 {
+                            out.crawl_delay_ms = (secs * 1000.0).round() as u64;
+                        }
+                    }
+                }
+                "request-rate" if applies => {
+                    if let Some((n, s)) = val.split_once('/') {
+                        if let (Ok(n), Ok(s)) = (n.trim().parse::<u32>(), s.trim().parse::<u64>())
+                            && n > 0
+                            && s > 0
+                        {
+                            out.request_rate = Some((n, s));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// Is anything forbidden? An empty rule set must not slow a crawl down.
+    pub fn blocks_nothing(&self) -> bool {
+        !self.rules.iter().any(|(allow, _)| !allow)
+    }
+
+    /// Longest matching rule wins; `Allow` wins an equal-length tie.
+    pub fn allows(&self, path: &str) -> bool {
+        let path = path.to_ascii_lowercase();
+        let mut best: Option<(usize, bool)> = None;
+        for (allow, pat) in &self.rules {
+            if !robots_pattern_matches(pat, &path) {
+                continue;
+            }
+            let len = pat.len();
+            match best {
+                Some((best_len, best_allow))
+                    if len < best_len || (len == best_len && best_allow) => {}
+                _ => best = Some((len, *allow)),
+            }
+        }
+        best.map(|(_, allow)| allow).unwrap_or(true)
+    }
+
+    /// Politeness floor: `Crawl-delay`, else the `Request-rate` window divided
+    /// by its request count. 0 = no floor.
+    pub fn delay_floor_ms(&self) -> u64 {
+        if self.crawl_delay_ms > 0 {
+            return self.crawl_delay_ms;
+        }
+        match self.request_rate {
+            Some((n, s)) if n > 0 => (s.saturating_mul(1000)) / u64::from(n),
+            _ => 0,
+        }
+    }
+}
+
+/// robots pattern match: `*` = any run of characters, trailing `$` = end
+/// anchor; otherwise the pattern is a path prefix (the RFC's default).
+fn robots_pattern_matches(pat: &str, path: &str) -> bool {
+    let anchored = pat.ends_with('$');
+    let pat = if anchored { &pat[..pat.len() - 1] } else { pat };
+    let mut rest = path;
+    for (i, seg) in pat.split('*').enumerate() {
+        if seg.is_empty() {
+            continue;
+        }
+        if i == 0 {
+            let Some(r) = rest.strip_prefix(seg) else {
+                return false;
+            };
+            rest = r;
+        } else {
+            let Some(pos) = rest.find(seg) else {
+                return false;
+            };
+            rest = &rest[pos + seg.len()..];
+        }
+    }
+    !anchored || rest.is_empty()
+}
+
+/// PATH + QUERY of a link, lowercased — what robots rules are matched against.
+/// Relative links fall back to the whole string.
+fn robots_path(link: &str) -> String {
+    url::Url::parse(link)
+        .map(|u| {
+            let mut p = u.path().to_ascii_lowercase();
+            if let Some(q) = u.query() {
+                p.push('?');
+                p.push_str(&q.to_ascii_lowercase());
+            }
+            p
+        })
+        .unwrap_or_else(|_| link.to_ascii_lowercase())
 }
 
 #[derive(Debug, Clone)]
@@ -507,10 +695,10 @@ pub struct SpiderEngine {
     respect_robots: bool,
     /// KeywordRelevanceScorer for BestFirst (crawl4ai): URL scored by keyword hits.
     keywords: Vec<String>,
-    /// Only follow URLs matching ALL of these regexes (Scrapling LinkExtractor
+    /// Only follow URLs matching ALL of these regexes (LinkExtractor
     /// `allow` / spider-rs `whitelist_url`). Empty = allow all.
     allow: Vec<regex::Regex>,
-    /// Skip URLs matching ANY of these regexes (Scrapling `deny` / spider-rs
+    /// Skip URLs matching ANY of these regexes (`deny` / spider-rs
     /// `blacklist_url`). Applied after allow.
     deny: Vec<regex::Regex>,
     /// Retry a failed page fetch up to N extra times (200ms backoff between).
@@ -519,13 +707,13 @@ pub struct SpiderEngine {
     delay_ms: u64,
     /// Hard wall-clock cap on the whole crawl, seconds (spider-rs `crawl_timeout`).
     crawl_timeout_secs: Option<u64>,
-    /// AutoThrottle (Scrapling AutoThrottle): per-domain adaptive delay tuned from
+    /// AutoThrottle (AutoThrottle): per-domain adaptive delay tuned from
     /// observed latency. Speeds up on fast servers, doubles on a blocked/challenge
     /// response, capped at max. Floor = delay_ms (never undercut politeness).
     autothrottle: bool,
     autothrottle_start_delay_ms: u64,
     autothrottle_max_delay_ms: u64,
-    /// Checkpoint/resume (Scrapling crawldir): persist {queue, seen, results}
+    /// Checkpoint/resume (crawldir): persist {queue, seen, results}
     /// atomically every N NEW pages so a long crawl survives interruption; a
     /// resumed run returns prior + new results without re-fetching. Deleted on
     /// a clean finish.
@@ -588,9 +776,11 @@ struct SpiderShared {
     /// results.len() at which the next checkpoint save fires.
     next_checkpoint: usize,
     /// Constant per-crawl context (never checkpointed): seed host for the domain
-    /// filter, robots Disallow prefixes, and the wall-clock deadline.
+    /// filter, the parsed robots policy, its politeness floor, and the deadline.
     seed_host: String,
-    disallowed: Vec<String>,
+    robots: RobotsRules,
+    /// `max(delay_ms, robots.delay_floor_ms())` — computed once per crawl.
+    polite_ms: u64,
     deadline: Option<std::time::Instant>,
 }
 
@@ -681,7 +871,7 @@ impl SpiderEngine {
         self.crawl_timeout_secs = if secs > 0 { Some(secs) } else { None };
         self
     }
-    /// Enable Scrapling-style AutoThrottle. `floor_ms` = the spider's own
+    /// Enable AutoThrottle. `floor_ms` = the spider's own
     /// `delay_ms` floor (never undercut). `max_ms` caps the adaptive delay.
     pub fn with_autothrottle(mut self, enabled: bool, start_ms: u64, max_ms: u64) -> Self {
         self.autothrottle = enabled;
@@ -712,7 +902,7 @@ impl SpiderEngine {
     /// AutoThrottle: move the per-domain delay toward observed latency (fast
     /// servers speed up), or double it on a block (slow/hostile servers back off).
     /// Returns the delay to sleep before the next request to that domain.
-    /// ponytail: `(cur + target) / 2` averaging like Scrapling; block doubling
+    /// ponytail: `(cur + target) / 2` averaging like the reference crawler; block doubling
     /// capped at max; delay never below the politeness floor.
     fn throttle_tick(
         &self,
@@ -747,7 +937,7 @@ impl SpiderEngine {
         new_delay
     }
 
-    /// Scrapling LinkExtractor filter: URL must match every `allow` (if any) and
+    /// LinkExtractor filter: URL must match every `allow` (if any) and
     /// no `deny`. Empty allow = pass.
     fn url_ok(&self, url: &str) -> bool {
         if !self.allow.is_empty() && !self.allow.iter().all(|r| r.is_match(url)) {
@@ -892,13 +1082,13 @@ impl SpiderEngine {
                 .and_then(|u| u.host_str().map(String::from))
                 .unwrap_or_default();
             let seed_origin = seed_url.split('/').take(3).collect::<Vec<_>>().join("/");
-            let disallowed = if self.respect_robots {
+            let robots = if self.respect_robots {
                 self.fetch_robots(&seed_origin).await
             } else {
-                Vec::new()
+                RobotsRules::default()
             };
             return self
-                .crawl_parallel(browser, seed_url, seed_host, disallowed)
+                .crawl_parallel(browser, seed_url, seed_host, robots)
                 .await;
         }
         use std::collections::{HashSet, VecDeque};
@@ -908,60 +1098,19 @@ impl SpiderEngine {
             .and_then(|u| u.host_str().map(String::from))
             .unwrap_or_default();
 
-        // robots.txt: fetch once for the seed origin, honor Disallow prefixes.
-        // ponytail: single fetch, prefix match only; per-origin fetch for
-        // multi-domain crawls when same_domain is disabled.
+        // robots.txt: one fetch for the seed origin (per-origin fetch for
+        // multi-domain crawls when same_domain is off). The parsed policy holds
+        // Allow/Disallow precedence plus Crawl-delay / Request-rate.
         let seed_origin = seed_url.split('/').take(3).collect::<Vec<_>>().join("/");
-        let disallowed: Vec<String> = if self.respect_robots {
-            // robots.txt fetch is blocking ureq — run it off the executor with
-            // the 30s-timed pooled agent (a bare `ureq::get` had NO timeout, so
-            // a hung robots server stalled the async worker forever).
-            let robots_url = format!("{seed_origin}/robots.txt");
-            let robots = tokio::task::spawn_blocking(move || {
-                browser_req(browser_agent().get(&robots_url))
-                    .call()
-                    .ok()
-                    .and_then(|r| r.into_body().read_to_string().ok())
-            })
-            .await
-            .unwrap_or(None);
-            robots
-                .map(|s| {
-                    s.lines()
-                        .filter_map(|l| {
-                            l.trim()
-                                .to_lowercase()
-                                .strip_prefix("disallow:")
-                                .map(|p| p.trim().to_string())
-                        })
-                        .filter(|p| !p.is_empty())
-                        .collect()
-                })
-                .unwrap_or_default()
+        let robots: RobotsRules = if self.respect_robots {
+            self.fetch_robots(&seed_origin).await
         } else {
-            vec![]
+            RobotsRules::default()
         };
-        let robots_ok = |link: &str| {
-            if disallowed.is_empty() {
-                return true;
-            }
-            // Match against the URL PATH + QUERY (RFC 9309 matches both) —
-            // splitn(3,'/').nth(2) kept the host, and path-only matching
-            // dropped rules like `Disallow: /search?q=` on links like
-            // `/search?q=foo&x=1`. Relative links already fell back to the
-            // full lowercased string (query included); now absolute ones do too.
-            let path = url::Url::parse(link)
-                .map(|u| {
-                    let mut p = u.path().to_lowercase();
-                    if let Some(q) = u.query() {
-                        p.push('?');
-                        p.push_str(&q.to_lowercase());
-                    }
-                    p
-                })
-                .unwrap_or_else(|_| link.to_lowercase());
-            !disallowed.iter().any(|p| path.starts_with(p))
-        };
+        // Crawl-delay is a floor under the user's own delay, never an override:
+        // asking for 2 s must not be silently lowered to 0.5 s by robots.
+        let polite_ms = self.delay_ms.max(robots.delay_floor_ms());
+        let robots_ok = |link: &str| robots.blocks_nothing() || robots.allows(&robots_path(link));
 
         let mut visited: HashSet<String> = HashSet::new();
         let mut queue: VecDeque<(String, usize)> = VecDeque::new();
@@ -1148,12 +1297,12 @@ impl SpiderEngine {
                     start.elapsed().as_millis() as u64,
                     !blocked,
                 );
-            } else if self.delay_ms > 0 {
-                tokio::time::sleep(std::time::Duration::from_millis(self.delay_ms)).await;
+            } else if polite_ms > 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(polite_ms)).await;
             }
 
             // Checkpoint: persist {queue, seen, results} every N NEW pages so a
-            // long crawl survives interruption and resumes (Scrapling crawldir).
+            // long crawl survives interruption and resumes (crawldir).
             since_checkpoint += 1;
             if self.crawldir.is_some() && since_checkpoint >= self.checkpoint_every {
                 since_checkpoint = 0;
@@ -1178,11 +1327,13 @@ impl SpiderEngine {
         results
     }
 
-    /// Fetch the seed origin's robots.txt `Disallow` prefixes once (blocking
-    /// ureq off the executor, timed agent). Shared by the parallel path; the
-    /// serial path inlines the same fetch. ponytail: single fetch, prefix match
-    /// only; per-origin fetch for multi-domain crawls when same_domain is off.
-    async fn fetch_robots(&self, seed_origin: &str) -> Vec<String> {
+    /// Fetch and parse the seed origin's robots.txt once (blocking ureq off the
+    /// executor, timed agent). Used by both crawl paths.
+    ///
+    /// The policy is applied by `RobotsRules::allows`, so `Allow:` carve-outs,
+    /// `*`/`$` patterns and `Crawl-delay`/`Request-rate` are honoured rather
+    /// than a bare list of `Disallow` prefixes.
+    async fn fetch_robots(&self, seed_origin: &str) -> RobotsRules {
         let robots_url = format!("{seed_origin}/robots.txt");
         let robots = tokio::task::spawn_blocking(move || {
             browser_req(browser_agent().get(&robots_url))
@@ -1192,39 +1343,13 @@ impl SpiderEngine {
         })
         .await
         .unwrap_or(None);
-        robots
-            .map(|s| {
-                s.lines()
-                    .filter_map(|l| {
-                        l.trim()
-                            .to_lowercase()
-                            .strip_prefix("disallow:")
-                            .map(|p| p.trim().to_string())
-                    })
-                    .filter(|p| !p.is_empty())
-                    .collect()
-            })
-            .unwrap_or_default()
+        robots.map(|s| RobotsRules::parse(&s)).unwrap_or_default()
     }
 
-    /// RFC 9309 robots match against PATH + QUERY for a link. Shared helper for
-    /// the parallel path (the serial path inlines an identical closure — kept
-    /// verbatim for zero regression). ponytail: duplicate predicate, ~12 lines.
-    fn robots_ok(&self, disallowed: &[String], link: &str) -> bool {
-        if disallowed.is_empty() {
-            return true;
-        }
-        let path = url::Url::parse(link)
-            .map(|u| {
-                let mut p = u.path().to_lowercase();
-                if let Some(q) = u.query() {
-                    p.push('?');
-                    p.push_str(&q.to_lowercase());
-                }
-                p
-            })
-            .unwrap_or_else(|_| link.to_lowercase());
-        !disallowed.iter().any(|p| path.starts_with(p))
+    /// RFC 9309 robots match against PATH + QUERY for a link. Shared by both
+    /// crawl paths so the serial and parallel decisions can never diverge.
+    fn robots_ok(&self, robots: &RobotsRules, link: &str) -> bool {
+        robots.blocks_nothing() || robots.allows(&robots_path(link))
     }
 
     /// Parallel multi-tab crawl: N workers, each owning its own tab (opened via
@@ -1237,7 +1362,7 @@ impl SpiderEngine {
         browser: &CdpBackend,
         seed_url: &str,
         seed_host: String,
-        disallowed: Vec<String>,
+        robots: RobotsRules,
     ) -> Vec<SpiderResult> {
         use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -1270,7 +1395,8 @@ impl SpiderEngine {
             inflight: 0,
             next_checkpoint,
             seed_host,
-            disallowed,
+            polite_ms: self.delay_ms.max(robots.delay_floor_ms()),
+            robots,
             deadline,
         }));
         // Per-domain learned delay (autothrottle) + polite start-spacing gate.
@@ -1515,6 +1641,10 @@ impl SpiderEngine {
             };
 
             let domain = url.split('/').nth(2).unwrap_or("").to_string();
+            // robots `Crawl-delay` / `Request-rate` is a floor under the user's
+            // delay and the learned adapter, so an explicitly polite crawl is
+            // never sped up past what the origin asked for.
+            let polite_ms = shared.lock().await.polite_ms;
             // Polite spacing (parallel): workers coordinate request START times
             // so the site sees ~one request per `delay` (delay_ms floor, or the
             // learned autothrottle delay) instead of N simultaneous requests.
@@ -1524,8 +1654,9 @@ impl SpiderEngine {
                     .copied()
                     .unwrap_or(engine.autothrottle_start_delay_ms)
                     .max(engine.delay_ms)
+                    .max(polite_ms)
             } else {
-                engine.delay_ms
+                engine.delay_ms.max(polite_ms)
             };
             if delay > 0 {
                 let wake = {
@@ -1566,7 +1697,7 @@ impl SpiderEngine {
                         if !sh.visited.contains(&link)
                             && engine.domain_ok(&link, &sh.seed_host)
                             && engine.url_ok(&link)
-                            && engine.robots_ok(&sh.disallowed, &link)
+                            && engine.robots_ok(&sh.robots, &link)
                         {
                             sh.visited.insert(link.clone());
                             engine.push_link(&mut sh.queue, link, depth + 1);
@@ -2032,7 +2163,7 @@ mod batch_scrape_tests {
     }
 }
 
-/// Adaptive extraction (Scrapling-style `adaptive=True`): try the exact base selector, and if it
+/// Adaptive extraction (`adaptive=True`): try the exact base selector, and if it
 /// matches nothing (site redesigned/class renamed), relocate to elements that still contain >= 2 of
 /// the field selectors, keeping only the deepest (row-level) candidates.
 /// ponytail: zero-LLM structural re-anchoring in-page; opt-in via `adaptive: true` on extract_json.
@@ -3735,7 +3866,7 @@ mod autoschema_tests {
 }
 
 /// Discover crawlable URLs from the site's sitemap (spider-rs `crawl_sitemap` /
-/// Scrapling `SitemapSpider`). Flow: robots.txt `Sitemap:` → sitemap_index.xml
+/// `SitemapSpider`). Flow: robots.txt `Sitemap:` → sitemap_index.xml
 /// (or the URL given directly) → leaf sitemaps → every `<loc>`. Uses the pooled
 /// HTTP agent (no browser), zero new deps — regex `<loc>` parse, sitemap XML is
 /// simple enough. ponytail: no XML parser, `<loc>` regex is correct on the

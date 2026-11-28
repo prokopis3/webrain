@@ -1033,7 +1033,7 @@ pub fn list_tools() -> Vec<Value> {
                 "same_domain": {"type": "boolean", "default": true},
                 "allowed_domains": {"type": "array", "items": {"type": "string"}},
                 "no_content": {"type": "boolean", "default": false, "description": "spider: link-only fast path"},
-                "respect_robots": {"type": "boolean", "default": false},
+                "respect_robots": {"type": "boolean", "default": false, "description": "spider/sitemap: honor the seed origin's robots.txt — Allow/Disallow with longest-match precedence, plus Crawl-delay / Request-rate as a politeness floor under delay_ms"},
                 "keywords": {"type": "array", "items": {"type": "string"}, "description": "spider bestfirst: relevance keywords"},
                 "allow": {"type": "array", "items": {"type": "string"}, "description": "spider: only follow URLs matching these regexes"},
                 "deny": {"type": "array", "items": {"type": "string"}, "description": "spider: skip URLs matching these regexes"},
@@ -1868,7 +1868,7 @@ pub fn map_surface(name: &str, args: &Value) -> Option<(&'static str, Value)> {
 /// Dispatch one tool call. The span carries the FOLDED tool name, so a
 /// `webrain_observe{what:screenshot}` shows up as `webrain_screenshot` in
 /// `RUST_LOG=debug` — the name that actually did the work.
-// Parse Scrapling-style request-quality params from tool args (shared by
+// Parse request-quality params from tool args (shared by
 // navigate + batch). All optional; defaults keep legacy behavior.
 fn nav_opts(args: &Value) -> webrain_core::backends::cdp::NavOpts {
     use webrain_core::backends::cdp::{NavOpts, RetryOn};
