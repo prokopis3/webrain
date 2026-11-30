@@ -1,0 +1,39 @@
+# webrain
+
+> webrain is one Rust binary that gives an AI agent a browser: it speaks MCP to any client, or runs the same 19-tool surface from a shell, and drives Chrome, Lightpanda and Obscura over CDP or plain HTTP for static pages. Local execution, no Node, Python or Docker.
+
+Read this file to install webrain and connect it. Every command below exists in the released binary; the pages listed are the source of truth.
+
+## Install
+
+- [Install webrain](/install.md): one command per platform, the `webrain doctor` verification step with its exit codes, the MCP client config, and the first tool call. Start here if you only read one page.
+- [Quickstart](/quickstart.md): the same path with a client walkthrough, for a human reading alongside.
+- [Installation](/installation.md): Homebrew, Scoop, `cargo install`, manual binaries, Linux system libraries.
+
+## Use it
+
+- [Agent Decision Guide](/guides/agent-decision-guide.md): maps a task to a tool, and documents the crawl arguments (robots, retry, per-domain concurrency, cache, checkpoints).
+- [Tools Reference](/reference/tools.md): every tool, selector and argument, grouped.
+- [MCP Server](/mcp/server.md): stdio and HTTP transports, client configuration.
+- [Runtime flow](/concepts/runtime-flow.md): how a tool call becomes a browser action.
+
+## Understand it
+
+- [Overview](/overview.md): what webrain is and what it is not.
+- [Browser engines](/concepts/browsers.md): which engine for which job, and what each cannot do.
+- [Sessions](/concepts/sessions.md) and [Profiles](/concepts/profiles.md): persistent browser state.
+- [Challenges](/concepts/challenges.md): detection, and the real Chrome plus session workflow behind it.
+- [Protected sites](/agent/protected-sites.md): the workflow, stated as a workflow, not a guarantee.
+
+## Compare
+
+- [vs Playwright](/comparisons/playwright.md)
+- [vs Browser Use](/comparisons/browser-use.md)
+- [vs Crawl4AI](/comparisons/crawl4ai.md)
+- [vs Firecrawl](/comparisons/firecrawl.md)
+
+## Optional
+
+- [Changelog](/changelog.md): what changed per release.
+- [Contributing](/contributing.md): build, test and release process.
+- Source: https://github.com/prokopis3/webrain

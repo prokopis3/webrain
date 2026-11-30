@@ -1,11 +1,11 @@
 ---
 title: Agent Decision Guide
-description: Which webrain MCP tool should your AI agent use? Decision table mapping every task — navigate, observe, interact, extract, crawl, batch, PDF, video, sessions — to the 18 webrain tools.
+description: Which webrain MCP tool should your AI agent use? Decision table mapping every task - navigate, observe, interact, extract, crawl, batch, PDF, video, sessions - to the 19 webrain tools.
 ---
 
 # Agent Decision Guide
 
-webrain exposes **18 intent-based MCP tools**. This page is a decision table:
+webrain exposes **19 intent-based MCP tools**. This page is a decision table:
 given a task, which tool (and which `what` / `action` / `mode` / `op`
 selector) should your agent call? The same rules are served to the LLM at
 runtime by `webrain_guide`.
@@ -22,6 +22,7 @@ runtime by `webrain_guide`.
 | Fast no-browser HTTP fetch of static pages | `webrain_scrape` | — |
 | Run many URLs (fetch/extract/interact/eval/screenshot) | `webrain_batch` | `op=…` |
 | Crawl a site (spider, sitemap, scan, validate) | `webrain_crawl` | `mode=…` |
+| Engine and connection stats (pool, tabs, memory budget) | `webrain_stats` | — |
 | Search the web (DDG/Google/Bing/Brave) | `webrain_search` | — |
 | Typed SERP JSON (position/title/url/domain/snippet) | `webrain_serp` | `engine=…` |
 | PDF page / extract / render / images | `webrain_pdf` | `op=…` |
@@ -76,6 +77,8 @@ canvas/audio/`canPlayType`, which made Next.js abort with
 **Static HTML, no JS?** → `webrain_scrape` (one HTTP GET: no browser process, no render, no JS).
 
 **One URL → many pages** → `webrain_crawl` (`mode=spider`, `sitemap`, `scan`).
+`seed_from_sitemap` starts the frontier from the site's own sitemap instead of
+guessing links, and the crawler's full argument table is below.
 
 **A fixed list of URLs** → `webrain_batch` (`op=fetch | extract | interact |
 eval | screenshot`, optional `cdp_urls` fan-out).
@@ -92,6 +95,28 @@ results page) or `webrain_serp` (typed JSON: position/title/url/domain/snippet).
 
 **Screenshots or visual QA at scale** → `webrain_vision` (`op=index` /
 `retrieve`).
+
+## Crawl knobs
+
+The spider's defaults are safe for a small crawl. These are the arguments that
+change its behaviour, and the ones worth setting deliberately on a real site.
+
+| Argument | Default | What it changes |
+|---|---|---|
+| `respect_robots` | `false` | Fetches **each origin's** `robots.txt` (cached per origin) and honours `Allow` / `Disallow` (longest match, `Allow` wins ties, `*` and `$` patterns) plus `Crawl-delay` / `Request-rate` as a **floor** under `delay_ms`. A slow host is never crawled at the seed's speed. |
+| `seed_from_sitemap` | `false` | Seeds the frontier from the site's own sitemap. Robots rules still apply to the discovered URLs. |
+| `retry` | `0` (max 5) | Re-fetches a page that failed **or returned an anti-bot challenge**: 500 ms, 1 s, 2 s, 4 s, capped at 30 s and raised to the origin's `Retry-After` when it sends one. A page still blocked is recorded as `challenge: <kind>` and counted in `stats.challenged`. |
+| `concurrency` | `4` | Worker tabs. Multi-target engines only (Chrome, obscura); lightpanda serialises. |
+| `concurrency_per_domain` | `0` (no cap) | Max in-flight requests to one host while the global workers stay wide. A capped URL waits in the frontier: skipped, never dropped. |
+| `cache_dir` + `cache_ttl_secs` | off / never expires | Replays successful pages from disk instead of fetching them, which is what makes selector iteration cheap. Failures are never cached; a TTL expires and deletes stale entries. |
+| `crawldir` + `checkpoint_every` | off / `10` | Atomic `{queue, seen, results}` checkpoint. A resume with the same directory returns prior plus new results without re-fetching. `max_pages` counts the whole directory, so raise it on resume. |
+| `autothrottle` | `false` | Learns a per-domain delay from observed latency and backs off on failures. |
+| `allow` / `deny` | none | Regex filters on discovered links (`deny` is applied after `allow`). |
+| `same_domain` / `allowed_domains` | `true` / none | Host scope. `same_domain: false` plus `allowed_domains` gives a fixed host set. |
+
+Read the reply's `stats` before re-running. `challenged`, `retries` and the
+`links_*` counters say **why** pages were skipped, which is usually the answer to
+"why only N pages?".
 
 ## Task → tool quick map
 
