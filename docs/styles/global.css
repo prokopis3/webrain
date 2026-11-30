@@ -708,7 +708,10 @@
 /* native Mintlify code blocks inside the four-step grid: keep the card rhythm */
 .landing .q-step > div[class*="code-block"] { margin: 0.55rem 0 0; border-radius: 0.8rem; }
 .landing .q-step .code-block { font-size: 0.78rem; }
-.landing .q-step .code-block pre { font-size: 0.78rem; }
+.landing .q-step .code-block pre { font-size: 0.78rem; padding-top: 2.2rem; padding-right: 1rem; }
+/* the floating copy button gets its own gutter above the first code line, so a
+   long, horizontally scrolling command can never run underneath it */
+.landing .q-step .code-block > div.absolute { top: 0.55rem !important; right: 0.7rem !important; }
 @media (max-width: 860px) { .landing .quick { grid-template-columns: 1fr; } }
 
 /* ===== support ===== */
