@@ -319,7 +319,16 @@
 
 /* ===== CTA band — over a dimmed hero-art backdrop ===== */
 .landing .cta-band { position: relative; overflow: hidden; border-radius: 2rem; padding: 4.5rem 2rem; text-align: center; border: 1px solid var(--hairline); background: radial-gradient(ellipse 70% 100% at 50% 0%, rgba(56,240,255,0.15), transparent 70%), var(--bg-soft); }
-.landing .cta-band::before { content: ""; position: absolute; inset: 0; background-image: url('/images/landing/hero-art.webp'); background-size: cover; background-position: center; opacity: 0.16; pointer-events: none; }
+.landing .cta-band::before { content: ""; position: absolute; inset: 0; background-image: url('/images/landing/hero-art.webp'); background-size: cover; background-position: center; opacity: 0.1; pointer-events: none; }
+.landing .cta-mesh { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; border-radius: inherit; }
+.landing .cta-mesh img { width: 100%; height: 100%; object-fit: cover; opacity: 0.34;
+  -webkit-mask-image: radial-gradient(ellipse 70% 80% at 50% 50%, #000 30%, transparent 78%);
+  mask-image: radial-gradient(ellipse 70% 80% at 50% 50%, #000 30%, transparent 78%); }
+.landing .cta-mesh-still { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .landing .cta-mesh-gif { display: none; }
+  .landing .cta-mesh-still { display: block; }
+}
 .landing .cta-band h2, .landing .cta-band p, .landing .cta-band .cta-row { position: relative; z-index: 1; }
 .landing .cta-band h2 { font-size: clamp(1.9rem, 4.2vw, 2.8rem); font-weight: 600; letter-spacing: -0.03em; line-height: 1.08; max-width: 24ch; margin: 0 auto; }
 .landing .cta-band p { margin: 1rem auto 0; max-width: 34rem; color: var(--muted); }
