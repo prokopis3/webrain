@@ -13,11 +13,12 @@ mode: custom
   <div className="wrap">
     <div className="hero">
       <div>
-        <span className="eyebrow">Rust · open source</span>
-        <h1>Browser automation <em className="grad">for AI agents.</em></h1>
-        <p className="lede">One Rust binary that hands any LLM a real browser: navigate, extract structured data, crawl, clear bot gates.</p>
+        <span className="eyebrow">Runtime for AI agents</span>
+        <h1>The web is <em>your agent's workspace.</em></h1>
+        <p className="lede">A Rust binary that gives any MCP client a real browser: navigate, interact, extract, crawl. Local execution, no hosted scraping API.</p>
         <div className="cta-row">
           <a className="btn btn-primary" href="/quickstart">Get started<span className="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span></a>
+          <a className="btn btn-ghost" href="https://github.com/prokopis3/webrain" rel="noreferrer">View on GitHub<span className="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M9 7h8v8" /></svg></span></a>
         </div>
         <div className="install-block">
           <div className="install-tabs" role="tablist" aria-label="Install by OS">
@@ -193,6 +194,53 @@ mode: custom
           </div>
         </div>
       </div>
+    </div>
+  </div>
+
+  {/* How it runs — the three layers between a prompt and a page */}
+  <div className="wrap">
+    <div className="section" id="runtime">
+      <div className="section-head">
+        <h2>Between the prompt and the page, three layers.</h2>
+        <p>Nothing is proxied through a cloud. The agent speaks MCP, this binary does the browser work, and an engine you pick executes it.</p>
+      </div>
+      <ol className="layers">
+        <li className="layer">
+          <h3>Your agent</h3>
+          <p>Claude, Cursor, Copilot, Codex, Gemini, or your own application. Any MCP client, over stdio or HTTP, and the same surface from a shell.</p>
+          <div className="layer-chips">
+            <span className="tool-chip">MCP stdio</span>
+            <span className="tool-chip">MCP HTTP</span>
+            <span className="tool-chip">CLI</span>
+          </div>
+        </li>
+        <li className="layer layer-core">
+          <h3>webrain runtime</h3>
+          <p>One binary holds the tool dispatch, browser orchestration, session and profile state, the extraction engines, crawl scheduling and the local AI stack.</p>
+          <div className="layer-grid">
+            <span>navigate</span>
+            <span>observe</span>
+            <span>interact</span>
+            <span>extract</span>
+            <span>crawl</span>
+            <span>batch</span>
+            <span>serp</span>
+            <span>session</span>
+            <span>pdf</span>
+            <span>watch</span>
+          </div>
+        </li>
+        <li className="layer">
+          <h3>Execution engines</h3>
+          <ul className="engine-list">
+            <li><b>Chrome</b><span>full behaviour: rendering, interactive challenges, persistent profiles</span></li>
+            <li><b>Obscura</b><span>fast CDP engine for pages that need no interactive challenge</span></li>
+            <li><b>Lightpanda</b><span>lightest path with a real accessibility tree, one page at a time</span></li>
+            <li><b>HTTP</b><span>no browser at all, for static pages and sitemaps</span></li>
+          </ul>
+        </li>
+      </ol>
+      <p className="proven-note">Capability follows the engine, and the reply says which one answered. Obscura and Lightpanda cannot pass an interactive challenge; that work needs Chrome with a persistent profile and a session. See <a href="/concepts/browsers">Browser Engines</a> for the choice.</p>
     </div>
   </div>
 
@@ -382,8 +430,8 @@ mode: custom
 
         <div className="shell">
           <div className="core">
-            <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2 4 6v6c0 5 3.4 8.4 8 10 4.6-1.6 8-5 8-10V6l-8-4Z" /><path d="m9 12 2 2 4-4" /></svg></span>Challenge bypass</h3>
-            <p>Every navigate reports a <code>challenge</code> field; real Chrome with a persistent profile and native login clears Cloudflare, Turnstile, and reCAPTCHA gates. No Python sidecar.</p>
+            <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2 4 6v6c0 5 3.4 8.4 8 10 4.6-1.6 8-5 8-10V6l-8-4Z" /><path d="m9 12 2 2 4-4" /></svg></span>Challenge handling</h3>
+            <p>Every navigate reports a <code>challenge</code> field, so a gate is never mistaken for content. Real Chrome with a persistent profile and a saved login is the path for Cloudflare, Turnstile and reCAPTCHA pages; whether one clears depends on the site and the session. No Python sidecar.</p>
             <div className="cap-tags"><span className="tool-chip">cloudflare_challenge</span><span className="tool-chip">blocked</span><span className="tool-chip">captcha</span></div>
           </div>
         </div>
@@ -475,7 +523,7 @@ mode: custom
     <div className="section">
       <div className="section-head">
         <h2>Skills, recipes, and agent prompts, in the repo.</h2>
-        <p>webrain ships a working agent playbook, not just tools: a routing skill, verified block-bypass workflows, and a ready-to-copy news-research prompt. Clone the repo and load them into any client.</p>
+        <p>webrain ships a working agent playbook, not just tools: a routing skill, documented protected-site workflows, and a ready-to-copy news-research prompt. Clone the repo and load them into any client.</p>
       </div>
       <div className="playbook">
         <div className="shell playbook-hub">
@@ -496,14 +544,14 @@ mode: custom
           <div className="shell">
             <div className="core">
               <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" /></svg></span>Workflows</h3>
-              <p>Verified block-bypass recipes: CAPTCHA geometry, feed &amp; news aggregation past WAFs, protected-site end-to-end.</p>
+              <p>Documented protected-site recipes: CAPTCHA frame inspection, WAF-blocked feeds, protected-site end-to-end.</p>
               <div className="cap-tags"><a className="tool-chip" href="https://github.com/prokopis3/webrain/tree/main/skills/webrain/workflows">captcha-solve</a><a className="tool-chip" href="https://github.com/prokopis3/webrain/tree/main/skills/webrain/workflows">feed-and-news</a><a className="tool-chip" href="https://github.com/prokopis3/webrain/tree/main/skills/webrain/workflows">protected-site</a></div>
             </div>
           </div>
           <div className="shell">
             <div className="core">
               <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="m4 17 6-6-6-6" /><path d="M12 19h8" /></svg></span>Agent prompts</h3>
-              <p>A ready news-research agent: copy the prompt into any chat for the optimal tool order and a precise bypass playbook.</p>
+              <p>A ready news-research agent: copy the prompt into any chat for the tool order, with the session handling it needs.</p>
               <div className="cap-tags"><a className="tool-chip" href="https://github.com/prokopis3/webrain/tree/main/skills/webrain/prompts">news-research-agent</a></div>
             </div>
           </div>
@@ -675,7 +723,7 @@ mode: custom
           <div className="check-list">
             <div className="check"><span className="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="m4 12 5 5L20 6" /></svg></span><div><b>MCP native</b><p>stdio or HTTP. Works with Claude, Cursor, Copilot, Codex, Gemini.</p></div></div>
             <div className="check"><span className="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="m4 12 5 5L20 6" /></svg></span><div><b>Local first</b><p>Everything runs on your machine. No cloud, no API key, no data leaves.</p></div></div>
-            <div className="check"><span className="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="m4 12 5 5L20 6" /></svg></span><div><b>Stealth and auth built in</b><p>Challenge bypass, encrypted vault, TOTP, and cookie transfer across engines.</p></div></div>
+            <div className="check"><span className="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="m4 12 5 5L20 6" /></svg></span><div><b>Sessions and credentials built in</b><p>Persistent profiles, an encrypted vault with TOTP, and cookie transfer between engines.</p></div></div>
           </div>
         </div>
         <div className="why-visual">
@@ -701,6 +749,43 @@ mode: custom
         <a className="ussay-row" href="/guides/agent-decision-guide"><span className="ussay-tool">webrain_batch</span><span className="ussay-arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span><span className="ussay-prompt">“Scrape these 50 URLs”</span></a>
         <a className="ussay-row" href="/guides/agent-decision-guide"><span className="ussay-tool">webrain_watch</span><span className="ussay-arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span><span className="ussay-prompt">“Get a transcript and frames of this video”</span></a>
         <a className="ussay-row" href="/guides/agent-decision-guide"><span className="ussay-tool">webrain_session</span><span className="ussay-arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span><span className="ussay-prompt">“Log in and keep the session”</span></a>
+      </div>
+    </div>
+  </div>
+
+  {/* Choose the layer you are missing */}
+  <div className="wrap">
+    <div className="section" id="fit">
+      <div className="section-head">
+        <h2>Pick the layer you are missing.</h2>
+        <p>webrain is a runtime, not a hosted API. These tools overlap on purpose, and most projects end up using two of them.</p>
+      </div>
+      <div className="matrix">
+        <div className="mx-row mx-head">
+          <span>If you already have</span>
+          <span>It is good at</span>
+          <span>Reach for webrain when</span>
+        </div>
+        <a className="mx-row" href="/comparisons/playwright">
+          <span>Playwright</span>
+          <span>Browser primitives inside your own code</span>
+          <span>The caller is a model, and it needs intent-level tools with typed replies instead of a driver API</span>
+        </a>
+        <a className="mx-row" href="/comparisons/browser-use">
+          <span>Browser Use</span>
+          <span>A Python agent framework that drives a browser</span>
+          <span>You already have the agent and want the runtime it calls, in any language</span>
+        </a>
+        <a className="mx-row" href="/comparisons/crawl4ai">
+          <span>Crawl4AI</span>
+          <span>Python crawling and LLM-friendly markdown</span>
+          <span>You want the same jobs from one binary, with interactive control when a page needs it</span>
+        </a>
+        <a className="mx-row" href="/comparisons/firecrawl">
+          <span>Firecrawl, Spider, other hosted APIs</span>
+          <span>Managed fetching at scale, per page</span>
+          <span>The session is logged in, the traffic must be yours, or per-page billing does not fit the job</span>
+        </a>
       </div>
     </div>
   </div>
@@ -755,13 +840,68 @@ mode: custom
         </div>
         <div className="faq-item">
           <h3>How is this different from a scraping API?</h3>
-          <p>webrain runs on your machine, sends no data to a third party, and gives the LLM a real browser with stealth and challenge bypass. For static pages it skips the browser entirely and issues one HTTP GET.</p>
+          <p>webrain runs on your machine and sends no page data to a third party. It gives the LLM a real browser, and for protected sites a persistent profile plus an authenticated session; whether a challenge clears depends on the site, the engine and the session, so no access is promised per domain. For static pages it skips the browser entirely and issues one HTTP GET.</p>
         </div>
         <div className="faq-item">
           <h3>Does <code>webrain chat</code> read my own Copilot setup?</h3>
           <p>No. The runtime starts in the SDK's empty client mode with its own state directory, so your own MCP servers, skills, session store, memory and telemetry stay out of the turn, and the model sees webrain's 19 tools and nothing else. Reads and tool calls run; a shell command or a file write waits for <code>--yes</code>.</p>
         </div>
       </div>
+    </div>
+  </div>
+
+  {/* First run — the four commands that matter */}
+  <div className="wrap">
+    <div className="section" id="first-run">
+      <div className="section-head">
+        <h2>First run, four commands.</h2>
+        <p>Install, prove the install, start the server, call a tool. Nothing to wire before the first page loads.</p>
+      </div>
+      <div className="quick">
+        <div className="q-step">
+          <h3>Install</h3>
+          <p>One binary for macOS, Linux and Windows. The installers verify checksums and put it on PATH.</p>
+          <div className="q-code"><code>{`# macOS and Linux
+curl -fsSL https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.sh | bash`}</code></div>
+          <div className="q-code"><code>{`# Windows PowerShell
+irm https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.ps1 | iex`}</code></div>
+        </div>
+        <div className="q-step">
+          <h3>Check it</h3>
+          <p><code>doctor</code> reports engines, CDP ports, the MCP server and the vault. Exit 0 is healthy, 2 is broken.</p>
+          <div className="q-code"><code>{`webrain doctor`}</code></div>
+        </div>
+        <div className="q-step">
+          <h3>Start the server</h3>
+          <p>stdio by default, or HTTP on a loopback port for networked clients. Register it in your client's MCP config once.</p>
+          <div className="q-code"><code>{`webrain mcp
+webrain mcp --port 8765`}</code></div>
+        </div>
+        <div className="q-step">
+          <h3>Call a tool</h3>
+          <p>No model and no client needed to see the surface: <code>webrain tool</code> lists it, and any one runs from the shell.</p>
+          <div className="q-code"><code>{`webrain tool
+webrain tool webrain_navigate url=https://example.com`}</code></div>
+        </div>
+      </div>
+      <p className="proven-note">Full walkthrough with an MCP client: <a href="/quickstart">Quickstart</a>. Engine install, ports and profiles: <a href="/installation">Installation</a>.</p>
+    </div>
+  </div>
+
+  {/* Support */}
+  <div className="wrap">
+    <div className="section" id="support">
+      <div className="section-head">
+        <h2>If this saves you a scraping bill, fund the next engine.</h2>
+        <p>There is no paid tier and no feature held back. Sponsorship pays for the four-platform CI, engine compatibility testing, and documentation.</p>
+      </div>
+      <div className="sponsor-row">
+        <a className="btn btn-primary" href="https://github.com/sponsors/prokopis3" rel="noreferrer">Sponsor on GitHub<span className="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M9 7h8v8" /></svg></span></a>
+        <a className="btn btn-ghost" href="https://ko-fi.com/prokopis" rel="noreferrer">Ko-fi<span className="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M9 7h8v8" /></svg></span></a>
+        <a className="btn btn-ghost" href="https://buymeacoffee.com/prokopis" rel="noreferrer">Buy me a coffee<span className="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M9 7h8v8" /></svg></span></a>
+        <a className="btn btn-ghost" href="https://paypal.me/deeplib" rel="noreferrer">PayPal<span className="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M9 7h8v8" /></svg></span></a>
+      </div>
+      <p className="proven-note">A star is the cheapest form of support, and it is the one that gets the project in front of other developers: <a href="https://github.com/prokopis3/webrain">github.com/prokopis3/webrain</a>.</p>
     </div>
   </div>
 
