@@ -18,6 +18,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **docs: the landing page leads with evidence instead of repetition.** The hero names the
+  product and category, adds a copyable agent setup prompt and five proof chips; a proof
+  strip one screen down carries the 407-product / 17-call / 0-token run with its measured
+  date, a recorded terminal GIF and token bars. The comparison teaser folded into the fit
+  matrix, the three-step install section was cut, a "what shipped this month" strip was
+  added, and the fourth rotating terminal now covers serp, batch, pdf and watch. Mintlify's
+  sanitizer was rewriting `stat` to `mint-stat` and dropping JSX string expressions inside
+  `<code>`, while its typographer turned `--` into em dashes in commands; code is now
+  fenced or inline, so it copies correctly. Four 1.2-1.4 MB PNG backgrounds became WebP
+  (4.3 MB to 120 KB), the jsDelivr motion script is pinned to a commit, and a locally
+  generated 196 KB mesh loop (with a WebP poster for reduced motion) sits behind the
+  closing CTA. The build validates, and the broken-link and accessibility checks pass
+  (primary colour `#3B82F6` -> `#2563EB` for AA contrast).
 - **docs: the Crawl4AI comparison is measured against the current release.** The same 40
   docs URLs through both tools, both headless Chromium, both producing markdown, both
   given 6 lanes: `webrain_batch` over the MCP HTTP transport finished in **5.6-11.8 s**
