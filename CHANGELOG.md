@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **docs: the Crawl4AI comparison is measured against the current release.** The same 40
+  docs URLs through both tools, both headless Chromium, both producing markdown, both
+  given 6 lanes: `webrain_batch` over the MCP HTTP transport finished in **5.6-11.8 s**
+  (median 11.3 s) while **Crawl4AI 0.9.6** took **18.0-18.5 s** pinned to 6 lanes and
+  **21.5-28.9 s** on its own default dispatcher. The page states the repeats, the median
+  claim, the dispatcher Crawl4AI was given and what the gap is not (markdown conversion
+  costs it ~10 ms/page, and 10 permits did not close the gap).
 - **docs: the landing page is built around the runtime.** It opens on `The web is your
   agent's workspace.`, explains the three layers (agent, runtime, engines) with what each
   engine cannot do, compares itself to Playwright, Browser Use, Crawl4AI and hosted APIs,

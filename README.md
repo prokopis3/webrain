@@ -456,12 +456,22 @@ Numbers from real runs in this repo, not estimates. Rerun the PDF comparison wit
 | Vision on a page the text layer lost | page 7: **0 chars** in text, recovered the appendix heading + the Figure 2 caption in 16 s |
 | Domain link crawl, static docs site — HTTP-only, sitemap-seeded, 20 routes, 8 workers | **20 pages, 0 errors, 400 unique same-domain links in 2.1 s** (first 200 saved) |
 | Sitemap inventory, same site | **38 URLs** from 2 sitemaps in **~274 ms** |
+| **Same 40 docs pages vs Crawl4AI 0.9.6**, 6 lanes each, both markdown | `webrain_batch` over MCP HTTP **5.6-11.8 s** (median 11.3 s) vs Crawl4AI **18.0-28.9 s** (median 21.5 s), 40/40 both |
 
 The link rows were measured on `https://scrapling.readthedocs.io/en/latest/`
 with `webrain_crawl {http_only:true, seed_from_sitemap:true, same_domain:true,
 max_pages:20, concurrency:8}`. It follows links, so it is a lower bound on the
 site's link graph, not a claim of every URL; the sitemap row is the
 published-URL side.
+
+The Crawl4AI row is the same 40 URLs through both tools, both headless Chromium,
+both producing markdown (~2.7 MB), both given 6 lanes. webrain was called the way
+a client calls it, `webrain_batch` over the MCP HTTP transport (`webrain mcp
+--http 9223`), and finished in 5.6-11.8 s; Crawl4AI 0.9.6 took 18.0-18.5 s pinned
+to 6 lanes and 21.5-28.9 s on its own default dispatcher (10 permits), 40/40
+either way. Crawl4AI's markdown step is not the cost (17.4 s with it switched
+off), the navigation path is. Median gap ~1.9x, best sample ~3.2x. Rig, repeats
+and caveats: [vs Crawl4AI](docs/comparisons/crawl4ai.mdx).
 
 Tiling is 1.4% of the tiled path and `llama-server` is single-slot, so parallel
 tiling is not the lever — routing is: extract text, then render + vision only the
