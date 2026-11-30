@@ -39,7 +39,7 @@ Web automation shouldn't mean wiring up a driver, a browser download, and your o
 - **Scrape at scale** — `webrain_batch` runs one op across many URLs in parallel tabs; `webrain_crawl` handles spider / sitemap / infinite-scroll / URL-validation, both with auto-throttle and checkpoint-resume.
 - **Structured data without hand-written selectors** — `webrain_extract` mode `autoschema` proposes the repeated container, then `schema` / `regex` / `table` / `jsonld` read it. All zero-LLM.
 - **Stealth login** — real-Chrome profiles with an encrypted local credential vault (AES-256-GCM + optional TOTP), plus cookie transfer across engines.
-- **Get past challenges** — every `webrain_navigate` reports a `challenge` field; protected sites clear with real Chrome + a persistent profile + native login. Native CAPTCHA/vision v2 (drag, `eval_in_frame`, vision ask) — no Python sidecar.
+- **Get past challenges** — every `webrain_navigate` reports a `challenge` field; protected sites are attempted with real Chrome + a persistent profile + native login, and whether a gate clears depends on the site. Native CAPTCHA/vision v2 (drag, `eval_in_frame`, vision ask) — no Python sidecar.
 - **See the page** — `webrain_observe` (state / a11y / semantic tree) plus vision tiles (screenshot → vector store) for tables and charts.
 - **Structured search** — `webrain_serp` returns typed JSON (`position`/`title`/`url`/`domain`/`snippet`), deduped and paginated, across provider tiers: free HTTP engines → Brave API key → browser render → serpapi.
 - **Read anything** — `webrain_pdf` (extract + render), JSON-LD, media, plus `webrain_scrape` for static pages over plain HTTP with no browser process at all.
@@ -78,6 +78,11 @@ irm https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.ps1
 ```
 
 Then download a browser engine once — `webrain install` — and follow [Run it](#run-it).
+
+**Installing with an AI agent?** Point it at <https://webrayn.dev/install> (plain
+Markdown at <https://webrayn.dev/install.md>). That page is written to be executed:
+commands, the `webrain doctor` check and its exit codes, the client config, and the
+first tool call. <https://webrayn.dev/llms.txt> indexes the rest of the docs.
 
 ### Other install paths
 

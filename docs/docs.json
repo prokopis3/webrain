@@ -24,6 +24,7 @@
             "group": "Getting Started",
             "pages": [
               "index",
+              "install",
               "overview",
               "quickstart",
               "installation"
