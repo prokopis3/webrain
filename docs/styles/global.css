@@ -631,7 +631,7 @@
 .landing .ts-tool.ok { color: var(--ok); }
 /* shift the transcript right once the sidebar is injected (avoids overlap) */
 .landing .workflow-term.has-tools .wf-body { padding-left: 7.4rem; }
-@media (max-width: 640px) { .landing .tools-side { display: none; } }
+@media (max-width: 640px) { .landing .tools-side { display: none; } .landing .workflow-term.has-tools .wf-body { padding-left: 0; } }
 
 /* ===== CTA particle stream — a converging stream into the button =====
    Pure CSS dots (sanitizer-safe <i>), rising + drifting in; GPU-safe
