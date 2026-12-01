@@ -1,5 +1,6 @@
 # Files kept in the repo but NOT part of the Mintlify site.
 # (Internal docs + working files — the site is the pages in docs.json nav.)
 adr/
+ENGINEERING_NOTES.md
 README.md
 images/landing/VEOPROMPT.md

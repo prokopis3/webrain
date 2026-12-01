@@ -131,6 +131,7 @@ another.
 | Doc | Contents |
 |---|---|
 | [`docs/adr/`](docs/adr/) | Architecture Decision Records — the decision log |
+| [`docs/ENGINEERING_NOTES.md`](docs/ENGINEERING_NOTES.md) | measured memory/tab, tile/PDF, shared-instance and SERP constraints |
 | [`AGENTS.md`](AGENTS.md) | hard rules: identity is state, no Python, capability-driven claims |
 | [`docs/guides/agent-decision-guide.mdx`](docs/guides/agent-decision-guide.mdx) | browser / tool / challenge decision tree |
 | [`docs/reference/tools.mdx`](docs/reference/tools.mdx) | every tool and argument |

@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **docs: removed stale internal planning and audit notes.** Deleted the old
   `PERF_AUDIT.md`, `ISSUES_OCR.md`, plan/handoff/research files, the duplicate
   legacy `docs/AGENT_DECISION_GUIDE.md`, and the stale `docs/ARCHITECTURE.md`;
-  the root `ARCHITECTURE.md` is now the single current architecture map.
+  the root `ARCHITECTURE.md` is now the single current architecture map, and
+  the durable measurements/constraints moved to `docs/ENGINEERING_NOTES.md`.
 - **docs: one installation page.** Removed the duplicate agent-facing `/install`
   page and its nav, `llms.txt` and README links; installation paths live on the
   existing `/installation` page.

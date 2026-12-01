@@ -190,6 +190,7 @@ fast (4.6 s at `concurrency: 6`). Still judge success by the page title, not
 | `docs/guides/agent-decision-guide.mdx` | **LLM tool/browser/challenge decision guide** |
 | `ARCHITECTURE.md` | The map — crates, modules, tool groups, skills layout |
 | `docs/adr/` | Architecture Decision Records |
+| `docs/ENGINEERING_NOTES.md` | Measured memory/tab, tile/PDF, shared-instance and SERP constraints |
 | `docs/reference/tools.mdx` | The MCP tool surface, tool by tool |
 | `skills/webrain/SKILL.md` | The agent-facing skill (shipped in the binary) |
 | `skills/webrain/references/obscura-batch.md` | **Obscura batch recipe** — tabs share one process (K≈6 light), one connection per page for heavy K≈4, retry/timeout/pacing args, version gate, measured numbers |
