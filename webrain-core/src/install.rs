@@ -1364,6 +1364,56 @@ fn env_knob(name: &str, default: u64, min: u64, max: u64) -> u64 {
         .clamp(min, max)
 }
 
+/// One portable progress line for every installer download. ASCII only (`#`/`-`)
+/// and `\r` redraws with trailing-space clearing: no ANSI escapes, no Unicode
+/// blocks, so Windows cmd, PowerShell, macOS Terminal and Linux terminals all
+/// render the same bar. `finish` writes the final newline.
+#[derive(Default)]
+struct StatusLine {
+    last_len: usize,
+}
+
+impl StatusLine {
+    fn draw(&mut self, text: &str) {
+        use std::io::Write as _;
+        print!("\r{text}");
+        if self.last_len > text.len() {
+            print!("{}", " ".repeat(self.last_len - text.len()));
+        }
+        let _ = std::io::stdout().flush();
+        self.last_len = text.len();
+    }
+
+    fn finish(&mut self, text: &str) {
+        self.draw(text);
+        println!();
+        self.last_len = 0;
+    }
+}
+
+/// `[##########----------]  50%  12.3 MB / 24.6 MB  [ 2.1 MiB/s]`.
+/// `rate` is MiB/s; `total=None` (no Content-Length) shows bytes and `--%`.
+fn progress_text(done: u64, total: Option<u64>, rate: f64) -> String {
+    const W: usize = 28;
+    match total.filter(|t| *t > 0) {
+        Some(total) => {
+            let pct = ((done as f64 / total as f64) * 100.0).min(100.0) as u64;
+            let filled = ((pct as usize) * W / 100).min(W);
+            let bar = format!("{}{}", "#".repeat(filled), "-".repeat(W - filled));
+            format!(
+                "  [{bar}] {pct:>3}%  {} / {}  [{rate:>5.1} MiB/s]",
+                human_bytes(done),
+                human_bytes(total)
+            )
+        }
+        None => format!(
+            "  [{}]  --%  {}  [{rate:>5.1} MiB/s]",
+            "-".repeat(W),
+            human_bytes(done)
+        ),
+    }
+}
+
 /// Fallback for servers that ignore Range (GitHub API JSON etc.): one plain GET
 /// streamed to `<dest>.part`, length/checksum-verified, then renamed. Never
 /// leaves a partial file under the final name (an old version wrote `dest`
@@ -1390,6 +1440,9 @@ fn download_plain(url: &str, dest: &Path, expected_sha: Option<&str>) -> Result<
     let mut file = std::fs::File::create(&part)?;
     let mut done: u64 = 0;
     let mut last: i64 = -1;
+    let mut last_done = 0u64;
+    let mut last_t = std::time::Instant::now();
+    let mut status = StatusLine::default();
     let mut buf = [0u8; 64 * 1024];
     loop {
         let n = body.read(&mut buf)?;
@@ -1402,19 +1455,16 @@ fn download_plain(url: &str, dest: &Path, expected_sha: Option<&str>) -> Result<
             .filter(|t| *t > 0)
             .map(|t| ((done as f64 / t as f64) * 100.0) as i64)
             .unwrap_or(-1);
-        if pct != last {
-            match total {
-                Some(t) if t > 0 => print!("\r  {done} / {t} bytes ({pct}%)   "),
-                _ => print!("\r  {:.1} MiB   ", done as f64 / 1048576.0),
-            }
-            let _ = std::io::stdout().flush();
+        if pct != last || done.saturating_sub(last_done) >= 512 * 1024 {
+            let dt = last_t.elapsed().as_secs_f64().max(1e-6);
+            let rate = done.saturating_sub(last_done) as f64 / dt / 1048576.0;
+            status.draw(&progress_text(done, total, rate));
+            last_done = done;
+            last_t = std::time::Instant::now();
             last = pct;
         }
     }
-    print!(
-        "\r  {name}: {:.1} MiB                \n",
-        done as f64 / 1048576.0
-    );
+    status.finish(&progress_text(done, total, 0.0));
     let _ = std::io::stdout().flush();
     if let Some(t) = total
         && done != t
@@ -1721,10 +1771,8 @@ fn download_to_file(url: &str, dest: &Path) -> Result<()> {
         })
         .collect();
 
-    // Animated single-line progress bar. ANSI erase-line + \r redraws ONE line
-    // in place (no 100s of scrolled "0 B / …" lines); a "Connecting…" state
-    // hides the first-seconds 0-byte stall while the 8 chunk sockets open.
-    let w = 30usize;
+    // Portable single-line progress: ASCII bar + percent, redrawn in place.
+    let mut status = StatusLine::default();
     let mut last_pct: i64 = -1;
     let mut last_done = 0u64;
     let spawned = handles.len() as u64;
@@ -1743,18 +1791,10 @@ fn download_to_file(url: &str, dest: &Path) -> Result<()> {
             connecting = false;
         }
         if connecting {
-            // don't spam — one line, redrawn, until the first byte arrives
-            print!("\x1b[2K\r  Connecting…  [{workers}× parallel chunks]   ");
+            status.draw(&format!("  Connecting...  [{workers} parallel chunks]"));
         } else if pct != last_pct || rate >= 0.5 {
-            let filled = ((pct as f64 / 100.0) * w as f64).round() as usize;
-            let bar: String = (0..w).map(|i| if i < filled { '█' } else { '░' }).collect();
-            print!(
-                "\x1b[2K\r  {bar} {pct:>3}%  {} / {}  [{rate:>6.1} MiB/s]",
-                human_bytes(d),
-                human_bytes(total)
-            );
+            status.draw(&progress_text(d, Some(total), rate));
         }
-        let _ = std::io::stdout().flush();
         last_done = d;
         last_t = std::time::Instant::now();
         last_pct = pct;
@@ -1765,6 +1805,11 @@ fn download_to_file(url: &str, dest: &Path) -> Result<()> {
         }
         std::thread::sleep(std::time::Duration::from_millis(120));
     }
+    status.finish(&progress_text(
+        done.load(Ordering::Relaxed),
+        Some(total),
+        0.0,
+    ));
     // The progress loop breaks when done >= total; join the workers and verify
     // EVERY chunk actually completed (sidecar count) before trusting the file.
     let mut first_err: Option<anyhow::Error> = None;
@@ -1788,7 +1833,7 @@ fn download_to_file(url: &str, dest: &Path) -> Result<()> {
             // The CDN answered a Range request with the whole body; a chunked
             // merge cannot be trusted. Re-download as one stream (slow but
             // correct), then write the completion marker the chunk path would.
-            print!("\x1b[2K\r  {name}: CDN ignored Range — falling back to a single stream\n");
+            print!("\r  {name}: CDN ignored Range - falling back to a single stream\n");
             let _ = std::io::stdout().flush();
             let _ = std::fs::remove_file(&part);
             let _ = std::fs::remove_file(&sidecar);
@@ -1816,7 +1861,7 @@ fn download_to_file(url: &str, dest: &Path) -> Result<()> {
         }
     }
     print!(
-        "\x1b[2K\r  ✓ {name}: {} in {:.1}s\n",
+        "\r  {name}: {} in {:.1}s\n",
         human_bytes(total),
         t0.elapsed().as_secs_f64()
     );
@@ -2180,6 +2225,15 @@ pub fn install_watch(force: bool, model: &str) -> Result<Value> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn progress_text_has_ascii_bar_and_percent() {
+        let half = super::progress_text(512, Some(1024), 2.0);
+        assert!(half.contains("50%"), "{half}");
+        assert!(half.contains('#') && half.contains('-'), "{half}");
+        let unknown = super::progress_text(512, None, 0.0);
+        assert!(unknown.contains("--%"), "{unknown}");
+    }
+
     // ponytail: one self-check for the non-trivial recursive binary finder.
     #[test]
     fn find_named_walks_nested() {
