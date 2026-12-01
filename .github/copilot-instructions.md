@@ -120,7 +120,7 @@ The agent-facing contract is intent, not the 66-method `CdpBackend` surface — 
 | ADR | Decision |
 |---|---|
 | `0001-webrain-architecture.md` | Layered Cargo workspace, CDP backend, MCP transport |
-| `0002-intent-tool-surface-and-central-dispatch.md` | 17 intent tools + central dispatch |
+| `0002-intent-tool-surface-and-central-dispatch.md` | 19 tools + central dispatch |
 
 To read the copy stored in the codebase-memory graph:
 ```
@@ -134,7 +134,7 @@ splices named sections only. There is no `mode="store"` with `title`/`context`/`
 
 ## MCP Tool Usage — read BEFORE any browser/scrape task
 
-When using the `mcp_webrain-*` tools, follow **`docs/AGENT_DECISION_GUIDE.md`**.
+When using the `mcp_webrain-*` tools, follow **`docs/guides/agent-decision-guide.mdx`**.
 It encodes: browser selection (real Chrome vs obscura vs lightpanda vs
 `fetch_http`), the challenge/anti-bot decision tree (check the `challenge`
 field after `webrain_navigate`; protected pages → real Chrome + persistent
@@ -187,17 +187,14 @@ fast (4.6 s at `concurrency: 6`). Still judge success by the page title, not
 | File | Purpose |
 |------|---------|
 | `AGENTS.md` | Agent rules — browser/engine selection, challenge handling |
-| `docs/AGENT_DECISION_GUIDE.md` | **LLM tool/browser/challenge decision guide** |
+| `docs/guides/agent-decision-guide.mdx` | **LLM tool/browser/challenge decision guide** |
 | `ARCHITECTURE.md` | The map — crates, modules, tool groups, skills layout |
-| `docs/ARCHITECTURE.md` | Architecture overview |
-| `docs/FEATURE_GAPS.md` | Ranked steal-list and gap plan with build order |
 | `docs/adr/` | Architecture Decision Records |
 | `docs/reference/tools.mdx` | The MCP tool surface, tool by tool |
 | `skills/webrain/SKILL.md` | The agent-facing skill (shipped in the binary) |
 | `skills/webrain/references/obscura-batch.md` | **Obscura batch recipe** — tabs share one process (K≈6 light), one connection per page for heavy K≈4, retry/timeout/pacing args, version gate, measured numbers |
 | `skills/webrain/web-research/SKILL.md` | Generic web→dataset research loop |
 | `skills/webrain/product-market-research/SKILL.md` | Cross-shop product/price/spec comparison |
-| `/memories/repo/project-structure.md` | Repo memory with live codebase stats |
 
 > Product skills live in `skills/webrain/**` and are compiled into the binary with
 > `include_str!` — edit them there and never copy one into `.github/skills/`, which is

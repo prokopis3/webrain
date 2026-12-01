@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (2026-08-01); updated 2026-10-23
 - **Project:** webrain (`d:\Windows\Documents\Programming\Projects\Rust\webrain`)
-- **Related docs:** `docs/ARCHITECTURE.md`, `ARCHITECTURE.md` (historical)
+- **Related docs:** `ARCHITECTURE.md`
 
 ## Context
 
@@ -22,7 +22,7 @@ Adopt a three-crate Cargo workspace with strict layering:
   `Endpoint`), and download/extract/batch/stealth JS.
 - **webrain-mcp** (lib): stdio JSON-RPC server + HTTP transport (per-`Mcp-Session-Id`
   backend map, mint on initialize / reuse via header). `tools.rs` owns the CDP connection
-  and dispatches 17 MCP tools (consolidated intent surface).
+  and dispatches 19 MCP tools (consolidated intent surface).
 - **webrain-cli** (bin): thin `match`-based subcommand entry point (no clap).
 
 Key properties: `CdpBackend` is `Clone` sharing one WS; batch = tokio semaphore + one tab
@@ -45,7 +45,7 @@ autoschema/BM25) is zero-LLM by design.
   `CdpBackend.eval_js` (25), `proxy.ProxyPool.parse` (23).
   Since the original record: `vault` module; `video` module + `webrain_watch` tool;
   SERP API — `webrain_serp` + `webrain serp`; MCP surface consolidated to the
-  **17 intent-based tools** (guide/eval/eval_in_frame/navigate/observe/interact/extract/
+  **19 intent-based tools** (guide/eval/eval_in_frame/navigate/observe/interact/extract/
   scrape/batch/crawl/search/serp/pdf/download/watch/session/vision) — legacy schemas
   + executor aliases removed (v0.6.3); session routing via `session_id` arg;
   lightpanda engine; dead-socket reconnect.

@@ -28,7 +28,7 @@ using the `mcp_webrain-*` tools.
    `WEBRAIN_STEALTH_NOISE=0` (set at attach time; needs a fresh tab). `webrain chat
    --serve` now defaults it to `0` for itself and the child `webrain mcp`, and says
    so in the page banner and on stderr — `WEBRAIN_STEALTH_NOISE=1` restores the shim
-   there. Detail: `docs/AGENT_DECISION_GUIDE.md` §2b.
+   there. Detail: `docs/guides/agent-decision-guide.mdx` §2b.
 
 8. **Know which engine answered, and bridge cookies in-session.** Probe identity
    before diagnosing: `webgl:false` + UA Chrome/143 = obscura, `webgl:true` +
@@ -46,7 +46,7 @@ using the `mcp_webrain-*` tools.
 
 `webrain-mcp` exposes browser/scraping tools over MCP. It is meant to be
 installed on any system and driven by **any LLM** (Copilot, Claude Code, Codex,
-Cursor, …). Follow `docs/AGENT_DECISION_GUIDE.md` — or just call the
+Cursor, …). Follow `docs/guides/agent-decision-guide.mdx` — or just call the
 `webrain_guide` MCP tool — before browser tasks.
 
 ### Browser selection (set `CDP_URL`)
@@ -249,4 +249,4 @@ not match the obscura process: relaunch obscura with that exact `--user-agent`
 and the same exit, re-export, repeat once — otherwise keep the batch on Chrome,
 which is the supported path.
 
-Full detail: `docs/AGENT_DECISION_GUIDE.md`.
+Full detail: `docs/guides/agent-decision-guide.mdx`.

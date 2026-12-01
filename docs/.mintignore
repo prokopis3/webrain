@@ -1,17 +1,5 @@
 # Files kept in the repo but NOT part of the Mintlify site.
-# (Legacy/internal docs + working files — the site is the pages in docs.json nav.)
+# (Internal docs + working files — the site is the pages in docs.json nav.)
 adr/
-AGENT_DECISION_GUIDE.md
-ARCHITECTURE.md
-FEATURE_GAPS.md
-CHAT_CAPABILITIES.md
-IMPROVE_PLAN.md
-INTEGRATION_PLAN.md
-TILE_PARSING_PLAN.md
-COPILOT_CHAT_PLAN.md
-PLATFORM_EXPOSURE_PLAN.md
-DEEPSCRAPE_FRONTEND_HANDOFF.md
-prompts/
-SERP_CLAIMS_REVIEW.md
 README.md
 images/landing/VEOPROMPT.md

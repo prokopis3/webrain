@@ -60,7 +60,7 @@ fn semantic_tree_text(nodes: &Value) -> String {
 
 /// All MCP tools exposed by webrain.
 /// Portable agent guide — ships inside the binary so ANY LLM connected via MCP
-/// can fetch it (webrain_guide). Mirrors docs/AGENT_DECISION_GUIDE.md.
+/// can fetch it (webrain_guide). Mirrors docs/guides/agent-decision-guide.mdx.
 pub const AGENT_GUIDE: &str = r#"webrain — agent decision guide (call this first when unsure how to proceed)
 
 19 TOOLS — match the request to a boundary:
@@ -731,7 +731,7 @@ pub fn host_stats() -> Value {
 ///
 /// MCP has no streaming response in this build, so for 1,000 URLs the reply
 /// body is the memory hog, not the tabs (the driver sits at 11-13 MB across 1
-/// to 32 tabs, PERF_AUDIT.md phase 1). This is the backpressure the transport
+/// to 32 tabs). This is the backpressure the transport
 /// can actually deliver: a bounded body with a named count of dropped rows.
 fn response_budget() -> usize {
     std::env::var("WEBRAIN_RESPONSE_BUDGET")

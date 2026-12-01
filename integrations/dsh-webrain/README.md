@@ -145,7 +145,7 @@ mcp-client instance`.
 
 - `docs/mcp/deepseek-harness.mdx` — the user-facing guide in the webrain docs.
 - `skills/webrain/SKILL.md` — webrain's operator skill for any MCP client.
-- `docs/AGENT_DECISION_GUIDE.md` — which webrain tool for which task.
+- `docs/guides/agent-decision-guide.mdx` — which webrain tool for which task.
 
 ## License
 
