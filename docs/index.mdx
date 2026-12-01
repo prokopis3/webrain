@@ -51,7 +51,7 @@ main/scripts/install.sh | bash</code></div>
         </div>
         <div className="agent-prompt">
           <span>Or let your agent install it.</span>
-          <button className="agent-prompt-btn" onClick={(e)=>{const t="Install webrain from https://webrayn.dev/install.md, add webrain mcp to my MCP client config, and verify with webrain doctor. Then call webrain_navigate and webrain_extract on https://example.com.";if(navigator.clipboard){navigator.clipboard.writeText(t).then(()=>{const b=e.currentTarget;b.classList.add('copied');b.textContent='Copied';setTimeout(()=>{b.classList.remove('copied');b.textContent='Copy setup prompt';},1600);});}}}>Copy setup prompt</button>
+          <button className="agent-prompt-btn" onClick={(e)=>{const t="Install webrain from https://docs.webrayn.dev/installation, add webrain mcp to my MCP client config, and verify with webrain doctor. Then call webrain_navigate and webrain_extract on https://example.com.";if(navigator.clipboard){navigator.clipboard.writeText(t).then(()=>{const b=e.currentTarget;b.classList.add('copied');b.textContent='Copied';setTimeout(()=>{b.classList.remove('copied');b.textContent='Copy setup prompt';},1600);});}}}>Copy setup prompt</button>
         </div>
       </div>
       <div className="hero-visual">
@@ -921,11 +921,6 @@ webrain tool webrain_navigate url=https://example.com
           <span className="news-tag">v0.22.0</span>
           <div><b>Crawler politeness, sitemap-first discovery</b><p>Per-origin robots with longest-match Allow/Disallow, Crawl-delay as a politeness floor, and link discovery without a browser.</p></div>
           <span className="news-date">29 Nov 2026</span>
-        </a>
-        <a className="news-item" href="/changelog">
-          <span className="news-tag">unreleased</span>
-          <div><b>An install page for agents</b><p><code>/install.md</code> is plain Markdown with the per-platform commands and exit codes; <code>/llms.txt</code> indexes the docs for models, install first.</p></div>
-          <span className="news-date">in main</span>
         </a>
         <a className="news-item" href="/comparisons/crawl4ai">
           <span className="news-tag">measured</span>

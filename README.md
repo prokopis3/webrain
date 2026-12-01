@@ -79,10 +79,10 @@ irm https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.ps1
 
 Then download a browser engine once — `webrain install` — and follow [Run it](#run-it).
 
-**Installing with an AI agent?** Point it at <https://webrayn.dev/install> (plain
-Markdown at <https://webrayn.dev/install.md>). That page is written to be executed:
-commands, the `webrain doctor` check and its exit codes, the client config, and the
-first tool call. <https://webrayn.dev/llms.txt> indexes the rest of the docs.
+**Installing with an AI agent?** Point it at <https://docs.webrayn.dev/installation>.
+That page is written to be executed: commands, the `webrain doctor` check and its
+exit codes, the client config, and the first tool call.
+<https://webrayn.dev/llms.txt> indexes the rest of the docs.
 
 ### Other install paths
 

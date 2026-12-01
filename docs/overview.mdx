@@ -42,8 +42,8 @@ it directly.
 - **Stealth login** — real-Chrome profiles with an encrypted local credential
   vault (AES-256-GCM + optional TOTP); transfer cookies across engines.
 - **Get past challenges** — reads the `challenge` field on every navigate and
-  clears Cloudflare/Turnstile via real Chrome + a persistent profile and native
-  login.
+  uses real Chrome, persistent profiles, and authenticated sessions for protected
+  pages; interactive challenges may still require a human.
 - **See the page** — `webrain_observe` (a11y / semantic / state), plus vision
   tiles (screenshot → vector store) for tables and charts.
 - **Read anything** — `webrain_pdf` (extract + render), JSON-LD, media, plus

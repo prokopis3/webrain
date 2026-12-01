@@ -6,7 +6,6 @@ Read this file to install webrain and connect it. Every command below exists in 
 
 ## Install
 
-- [Install webrain](/install.md): one command per platform, the `webrain doctor` verification step with its exit codes, the MCP client config, and the first tool call. Start here if you only read one page.
 - [Quickstart](/quickstart.md): the same path with a client walkthrough, for a human reading alongside.
 - [Installation](/installation.md): Homebrew, Scoop, `cargo install`, manual binaries, Linux system libraries.
 
