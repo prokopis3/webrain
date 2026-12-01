@@ -1,6 +1,5 @@
 // webrain-core/src/proxy.rs
-// Proxy rotation pool — the missing half of the per-request `proxy` option
-// (docs/FEATURE_GAPS.md 9b).
+// Proxy rotation pool — per-request `proxy` override support.
 //
 // `WEBRAIN_PROXIES` is a comma- or newline-separated list of proxy URLs.
 // Requests round-robin across the live ones; an exit that hits a wall

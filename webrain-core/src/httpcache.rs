@@ -1,5 +1,5 @@
 // webrain-core/src/httpcache.rs
-// Revalidation-only HTTP cache — the ETag half of docs/FEATURE_GAPS.md #8.
+// Revalidation-only HTTP cache — the ETag/Last-Modified half of the HTTP path.
 //
 // Stores the validator (ETag / Last-Modified) plus the body per URL, then sends
 // `If-None-Match` / `If-Modified-Since` on the next request. A 304 means the

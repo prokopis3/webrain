@@ -7,17 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-
-- **docs: an install page for agents, and a model-facing index.** `webrayn.dev/install.md`
-  is plain Markdown with the per-platform install commands, `webrain doctor` and its exit
-  codes, the MCP client config and three `webrain tool` calls, all read out of `--help`
-  rather than written from memory. `webrayn.dev/llms.txt` indexes the docs for models,
-  install first. The apex serves both through a Worker, because its redirect dropped the
-  path and every request landed on the home page.
-
 ### Changed
 
+- **docs: removed stale internal planning and audit notes.** Deleted the old
+  `PERF_AUDIT.md`, `ISSUES_OCR.md`, plan/handoff/research files, the duplicate
+  legacy `docs/AGENT_DECISION_GUIDE.md`, and the stale `docs/ARCHITECTURE.md`;
+  the root `ARCHITECTURE.md` is now the single current architecture map, and
+  the durable measurements/constraints moved to `docs/ENGINEERING_NOTES.md`.
+- **docs: one installation page.** Removed the duplicate agent-facing `/install`
+  page and its nav, `llms.txt` and README links; installation paths live on the
+  existing `/installation` page.
 - **install: every download shows one portable percent bar.** The shared
   chunked and plain downloaders now render the same ASCII
   `[####----] 100%  X / Y  [rate]` line on Windows cmd/PowerShell, macOS and

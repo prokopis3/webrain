@@ -79,10 +79,10 @@ irm https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.ps1
 
 Then download a browser engine once — `webrain install` — and follow [Run it](#run-it).
 
-**Installing with an AI agent?** Point it at <https://webrayn.dev/install> (plain
-Markdown at <https://webrayn.dev/install.md>). That page is written to be executed:
-commands, the `webrain doctor` check and its exit codes, the client config, and the
-first tool call. <https://webrayn.dev/llms.txt> indexes the rest of the docs.
+**Installing with an AI agent?** Point it at <https://docs.webrayn.dev/installation>.
+That page is written to be executed: commands, the `webrain doctor` check and its
+exit codes, the client config, and the first tool call.
+<https://webrayn.dev/llms.txt> indexes the rest of the docs.
 
 ### Other install paths
 
@@ -420,7 +420,7 @@ The surface is **intent-based** (firecrawl-style) — each tool has a `what` / `
 
 Legacy one-action tool names still dispatch (backward compatible via `map_surface()`).
 
-Full per-tool reference: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Tool/browser/challenge decisions: [`docs/AGENT_DECISION_GUIDE.md`](docs/AGENT_DECISION_GUIDE.md).
+Full per-tool reference: [`docs/reference/tools.mdx`](docs/reference/tools.mdx). Tool/browser/challenge decisions: [`docs/guides/agent-decision-guide.mdx`](docs/guides/agent-decision-guide.mdx).
 
 ## Watch videos (local AI, no browser)
 
@@ -786,7 +786,7 @@ webrain (single binary)
    ON by default, no forged UA / `Emulation.setAutomationOverride` — patchright
    parity) and waits out Cloudflare/captcha interstitials natively — so it can
    log into real sites.
-3. The MCP layer exposes every action as a tool. An LLM picks tools by intent; `webrain_guide` + `AGENT_DECISION_GUIDE.md` encode the *which-browser / which-tool* decisions so the LLM never guesses.
+3. The MCP layer exposes every action as a tool. An LLM picks tools by intent; `webrain_guide` + the Agent Decision Guide encode the *which-browser / which-tool* decisions so the LLM never guesses.
 4. Extraction is generic — autoschema probes the DOM, JSON/regex/table extractors read container-level structure, spider/batch/sitemap crawl at scale, vision tiles give the model "eyes" for tables/charts.
 
 **Data flow (LLM → browser):**
@@ -798,7 +798,7 @@ LLM prompt → tool call (webrain_navigate/extract/batch/…) → CdpBackend →
 
 ## Agent Decision Guide
 
-**Read [`docs/AGENT_DECISION_GUIDE.md`](docs/AGENT_DECISION_GUIDE.md) before browser tasks.** It encodes, with live-verified results:
+**Read [`docs/guides/agent-decision-guide.mdx`](docs/guides/agent-decision-guide.mdx) before browser tasks.** It encodes, with live-verified results:
 
 - **Browser selection** — Material/SPA → real Chrome via `cdp_urls`; Cloudflare/Turnstile → Chrome + persistent profile/session (native login); fast JS scraping → obscura; lightpanda for real a11y with minimal footprint; static → `fetch_http`.
 - **Challenge handling** — read `challenge` after every navigate; obscura/lightpanda cannot pass interactive challenges.
@@ -811,11 +811,11 @@ LLM prompt → tool call (webrain_navigate/extract/batch/…) → CdpBackend →
 |---|---|
 | [Quickstart](docs/quickstart.mdx) | Engine → MCP server → a live scrape in minutes |
 | [Installation](docs/installation.mdx) | Every install path, Linux libraries, updating |
-| [Agent Decision Guide](docs/AGENT_DECISION_GUIDE.md) | Which engine, which tool, how to handle a challenge |
+| [Agent Decision Guide](docs/guides/agent-decision-guide.mdx) | Which engine, which tool, how to handle a challenge |
 | [Tools reference](docs/reference/tools.mdx) | The 19-tool surface, per tool and per selector |
 | [CLI reference](docs/reference/cli.mdx) | Every subcommand and flag |
 | [Environment variables](docs/reference/environment.mdx) | Every knob, with defaults |
-| [Architecture](docs/ARCHITECTURE.md) · [ADRs](docs/adr/) | How the layers fit, and why |
+| [Architecture](ARCHITECTURE.md) · [ADRs](docs/adr/) | How the layers fit, and why |
 | [Browser engines](docs/concepts/browsers.mdx) | Chrome vs Obscura vs Lightpanda |
 | [Comparisons](docs/comparisons/) | vs Playwright, Puppeteer, Firecrawl, crawl4ai, Browser Use |
 | [Changelog](CHANGELOG.md) | What shipped, per release |
@@ -883,7 +883,7 @@ docker buildx build --platform=linux/amd64,linux/arm64 -t ghcr.io/prokopis3/webr
 
 ## Contributing
 
-1. Read `AGENTS.md` and `docs/AGENT_DECISION_GUIDE.md` first.
+1. Read `AGENTS.md` and `docs/guides/agent-decision-guide.mdx` first.
 2. For source changes, add a `CHANGELOG.md` entry under `[Unreleased]` and use conventional commits.
 3. Keep the ponytail contract: delete over add, stdlib before deps, one self-check per non-trivial module. Run `cargo test --workspace` and `cargo clippy` before pushing.
 4. Open a PR — `pr-lint.yml` validates the title, `ci.yml` runs lint + tests.

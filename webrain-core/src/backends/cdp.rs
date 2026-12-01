@@ -562,7 +562,7 @@ pub fn tabs_for(available_mb: u64, cost_mult: u64) -> usize {
     (available_mb / 2 / per_tab) as usize
 }
 
-/// Measured cost of one live tab: PERF_AUDIT.md phase 1 shows +55 to +60 MB per
+/// Measured cost of one live tab: the 2026 memory audit showed +55 to +60 MB per
 /// added tab. Exposed because the batch admission check compares free memory to
 /// it directly.
 pub const PER_TAB_MB: u64 = 56;
@@ -579,7 +579,7 @@ pub fn under_pressure(available_mb: u64, total_mb: u64) -> bool {
 ///
 /// Half of free memory is the browser's share (the other half stays with the
 /// caller and the rest of the process tree). 56 MB per tab is measured, not
-/// assumed: PERF_AUDIT.md phase 1 shows 85 MB at one tab and +55 to +60 per
+/// assumed: the audit measured 85 MB at one tab and +55 to +60 per
 /// added tab on a 4 KB fixture. A heavy op passes `cost_mult` 3 (screenshots,
 /// pixel tiles, pdf render).
 ///
@@ -2015,7 +2015,7 @@ impl CdpBackend {
         // `concurrency` tabs and a crawl asks for its worker count, so without
         // this the invariant "tabs never exceed the machine" is only a
         // convention that the next new call path silently breaks. Measured cost
-        // is ~56 MB per tab (PERF_AUDIT.md phase 1 baseline), so the budget is
+        // is ~56 MB per tab measured, so the budget is
         // memory-derived; `WEBRAIN_MAX_TABS` still overrides.
         let cap = max_tabs();
         let held = self.tabs.lock().await.len();

@@ -395,7 +395,7 @@ pub fn launch_lightpanda(port: u16) -> anyhow::Result<Launched> {
     }
     let bin = crate::install::find_lightpanda().ok_or_else(|| {
         anyhow::anyhow!(
-            "lightpanda not found — install the binary (see docs/AGENT_DECISION_GUIDE.md) or set WEBRAIN_LIGHTPANDA"
+            "lightpanda not found — install the binary (see docs/guides/agent-decision-guide.mdx) or set WEBRAIN_LIGHTPANDA"
         )
     })?;
     // Bind to loopback: an unauthenticated CDP server on 0.0.0.0 would give any

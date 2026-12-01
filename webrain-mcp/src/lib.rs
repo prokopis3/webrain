@@ -91,7 +91,7 @@ fn tool_error(id: Option<Value>, msg: &str) -> Value {
 /// Shared-instance mode. A container serving many anonymous users must not offer
 /// tools that write PROCESS-GLOBAL state: the credential vault and browser
 /// profiles are per-process, not per-session, so one caller's login would hand
-/// the next caller a working profile. See docs/PLATFORM_EXPOSURE_PLAN.md §2b.
+/// the next caller a working profile. This is the shared-instance boundary.
 ///
 /// `WEBRAIN_NO_STATE=1|on|true|yes` refuses them. Off by default, so local and
 /// stdio users keep full behaviour.
@@ -195,7 +195,7 @@ pub(crate) static CALL_ERRORS: std::sync::atomic::AtomicU64 = std::sync::atomic:
 pub(crate) static RETRIES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Tab budget for THIS box. Memory comes first because the browser is what
-/// costs: ~56 MB per tab measured (PERF_AUDIT.md phase 1), and 32 tabs on a
+/// costs: ~56 MB per tab measured, and 32 tabs on a
 /// 32 GB machine reached 1.8 GB while 16 tabs with the same throughput used 1.0
 /// GB. Cores then bound the top (two per logical core absorbs network wait, not
 /// render work), and `WEBRAIN_MAX_TABS` overrides both for boxes that must stay

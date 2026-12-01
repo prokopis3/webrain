@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (2026-09-30)
 - **Project:** webrain (`d:\Windows\Documents\Programming\Projects\Rust\webrain`)
-- **Related docs:** [ADR-001](./0001-webrain-architecture.md), `docs/ARCHITECTURE.md`,
+- **Related docs:** [ADR-001](./0001-webrain-architecture.md), `ARCHITECTURE.md`,
   `docs/reference/tools.mdx`, `webrain-mcp/src/tools.rs`, `webrain-mcp/src/lib.rs`
 - **Graph revision:** 2421 nodes / 5591 edges — indexed 2026-09-30 under
   codebase-memory-mcp 0.11.0, after the proxy/httpcache modules landed
@@ -28,7 +28,7 @@ and too large for an agent to select from reliably.
 
 Publish a **17-tool intent surface** and absorb the mismatch in a translation layer.
 
-1. **17 intent-based MCP tools** are the public contract:
+1. **19 intent-based MCP tools** are the public contract:
    `guide`, `eval`, `eval_in_frame`, `navigate`, `observe`, `interact`, `extract`, `scrape`,
    `batch`, `crawl`, `search`, `serp`, `pdf`, `download`, `watch`, `session`, `vision`.
 2. **Dispatch centrally** in `call_tool()` (`webrain-mcp/src/tools.rs`), with
