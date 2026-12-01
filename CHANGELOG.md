@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **install: every download shows one portable percent bar.** The shared
+  chunked and plain downloaders now render the same ASCII
+  `[####----] 100%  X / Y  [rate]` line on Windows cmd/PowerShell, macOS and
+  Linux — no ANSI erase escapes or Unicode blocks — and the plain fallback no
+  longer prints only bytes/percent. Covers every `webrain install` target.
 - **docs: the landing page leads with evidence instead of repetition.** The hero names the
   product and category, adds a copyable agent setup prompt and five proof chips; a proof
   strip one screen down carries the 407-product / 17-call / 0-token run with its measured
