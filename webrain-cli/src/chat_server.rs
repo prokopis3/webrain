@@ -4193,7 +4193,10 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
                     "model": if active { want_model.clone() } else { row.2.to_string() },
                     "key_env": row.0[0],
                     "type": if id == "anthropic" { "anthropic" } else { "openai" },
-                    "key_present": env_key || row.0.iter().any(|n| std::env::var(n).is_ok()),
+                    // That vendor's own variables, not `WEBRAIN_CHAT_API_KEY`: one
+                    // generic key set in the shell was marking all sixteen rows
+                    // "in the environment", which the page showed on every tab.
+                    "key_present": row.0.iter().any(|n| std::env::var(n).is_ok()),
                     // The vault is the second source, and the one the page can
                     // fill in: a key pasted there needs no restart of anything.
                     "key_vault": vault_key(&id).is_some(),
@@ -4223,7 +4226,7 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
                     "model": p["model"],
                     "key_env": env,
                     "type": "openai",
-                    "key_present": env_key || (!env.is_empty() && std::env::var(env).is_ok()),
+                    "key_present": !env.is_empty() && std::env::var(env).is_ok(),
                     "key_vault": vault_key(id).is_some(),
                     "active": if no_session { id == want_id } else { base == live.base_url },
                     "saved": true,
@@ -4334,14 +4337,9 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
         }
         ("POST", "/providers") => {
             let v = serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null);
-            // Lowercased once, here: the `providers` table keys on this string and
-            // the catalogue compares it to lowercased ids, so "Zro" and "zro" must
-            // not become two rows for one vendor.
-            let id = v["id"]
-                .as_str()
-                .unwrap_or_default()
-                .trim()
-                .to_ascii_lowercase();
+            // A vendor name becomes the row id, so "Zro Moonmath", "zro moonmath"
+            // and "zro-moonmath" are one tab instead of a typo and a rejection.
+            let id = slugify(v["id"].as_str().unwrap_or_default());
             let base = v["base_url"]
                 .as_str()
                 .unwrap_or_default()
@@ -4349,13 +4347,31 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
                 .trim_end_matches('/')
                 .to_string();
             let model = v["model"].as_str().unwrap_or_default().trim().to_string();
-            let key_env = v["key_env"].as_str().unwrap_or_default().trim().to_string();
-            // The secret itself, when the page collected one. A key is not a row
-            // field: it goes to the encrypted vault, the row only names the vendor.
-            let key = v["key"].as_str().unwrap_or_default().trim();
+            let mut key_env = v["key_env"].as_str().unwrap_or_default().trim().to_string();
+            let mut key = v["key"].as_str().unwrap_or_default().trim().to_string();
+            // A page built before the form had a key box puts the secret in
+            // `key_env` (the only field that looked like one). Honour it: a
+            // non-slug there is a key, not an environment variable.
+            if key.is_empty() && !key_env.is_empty() && !is_slug(&key_env) {
+                key = std::mem::take(&mut key_env);
+            }
             let ok = valid_provider(&id, &base, &model, &key_env);
             if !ok || key.len() > 400 {
-                let out = json!({ "error": "id/base_url/model/key_env" }).to_string();
+                // Name the field: the old sentence sent people to check a url that
+                // was fine, and the page now prints this verbatim.
+                let env_name = is_slug(&key_env) || key_env.is_empty();
+                let field = if id.is_empty() || id.len() > 64 {
+                    "id (letters, digits, - or _, up to 64)"
+                } else if !(base.starts_with("http://") || base.starts_with("https://")) {
+                    "base_url (needs http:// or https://)"
+                } else if model.is_empty() || model.len() > 128 {
+                    "model"
+                } else if !env_name {
+                    "key_env (a variable name, or leave it empty)"
+                } else {
+                    "key (too long)"
+                };
+                let out = json!({ "error": field }).to_string();
                 return respond(&mut stream, 400, "application/json", &out).await;
             }
             let added = state
@@ -4364,14 +4380,32 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
                 .is_some_and(|s| s.add_provider(&id, &base, &model, &key_env));
             let mut key_saved = false;
             if added && !key.is_empty() {
-                key_saved = webrain_core::vault::set(KEY_SERVICE, &id, &id, key, None).is_ok();
+                key_saved = webrain_core::vault::set(KEY_SERVICE, &id, &id, &key, None).is_ok();
                 // The catalogue was fetched with whatever key existed before.
                 if key_saved {
                     forget_models();
                 }
             }
-            let out = json!({ "added": added, "key_saved": key_saved }).to_string();
+            let out = json!({ "added": added, "key_saved": key_saved, "id": id }).to_string();
             let code = if added { 200 } else { 500 };
+            respond(&mut stream, code, "application/json", &out).await
+        }
+        // Forget a provider the page saved. The built-in rows are the catalogue,
+        // not ours to delete, so only a saved row can go — and its vault entry
+        // goes with it, or the next vendor to reuse that id inherits the secret.
+        ("DELETE", p) if p.starts_with("/providers/") => {
+            let id = p
+                .trim_start_matches("/providers/")
+                .trim_end_matches('/')
+                .to_ascii_lowercase();
+            let removed =
+                !id.is_empty() && state.store.as_ref().is_some_and(|s| s.remove_provider(&id));
+            if removed {
+                let _ = webrain_core::vault::remove(KEY_SERVICE, &id);
+                forget_models();
+            }
+            let out = json!({ "removed": removed, "id": id }).to_string();
+            let code = if removed { 200 } else { 404 };
             respond(&mut stream, code, "application/json", &out).await
         }
         // A provider key, typed into the page instead of exported somewhere
@@ -5866,6 +5900,30 @@ fn with_controls(
     } else {
         format!("{out}\n{prompt}")
     }
+}
+
+/// A vendor name as a row id: lowercase, and anything that is not a letter,
+/// digit, `-` or `_` becomes one dash. "Zro Moonmath" and "zro-moonmath" are the
+/// same tab, so a space is a typo rather than a rejection.
+fn slugify(raw: &str) -> String {
+    let mut out = String::new();
+    for c in raw.trim().to_ascii_lowercase().chars() {
+        if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+            out.push(c);
+        } else if !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    out.trim_matches('-').to_string()
+}
+
+/// Whether a string can be an environment variable name (or a row id). A pasted
+/// API key is not one: it has punctuation and is longer than any variable name.
+fn is_slug(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 128
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 /// A provider row is a target, not a secret: id and env-var name are the only

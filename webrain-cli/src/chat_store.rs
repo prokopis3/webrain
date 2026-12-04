@@ -692,6 +692,16 @@ impl Store {
         })
     }
 
+    /// Forget a provider the page saved. `false` when there was no such row, so a
+    /// delete of a built-in's id (the catalogue is not in this table) reports
+    /// "not found" instead of pretending it removed something.
+    pub fn remove_provider(&self, id: &str) -> bool {
+        self.lock().is_some_and(|db| {
+            db.execute("DELETE FROM providers WHERE id = ?1", [id])
+                .is_ok_and(|n| n > 0)
+        })
+    }
+
     /// The runtime session this conversation is holding, or `None` for one that
     /// has never run a turn (or whose row was dropped with the conversation).
     pub fn runtime_session(&self, convo: &str) -> Option<String> {

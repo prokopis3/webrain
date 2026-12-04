@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resumed on the next turn instead of starting blank with the transcript replayed on top;
   a new chat mints a new id, a deleted chat drops its row, and a handle the runtime no
   longer holds falls back to a fresh session rather than wedging the chat.
+- **chat: a provider you saved can be removed from the model dialog.** The tab carries a
+  `remove <id>` button, `DELETE /providers/<id>` drops the row, and the vendor's vault
+  entry goes with it. Built-in rows are the catalogue and answer 404, so removal cannot
+  delete a vendor the build did not add.
 
 ### Changed
 
@@ -71,9 +75,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **chat: adding a provider from the model dialog now works with the key you have.** The
   only key-shaped box was the env-var *name*, so a pasted API key was rejected as one and
   the page said "check id, url, model and key env"; the box takes the secret now and the
-  server puts it in the vault. Saving the same id twice updates the row instead of failing,
-  the id is lowercased so one vendor cannot become two tabs, and a saved row under a
-  built-in's name replaces that row's endpoint instead of being dropped.
+  server puts it in the vault, and a page built before that change gets its pasted key
+  honoured instead of refused. The id is slugified, so "Zro Moonmath" saves as
+  `zro-moonmath` rather than failing on the space; saving the same id twice updates the
+  row; a saved row under a built-in's name replaces that row's endpoint instead of being
+  dropped; and a refusal names the field that was wrong.
+- **chat: the provider tabs stop claiming a key they do not have.** `key_present` meant
+  "any key is set", so one `WEBRAIN_CHAT_API_KEY` in the shell marked all sixteen
+  catalogue rows "key in the environment". It reports that vendor's own variable now,
+  with the vault alongside it.
 - **release: the published notes are complete.** The body is the version header, the
   changelog section and an `## Install / upgrade` block; it had been the section alone,
   so v0.22.0 shipped without either. The title is passed explicitly, so a release reads

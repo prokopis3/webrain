@@ -3624,6 +3624,13 @@
     adding = false;
     fresh = { id: "", base_url: "", model: "", key: "" };
     await loadProviders();
+    // Land on the row that was just saved: a save that leaves you on the old tab
+    // reads as "it did not save", and the id may have been normalised.
+    const at = providers.findIndex((p) => p.id === j.id);
+    if (at >= 0) {
+      provTab = at;
+      loadModels(j.id);
+    }
     push(
       wantedKey && !savedKey
         ? { kind: "err", text: "provider saved, but the key did not reach the vault — paste it on that provider's tab" }
@@ -3634,6 +3641,18 @@
               : "provider saved — paste its key, then pick one of its models",
           },
     );
+  }
+
+  // A saved provider is ours to drop; a built-in tab is the catalogue. The key
+  // goes with the row on the server, so no secret outlives the vendor.
+  async function removeProvider(id) {
+    if (!confirm(`remove ${id}? its saved key is deleted too`)) return;
+    const r = await fetch(`/providers/${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (!r.ok) return push({ kind: "err", text: `remove ${id}: not found` });
+    provTab = 0;
+    keyIn = "";
+    await loadProviders();
+    push({ kind: "note", text: `${id} removed` });
   }
 
   // One row of the session list is a title and one button; rename and delete
@@ -6489,6 +6508,11 @@
               no key for {p.id} yet — the catalogue and this provider are unusable until there is one
             </p>
           {/if}
+        {/if}
+        {#if p.saved}
+          <div class="row">
+            <button class="deny" onclick={() => removeProvider(p.id)}>remove {p.id}</button>
+          </div>
         {/if}
         <div class="mhead">
           <span>live models</span>
