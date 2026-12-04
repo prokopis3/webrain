@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`engine-conformance` example: one endpoint, pass/skip/fail per capability.**
+  `webrain-core/examples/engine-conformance.rs` reads `CDP_URL`, serves a
+  deterministic local fixture (relative script, stylesheet, 7x5 image, load-time
+  console errors) and prints a markdown table. A missing engine capability —
+  layout-disabled screenshots, a refused `file://` page, a single target — is a
+  skip rather than a failure, which is what makes the report usable as the gate
+  for adding an engine. Verified against Chrome for Testing 151: 13 passed, 1
+  informational skip.
+- **Moli documented as an externally started CDP engine.** No managed install or
+  launch: `moli serve -p <port> [--lazy] [--resource]` plus `CDP_URL`. The docs
+  state the three flags that decide what works (`--mock` default, `--lazy` for
+  pixels and coordinates, `--resource` for images/media), the 1.1.29 local-file
+  and SPA-mount findings, the 9222 port collision and the Windows TEMP
+  requirement.
+- **skills: cross-origin OOPIF recipe.** `webrain_eval_in_frame` returning
+  `null` on a real iframe means an out-of-process frame with its own CDP target;
+  the challenge and CAPTCHA workflows now say to attach to that target's
+  websocket instead of concluding the widget is missing, with the three
+  coordinate spaces and a scroll-staleness warning from a live run.
+- **ADR-006: Chrome anti-detect is CDP control, not binary patching.** Records
+  why the Rust binary drives real Chrome over CDP (no chromedriver, no
+  `Runtime.enable`, no forged UA) and which anti-detect direction is worth
+  engineering.
 ### Changed
 
 - **docs: removed stale internal planning and audit notes.** Deleted the old
