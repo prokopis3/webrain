@@ -130,6 +130,17 @@ impl Store {
                  body  TEXT NOT NULL,
                  ts    TEXT NOT NULL DEFAULT (datetime('now'))
              );
+             -- The runtime's own session for this conversation. The SDK keeps the
+             -- context (tool history, plan, compaction) on disk keyed by this id,
+             -- so the id is the difference between a chat that remembers and one
+             -- that replays its transcript into a blank session on every restart.
+             -- One row per conversation: a new chat gets a new id, never a lease on
+             -- someone else's context.
+             CREATE TABLE IF NOT EXISTS runtime_session (
+                 convo   TEXT PRIMARY KEY,
+                 session TEXT NOT NULL,
+                 ts      TEXT NOT NULL DEFAULT (datetime('now'))
+             );
              -- When a conversation was last OPENED. The menu is ordered by the
              -- later of this and its newest message, so picking a thread lifts it
              -- to the top and it stays there across a reload — the order ChatGPT
@@ -474,6 +485,11 @@ impl Store {
                 && db
                     .execute("DELETE FROM seen WHERE convo = ?1", [convo])
                     .is_ok()
+                // The runtime handle goes too: a re-used id must not adopt the
+                // deleted conversation's context.
+                && db
+                    .execute("DELETE FROM runtime_session WHERE convo = ?1", [convo])
+                    .is_ok()
                 // Its in-flight draft too: left behind, boot recovery would append
                 // the text of a conversation the user just deleted and re-create it.
                 && db
@@ -660,11 +676,49 @@ impl Store {
 
     /// A provider row is only ever a *target*: base url, model, and the name of the
     /// environment variable that holds the key. The key itself never reaches disk.
+    ///
+    /// Upsert, not insert: saving the same id twice is a person fixing a typo, and
+    /// the second save used to fail the whole request with a generic error.
     pub fn add_provider(&self, id: &str, base_url: &str, model: &str, key_env: &str) -> bool {
         self.lock().is_some_and(|db| {
             db.execute(
-                "INSERT INTO providers (id, base_url, model, key_env) VALUES (?1, ?2, ?3, ?4)",
+                "INSERT INTO providers (id, base_url, model, key_env) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(id) DO UPDATE SET base_url = excluded.base_url,
+                                               model = excluded.model,
+                                               key_env = excluded.key_env",
                 params![id, base_url, model, key_env],
+            )
+            .is_ok()
+        })
+    }
+
+    /// The runtime session this conversation is holding, or `None` for one that
+    /// has never run a turn (or whose row was dropped with the conversation).
+    pub fn runtime_session(&self, convo: &str) -> Option<String> {
+        let db = self.lock()?;
+        let id: String = db
+            .query_row(
+                "SELECT session FROM runtime_session WHERE convo = ?1",
+                [convo],
+                |r| r.get(0),
+            )
+            .ok()?;
+        (!id.is_empty()).then_some(id)
+    }
+
+    /// Bind a conversation to the runtime session it is now running. Written on
+    /// every create *and* every resume, so the row always names the session whose
+    /// context on disk is this conversation.
+    pub fn save_runtime_session(&self, convo: &str, session: &str) -> bool {
+        if convo.is_empty() || session.is_empty() {
+            return false;
+        }
+        self.lock().is_some_and(|db| {
+            db.execute(
+                "INSERT INTO runtime_session (convo, session) VALUES (?1, ?2)
+                 ON CONFLICT(convo) DO UPDATE SET session = excluded.session,
+                                                  ts = datetime('now')",
+                params![convo, session],
             )
             .is_ok()
         })
@@ -848,6 +902,32 @@ mod tests {
             .unwrap();
         assert_eq!(s.rows("c3").unwrap()[0]["text"], "hello");
 
+        let _ = std::fs::remove_file(&p);
+    }
+
+    /// The runtime handle is one row per conversation: written on create, rebound
+    /// on a rebuild, read back by the next turn, and dropped with the chat — a
+    /// re-used id must not adopt the deleted conversation's context.
+    #[test]
+    fn a_runtime_session_is_one_row_per_conversation_and_goes_with_it() {
+        let (s, p) = temp();
+        assert_eq!(s.runtime_session("c1"), None);
+        assert!(s.save_runtime_session("c1", "sess-a"));
+        assert!(s.save_runtime_session("c2", "sess-b"));
+        assert_eq!(s.runtime_session("c1").as_deref(), Some("sess-a"));
+        // A rebuild rebinds the row instead of adding a second one.
+        assert!(s.save_runtime_session("c1", "sess-a2"));
+        assert_eq!(s.runtime_session("c1").as_deref(), Some("sess-a2"));
+        // Two chats never share a handle.
+        assert_eq!(s.runtime_session("c2").as_deref(), Some("sess-b"));
+        assert!(
+            !s.save_runtime_session("c3", ""),
+            "an empty id is not a session"
+        );
+        s.append("c1", "user", "hi");
+        assert!(s.forget("c1"));
+        assert_eq!(s.runtime_session("c1"), None);
+        assert_eq!(s.runtime_session("c2").as_deref(), Some("sess-b"));
         let _ = std::fs::remove_file(&p);
     }
 

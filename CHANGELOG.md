@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **chat: a conversation keeps its runtime session, so closing the page or restarting the
+  server no longer forgets it.** The SDK's session id is written per conversation and
+  resumed on the next turn instead of starting blank with the transcript replayed on top;
+  a new chat mints a new id, a deleted chat drops its row, and a handle the runtime no
+  longer holds falls back to a fresh session rather than wedging the chat.
+
 ### Changed
 
 - **docs: removed stale internal planning and audit notes.** Deleted the old
@@ -60,6 +68,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **chat: adding a provider from the model dialog now works with the key you have.** The
+  only key-shaped box was the env-var *name*, so a pasted API key was rejected as one and
+  the page said "check id, url, model and key env"; the box takes the secret now and the
+  server puts it in the vault. Saving the same id twice updates the row instead of failing,
+  the id is lowercased so one vendor cannot become two tabs, and a saved row under a
+  built-in's name replaces that row's endpoint instead of being dropped.
 - **release: the published notes are complete.** The body is the version header, the
   changelog section and an `## Install / upgrade` block; it had been the section alone,
   so v0.22.0 shipped without either. The title is passed explicitly, so a release reads

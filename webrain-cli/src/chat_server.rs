@@ -299,6 +299,12 @@ async fn spawn_live(
         resume,
     )
     .await?;
+    // The conversation now runs THIS session, whichever way it came into being.
+    // Recording the id here is the whole of "remember my chat": the runtime keeps
+    // the context under it, and the stored id is what a later process resumes.
+    if let Some(store) = &store {
+        store.save_runtime_session(&convo, session.id().as_str());
+    }
     let session = Arc::new(session);
     let mut events = session.subscribe();
     let out = bus;
@@ -1286,13 +1292,30 @@ impl Shared {
                 boot
             }
         };
-        let history = self
+        // The session this conversation held when this process last saw it. The
+        // SDK keeps its context (tool history, plan, compaction) on disk under
+        // that id, so resuming is the difference between "still remembers our
+        // chat" and replaying the transcript into a blank session.
+        let resume = self
             .store
-            .as_ref()
-            .map(|s| transcript(&s.messages(convo), HISTORY_CAP))
-            .unwrap_or_default();
+            .as_deref()
+            .and_then(|s| s.runtime_session(convo))
+            .map(SessionId::from);
+        let stored_tail = || {
+            self.store
+                .as_ref()
+                .map(|s| transcript(&s.messages(convo), HISTORY_CAP))
+                .unwrap_or_default()
+        };
+        // A resumed session already holds what was said; seeding the same words
+        // again would say everything twice.
+        let mut history = if resume.is_some() {
+            String::new()
+        } else {
+            stored_tail()
+        };
         let (permission, input) = prompts(self.gate.clone(), convo);
-        let live = spawn_live(
+        let live = match spawn_live(
             &self.args,
             &provider,
             permission.clone(),
@@ -1301,9 +1324,31 @@ impl Shared {
             self.store.clone(),
             convo.to_string(),
             &settings,
-            None,
+            resume.clone(),
         )
-        .await?;
+        .await
+        {
+            Ok(live) => live,
+            // A handle the runtime no longer holds (its home was wiped, or the row
+            // came from another machine) must not wedge the conversation: start a
+            // fresh session, seed it with the transcript, and rebind the row.
+            Err(_) if resume.is_some() => {
+                history = stored_tail();
+                spawn_live(
+                    &self.args,
+                    &provider,
+                    permission.clone(),
+                    input.clone(),
+                    self.bus.clone(),
+                    self.store.clone(),
+                    convo.to_string(),
+                    &settings,
+                    None,
+                )
+                .await?
+            }
+            Err(e) => return Err(e),
+        };
         let chat = Arc::new(State {
             live: RwLock::new(Arc::new(live)),
             settings: Mutex::new(settings),
@@ -4160,10 +4205,6 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
                     "off_peak": off_peak(&id),
                 }));
             }
-            let known: Vec<String> = list
-                .iter()
-                .filter_map(|v| v["id"].as_str().map(str::to_string))
-                .collect();
             for p in state
                 .store
                 .as_ref()
@@ -4172,11 +4213,11 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
             {
                 let id = p["id"].as_str().unwrap_or_default();
                 let env = p["key_env"].as_str().unwrap_or_default();
-                if id.is_empty() || known.iter().any(|k| k == id) {
+                if id.is_empty() {
                     continue;
                 }
                 let base = p["base_url"].as_str().unwrap_or_default();
-                list.push(json!({
+                let entry = json!({
                     "id": id,
                     "base_url": base,
                     "model": p["model"],
@@ -4190,7 +4231,28 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
                     "context": Value::Null,
                     "docs": Value::Null,
                     "off_peak": Value::Null,
-                }));
+                });
+                // A saved row under a built-in's id IS that row, configured: the
+                // user's endpoint replaces the catalogue's. Skipping it (as this
+                // did) made a save answer "saved" and then show the vendor's own
+                // url, which reads as "it did not save".
+                match list.iter_mut().find(|v| v["id"].as_str() == Some(id)) {
+                    Some(row) => {
+                        for k in [
+                            "base_url",
+                            "model",
+                            "key_env",
+                            "key_present",
+                            "key_vault",
+                            "saved",
+                            "description",
+                            "active",
+                        ] {
+                            row[k] = entry[k].clone();
+                        }
+                    }
+                    None => list.push(entry),
+                }
             }
             respond(
                 &mut stream,
@@ -4272,16 +4334,27 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
         }
         ("POST", "/providers") => {
             let v = serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null);
-            let id = v["id"].as_str().unwrap_or_default().trim().to_string();
+            // Lowercased once, here: the `providers` table keys on this string and
+            // the catalogue compares it to lowercased ids, so "Zro" and "zro" must
+            // not become two rows for one vendor.
+            let id = v["id"]
+                .as_str()
+                .unwrap_or_default()
+                .trim()
+                .to_ascii_lowercase();
             let base = v["base_url"]
                 .as_str()
                 .unwrap_or_default()
                 .trim()
+                .trim_end_matches('/')
                 .to_string();
             let model = v["model"].as_str().unwrap_or_default().trim().to_string();
             let key_env = v["key_env"].as_str().unwrap_or_default().trim().to_string();
+            // The secret itself, when the page collected one. A key is not a row
+            // field: it goes to the encrypted vault, the row only names the vendor.
+            let key = v["key"].as_str().unwrap_or_default().trim();
             let ok = valid_provider(&id, &base, &model, &key_env);
-            if !ok {
+            if !ok || key.len() > 400 {
                 let out = json!({ "error": "id/base_url/model/key_env" }).to_string();
                 return respond(&mut stream, 400, "application/json", &out).await;
             }
@@ -4289,7 +4362,15 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
                 .store
                 .as_ref()
                 .is_some_and(|s| s.add_provider(&id, &base, &model, &key_env));
-            let out = json!({ "added": added }).to_string();
+            let mut key_saved = false;
+            if added && !key.is_empty() {
+                key_saved = webrain_core::vault::set(KEY_SERVICE, &id, &id, key, None).is_ok();
+                // The catalogue was fetched with whatever key existed before.
+                if key_saved {
+                    forget_models();
+                }
+            }
+            let out = json!({ "added": added, "key_saved": key_saved }).to_string();
             let code = if added { 200 } else { 500 };
             respond(&mut stream, code, "application/json", &out).await
         }
