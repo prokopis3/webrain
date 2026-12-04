@@ -5,15 +5,16 @@ description: Which browser to use for which job — and why.
 
 # Browser Engines
 
-Webrain drives four engines through one CDP backend. Picking the right one is
-the difference between a 12-second page load and a 2-second one — or between a
-working click and a silent no-op.
+Webrain drives every supported engine through one CDP backend. Picking the right
+one is the difference between a 12-second page load and a 2-second one — or
+between a working click and a silent no-op.
 
 | Situation | Browser | Why |
 |---|---|---|
 | **Interactive Material / heavy SPA** (Google Flights, calendars, Material dropdowns, segmented controls) | **real Chrome** (`cdp_urls:["http://127.0.0.1:9222"]`) | Material widgets open on `mousedown`/pointer hit-testing and read computed styles — only a real layout+paint engine works. **Never obscura or lightpanda.** |
-| **Cloudflare / Turnstile / CAPTCHA**, or need **real** rendering for interactive challenges | **real Chrome + persistent profile + session** (`webrain launch` / `webrain_session(op=login)`) | Only real Chrome passes interactive challenge JS; obscura/lightpanda V8 crash on it. |
+| **Cloudflare / Turnstile / CAPTCHA**, or need **real** rendering for interactive challenges | **real Chrome + persistent profile + session** (`webrain launch` / `webrain_session(op=login)`) | Only real Chrome passes interactive challenge JS; obscura/lightpanda V8 crash on it. Moli challenge handling is not validated — treat it as real Chrome. |
 | JS pages **without** a challenge, high-concurrency batch scraping | **obscura** (docker, `--stealth`) | Fast, light, no Chrome overhead. Multi-tab `webrain_batch` runs parallel tabs. v0.2.0+ render builds screenshot + PDF; no interactive Material. |
+| JS pages on an engine you already run, DOM/text work | **Moli** — externally started CDP server (`CDP_URL=http://127.0.0.1:<port>`) | Rust headless browser, DOM-first: the default mock layout is fine for DOM, text, a11y and file inputs; add `--lazy` for pixels/coordinates and `--resource` for images/fonts/media. Parallel tabs work. External endpoint only — no managed install. |
 | Lightweight footprint, want a **real AX tree + semantic tree**, no rendering | **lightpanda** | Fastest, lightest, real a11y. Single-target CDP — `webrain_batch` falls back to sequential single-tab reuse. |
 | Pure static HTML, no JS/auth | **no browser** → `webrain_scrape` | No browser process, no render, no JS: one HTTP GET. |
 
@@ -24,17 +25,17 @@ working click and a silent no-op.
 
 ## Engine capability matrix
 
-| Capability | Chrome for Testing | Obscura | Lightpanda | `scrape` |
-|---|---|---|---|---|
-| Paint / layout engine | ✅ real | ⚠️ v0.2.0+ render builds (not full Chromium parity) | ❌ none | ❌ |
-| Real screenshots (`observe` what=screenshot/pixel) | ✅ | ✅ v0.2.0+ render builds (PNG/JPEG/WebP, full-page) | ⚠️ fake placeholder PNG | ❌ |
-| PDF export (`webrain_pdf` op=page) | ✅ | ✅ v0.2.0+ render builds (raster-backed) | ❌ | ❌ |
-| Interactive Material / SPA (dropdowns, calendars, segmented controls) | ✅ | ❌ | ❌ | ❌ |
-| Cloudflare / Turnstile / CAPTCHA (native login, persistent profile) | ✅ | ❌ | ❌ | ❌ |
-| a11y tree (`observe` what=a11y) | ✅ | ⚠️ no `option` role | ✅ real AX tree | ❌ |
-| Parallel batch tabs | ✅ | ✅ N tabs | ⚠️ sequential (one context) | n/a |
-| Static HTML speed | slow | fast | fast | ✅ fastest (no browser at all) |
-| Install | `webrain install` | `webrain install --engine obscura` | binary + `webrain lightpanda` | built-in |
+| Capability | Chrome for Testing | Obscura | Moli (external CDP) | Lightpanda | `scrape` |
+|---|---|---|---|---|---|
+| Paint / layout engine | ✅ real | ⚠️ v0.2.0+ render builds (not full Chromium parity) | ⚠️ on-demand `--lazy`; the default `--mock` has compatibility geometry and no paint | ❌ none | ❌ |
+| Real screenshots (`observe` what=screenshot/pixel) | ✅ | ✅ v0.2.0+ render builds (PNG/JPEG/WebP, full-page) | ✅ `--lazy`; without it the engine returns an explicit `renderer layout is disabled` error | ⚠️ fake placeholder PNG | ❌ |
+| PDF export (`webrain_pdf` op=page) | ✅ | ✅ v0.2.0+ render builds (raster-backed) | ✅ `--lazy` (verified `Page.printToPDF`) | ❌ | ❌ |
+| Interactive Material / SPA (dropdowns, calendars, segmented controls) | ✅ | ❌ | ⚠️ DOM and data extraction mount, but interactive Material is **not validated** — route interactive work to Chrome | ❌ | ❌ |
+| Cloudflare / Turnstile / CAPTCHA (native login, persistent profile) | ✅ | ❌ | ❌ not handled; do not route protected pages here | ❌ | ❌ |
+| a11y tree (`observe` what=a11y) | ✅ | ⚠️ no `option` role | ✅ `Accessibility.getFullAXTree` | ✅ real AX tree | ❌ |
+| Parallel batch tabs | ✅ | ✅ N tabs | ✅ `effective_concurrency` is honoured (`single_target: false`) | ⚠️ sequential (one context) | n/a |
+| Static HTML speed | slow | fast | fast | fast | ✅ fastest (no browser at all) |
+| Install | `webrain install` | `webrain install --engine obscura` | external `moli serve` — no managed install | binary + `webrain lightpanda` | built-in |
 
 **What still requires real Chrome:** interactive Material/Google widgets
 (dropdowns, calendars, segmented controls), interactive anti-bot challenges,
@@ -60,6 +61,7 @@ rendered (consent/challenge gate) — check `challenge` and try real Chrome.
 |---|---|
 | Chrome for Testing | `webrain install` |
 | Obscura | `webrain install --engine obscura [--stealth] [--no-render]` then `webrain obscura` — render builds (default) screenshot + PDF; `--no-render` = legacy lightweight |
+| Moli | install a release from [lexmount/moli](https://github.com/lexmount/moli/releases), then `moli serve -p <port> [--lazy] [--resource]` and point `CDP_URL` at it |
 | Lightpanda | install the binary, then `webrain lightpanda` |
 | `fetch_http` | built-in — no install |
 
@@ -70,9 +72,63 @@ CDP endpoint directly:
 { "op": "extract", "urls": ["..."], "cdp_urls": ["http://127.0.0.1:9222"] }
 ```
 
+## Moli (external CDP)
+
+Moli is a Rust headless browser that speaks CDP, WebDriver Classic and WebDriver
+BiDi. Webrain uses it as an **externally started CDP endpoint** — there is no
+`webrain install --engine moli` and no managed launch. Start it yourself and
+point WebRain at it:
+
+```bash
+moli serve -p 9300 --lazy --resource          # layout on demand + images/fonts/media
+CDP_URL=http://127.0.0.1:9300 webrain mcp --http 9223
+
+moli serve -p 9301                            # default: mock layout, no paint
+```
+
+Three flags decide what works, and they are easy to get wrong:
+
+- **`--lazy`** turns on on-demand layout: real geometry, screenshots and PDF.
+  Without it the layout policy is `--mock` (deterministic compatibility
+  geometry, `offsetParent` is null for every element) and
+  `Page.captureScreenshot` answers an explicit
+  `renderer layout is disabled; start Moli with --lazy or --realtime` error
+  rather than returning a blank image.
+- **`--resource`** fetches the optional resource families (images, fonts, audio,
+  video, media, text tracks). Without it an `<img>` reports `complete` with
+  `naturalWidth = 0` — it looks loaded and is not.
+- **`--layout`** was the 1.1.25-era spelling. Moli 1.1.29's `serve --help` lists
+  `--mock`, `--lazy` (or `MOLI_LAYOUT`) and the experimental `--realtime`, so
+  update notes that still say `--layout`.
+
+Verified with WebRain 0.22.0 against Moli 1.1.29 on Windows:
+
+- `file://` navigation opens (1.1.25 refused it without an explicitly granted
+  browser capability) and relative script, stylesheet and image load. Without
+  `--resource` the image is the only thing missing.
+- DuckDuckGo's results page mounts in both modes (10 results, 56 body children,
+  187 React nodes); the 1.1.25 "SPA does not paint" finding no longer applies to
+  data/bundle mounting.
+- Click, type, file input (`DOM.setFileInputFiles`), console capture, a11y tree,
+  `Page.printToPDF`, cookies and parallel tabs all work. Coordinate work needs
+  `--lazy`.
+- Two operational notes: `moli serve` defaults to port **9222**, the same port
+  Chrome uses for debugging, so always pass `-p`; and on Windows under a
+  restricted shell it fails with
+  `failed to create temporary browser storage directory: Access is denied`
+  unless `TEMP`/`TMP` points at a writable directory.
+
+Treat any capability error as an engine limitation, not a bug in the workflow:
+route screenshots to `--lazy`, optional resources to `--resource`, protected
+pages to real Chrome. `cargo run --release --example engine-conformance` runs
+one endpoint through a fixed local fixture and reports pass/skip/fail per
+capability, so a missing capability shows up as a skip.
+
 ## lightpanda vs obscura for batches
 
 - **obscura** opens N parallel tabs — `concurrency` is real overlap.
+- **Moli** also gives real overlap: its `Target.createTarget` accepts new tabs
+  and the batch reports `effective_concurrency` equal to the request.
 - **lightpanda** `serve` holds ONE browser context; a 2nd `Target.createTarget`
   errors `TargetAlreadyLoaded`, so `webrain_batch` detects it and runs all URLs
   sequentially on one reused tab. Same tool call, same schema — just no
