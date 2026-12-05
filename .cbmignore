@@ -1,0 +1,4 @@
+# Compiled UI bundle, built from webrain-cli/ui/src/App.svelte. Minified, so the
+# graph sees single-letter "functions" that outrank real code in every degree /
+# hub query (top 12 hubs were all in here). Index the Svelte source instead.
+webrain-cli/assets/
