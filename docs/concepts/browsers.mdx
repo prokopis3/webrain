@@ -128,7 +128,8 @@ into a temp dir, trusted clicking through overlapping elements, cookie set →
 reload → page-visible, challenge detection against a deterministic gated
 fixture, timezone and locale readback, and a two-phase restart-persistence
 check (`CF_RESUME=1 CF_MARKER=<marker>` against an endpoint restarted on the
-same profile directory). Interactive challenge solving and proxy coherence stay
+same profile directory; phase one can pass `CF_ARM_CLOSE=1` to close the
+endpoint gracefully and flush the marker before the restart). Interactive challenge solving and proxy coherence stay
 manual rows: a fixture cannot solve a real challenge, and localhost fixtures
 bypass proxies. For proxy coherence, start the endpoint behind the proxy, set
 `WEBRAIN_TZ`/`WEBRAIN_LOCALE` to the exit IP's values, and read the timezone and
