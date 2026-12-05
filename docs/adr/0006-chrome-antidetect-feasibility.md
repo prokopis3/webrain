@@ -136,3 +136,66 @@ three-engine model.
    impersonation, GREASE-correct `sec-ch-ua`, consistent header order).
 5. Research a Camoufox/Juggler backend separately if C++-level Firefox
    anti-detect is required.
+
+## Recommended next experiments (ranked)
+
+Do these in order; each one is cheap and can kill a more expensive idea.
+
+### E1 — Is the wall IP/reputation or fingerprint? (highest leverage)
+
+Matrix on the same Google query:
+
+| Variable | Values |
+|---|---|
+| Exit | datacenter vs residential/mobile |
+| Profile | fresh vs warmed (consent + cookies) |
+| Automation | stock Chrome vs current CDP stealth |
+
+Measure: `challenge` (`captcha`/`crippled`), organic-result count, time to
+first result. Hypothesis from the observed `/sorry` page: **exit reputation
+dominates**; a binary patch would not move the result. If a clean residential
+exit still challenges, proceed to E2.
+
+### E2 — Identity coherence audit
+
+`geo_overrides()` (`cdp.rs:248`) currently reads **only** `WEBRAIN_TZ` and
+`WEBRAIN_LOCALE`; there is no IP→GeoIP lookup. For each proxy exit, assert that
+these agree with the exit's country/city:
+
+- timezone, locale, `Accept-Language`, `navigator.language(s)`;
+- WebGL vendor/renderer vs platform (`ANGLE` on Windows);
+- screen/viewport/devicePixelRatio vs UA/Client Hints;
+- WebRTC candidates vs proxy exit (if WebRTC is enabled).
+
+A mismatch is a stronger bot signal than a missing C++ patch. Add a preflight
+that resolves the proxy exit (configurable GeoIP endpoint; no new hard
+dependency) and populates the two overrides per session.
+
+### E3 — CDP protocol-leak audit
+
+Run the rebrowser bot detector and the existing `stealth_js` test page through
+real Chrome. Confirm: no `Runtime.enable`, no forged UA/`Sec-CH-UA` mismatch,
+no `Emulation.setAutomationOverride`, and no `webdriver`/`Function.toString`
+tell. This is already largely implemented; the experiment is regression
+coverage, not new code.
+
+### E4 — Evaluate a source-patched Chromium only after E1–E3
+
+Candidates:
+
+- **CloakBrowser** (35k★, 108 C++ source patches, Chromium 158): strongest
+  fingerprint-level option, but it is a **licensed binary** (free key, binary
+  license) and a separate build/update pipeline. It is not a Rust patch.
+- **Camoufox/camofox-browser**: open-source C++ anti-detect Firefox; requires a
+  Juggler/WebDriver-BiDi backend, not CDP.
+
+Integrate only through `WEBRAIN_CHROME` (external executable), never by
+byte-patching signed Chrome. Gate: only pursue if E2/E3 prove a reproducible
+C++-level check that IP + CDP cannot satisfy.
+
+### E5 — Behavioral layer
+
+`human_path()` already randomizes mouse curves per seed. Extend only after
+E1–E3: typing cadence, scroll shapes, and inter-request dwell time keyed by a
+per-persona seed. Do not fake telemetry the browser doesn't emit.
+
