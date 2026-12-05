@@ -1,0 +1,91 @@
+<svg width="1160" height="210" viewBox="0 0 1160 210" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="t d">
+  <title id="t">Run it in four steps</title>
+  <desc id="d">webrain install downloads one browser engine, webrain doctor checks engines, CDP ports, the vault and MCP, webrain mcp serves the 19 tools over stdio or HTTP, and your agent calls one.</desc>
+  <style>
+    .pulse{transform-box:fill-box;transform-origin:center}
+    .flow{animation:flow 1.6s linear infinite}
+    .done{animation:done 12s linear infinite}
+    .courier{animation:go 12s linear infinite}
+    .s0 .fill{animation:f0 12s linear infinite}.s1 .fill{animation:f1 12s linear infinite}
+    .s2 .fill{animation:f2 12s linear infinite}.s3 .fill{animation:f3 12s linear infinite}
+    .s0 .pulse{animation:p0 12s ease-out infinite}.s1 .pulse{animation:p1 12s ease-out infinite}
+    .s2 .pulse{animation:p2 12s ease-out infinite}.s3 .pulse{animation:p3 12s ease-out infinite}
+    .s0 .lbl{animation:l0 12s linear infinite}.s1 .lbl{animation:l1 12s linear infinite}
+    .s2 .lbl{animation:l2 12s linear infinite}.s3 .lbl{animation:l3 12s linear infinite}
+    @keyframes flow{to{stroke-dashoffset:-24}}
+    @keyframes done{0%{stroke-dashoffset:1}66%,93%{stroke-dashoffset:0;opacity:1}98%,100%{stroke-dashoffset:0;opacity:0}}
+    @keyframes go{0%{transform:translateX(0);opacity:0}3%{opacity:1}64%{transform:translateX(920px);opacity:1}72%,100%{transform:translateX(920px);opacity:0}}
+    @keyframes f0{0%,0%{opacity:0}1.5%,93%{opacity:1}98%,100%{opacity:0}}
+    @keyframes p0{0%,0%{transform:scale(.6);opacity:0}1.5%{opacity:.85}10%,100%{transform:scale(2.4);opacity:0}}
+    @keyframes l0{0%,0%{fill-opacity:.5}1.5%,93%{fill-opacity:1}98%,100%{fill-opacity:.5}}
+    @keyframes f1{0%,22%{opacity:0}23.5%,93%{opacity:1}98%,100%{opacity:0}}
+    @keyframes p1{0%,22%{transform:scale(.6);opacity:0}23.5%{opacity:.85}32%,100%{transform:scale(2.4);opacity:0}}
+    @keyframes l1{0%,22%{fill-opacity:.5}23.5%,93%{fill-opacity:1}98%,100%{fill-opacity:.5}}
+    @keyframes f2{0%,44%{opacity:0}45.5%,93%{opacity:1}98%,100%{opacity:0}}
+    @keyframes p2{0%,44%{transform:scale(.6);opacity:0}45.5%{opacity:.85}54%,100%{transform:scale(2.4);opacity:0}}
+    @keyframes l2{0%,44%{fill-opacity:.5}45.5%,93%{fill-opacity:1}98%,100%{fill-opacity:.5}}
+    @keyframes f3{0%,66%{opacity:0}67.5%,93%{opacity:1}98%,100%{opacity:0}}
+    @keyframes p3{0%,66%{transform:scale(.6);opacity:0}67.5%{opacity:.85}76%,100%{transform:scale(2.4);opacity:0}}
+    @keyframes l3{0%,66%{fill-opacity:.5}67.5%,93%{fill-opacity:1}98%,100%{fill-opacity:.5}}
+    @media (prefers-reduced-motion: reduce){
+      .flow,.done,.courier,.fill,.pulse,.lbl{animation:none!important}
+      .fill{opacity:1}.done{stroke-dashoffset:0}.courier{opacity:0}.lbl{fill-opacity:1}.pulse{opacity:0}
+    }
+  </style>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1160" y2="210">
+      <stop stop-color="#0F2229"/><stop offset="1" stop-color="#15333C"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0" r="0.7">
+      <stop stop-color="#3B82F6" stop-opacity="0.22"/><stop offset="1" stop-color="#3B82F6" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="card"><rect width="1160" height="210" rx="26"/></clipPath>
+  </defs>
+
+  <g clip-path="url(#card)">
+    <rect width="1160" height="210" fill="url(#bg)"/>
+    <rect width="1160" height="210" fill="url(#glow)"/>
+
+    <line x1="120" y1="88" x2="1040" y2="88" stroke="#93c5fd" stroke-opacity=".28" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="1 11" class="flow"/>
+    <line x1="120" y1="88" x2="1040" y2="88" pathLength="1" stroke="#3B82F6" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 1" class="done"/>
+
+    <g class="s0">
+      <circle class="pulse" cx="120" cy="88" r="22" fill="none" stroke="#93c5fd" stroke-width="2"/>
+      <circle cx="120" cy="88" r="22" fill="#0F2229" stroke="#93c5fd" stroke-opacity=".35" stroke-width="2"/>
+      <circle class="fill" cx="120" cy="88" r="22" fill="#3B82F6"/>
+      <circle cx="120" cy="88" r="6" fill="#EEF3FF"/>
+      <text class="lbl" x="120" y="152" text-anchor="middle" font-family="ui-monospace,'SF Mono','JetBrains Mono','Cascadia Code',Menlo,Consolas,monospace" font-size="19" font-weight="700" fill="#93c5fd">webrain install</text>
+      <text x="120" y="176" text-anchor="middle" font-family="ui-rounded,'Segoe UI Variable Display','Segoe UI',system-ui,-apple-system,sans-serif" font-size="14" fill="#EEF3EF" fill-opacity=".7">one engine, one command</text>
+    </g>
+
+    <g class="s1">
+      <circle class="pulse" cx="427" cy="88" r="22" fill="none" stroke="#93c5fd" stroke-width="2"/>
+      <circle cx="427" cy="88" r="22" fill="#0F2229" stroke="#93c5fd" stroke-opacity=".35" stroke-width="2"/>
+      <circle class="fill" cx="427" cy="88" r="22" fill="#3B82F6"/>
+      <circle cx="427" cy="88" r="6" fill="#EEF3FF"/>
+      <text class="lbl" x="427" y="152" text-anchor="middle" font-family="ui-monospace,'SF Mono','JetBrains Mono','Cascadia Code',Menlo,Consolas,monospace" font-size="19" font-weight="700" fill="#93c5fd">webrain doctor</text>
+      <text x="427" y="176" text-anchor="middle" font-family="ui-rounded,'Segoe UI Variable Display','Segoe UI',system-ui,-apple-system,sans-serif" font-size="14" fill="#EEF3EF" fill-opacity=".7">engines &#183; CDP &#183; vault &#183; MCP</text>
+    </g>
+
+    <g class="s2">
+      <circle class="pulse" cx="733" cy="88" r="22" fill="none" stroke="#93c5fd" stroke-width="2"/>
+      <circle cx="733" cy="88" r="22" fill="#0F2229" stroke="#93c5fd" stroke-opacity=".35" stroke-width="2"/>
+      <circle class="fill" cx="733" cy="88" r="22" fill="#3B82F6"/>
+      <circle cx="733" cy="88" r="6" fill="#EEF3FF"/>
+      <text class="lbl" x="733" y="152" text-anchor="middle" font-family="ui-monospace,'SF Mono','JetBrains Mono','Cascadia Code',Menlo,Consolas,monospace" font-size="19" font-weight="700" fill="#93c5fd">webrain mcp</text>
+      <text x="733" y="176" text-anchor="middle" font-family="ui-rounded,'Segoe UI Variable Display','Segoe UI',system-ui,-apple-system,sans-serif" font-size="14" fill="#EEF3EF" fill-opacity=".7">stdio, or --http 9223</text>
+    </g>
+
+    <g class="s3">
+      <circle class="pulse" cx="1040" cy="88" r="22" fill="none" stroke="#34d399" stroke-width="2"/>
+      <circle cx="1040" cy="88" r="22" fill="#0F2229" stroke="#93c5fd" stroke-opacity=".35" stroke-width="2"/>
+      <circle class="fill" cx="1040" cy="88" r="22" fill="#34d399"/>
+      <circle cx="1040" cy="88" r="6" fill="#0B1E15"/>
+      <text class="lbl" x="1040" y="152" text-anchor="middle" font-family="ui-monospace,'SF Mono','JetBrains Mono','Cascadia Code',Menlo,Consolas,monospace" font-size="19" font-weight="700" fill="#34d399">your agent</text>
+      <text x="1040" y="176" text-anchor="middle" font-family="ui-rounded,'Segoe UI Variable Display','Segoe UI',system-ui,-apple-system,sans-serif" font-size="14" fill="#EEF3EF" fill-opacity=".7">19 tools, any prompt</text>
+    </g>
+
+    <g class="courier"><rect x="106" y="78" width="28" height="20" rx="4" fill="#EEF3FF" stroke="#8aa39a" stroke-width="1.2"/><path d="M108 80 L120 88.5 L132 80" fill="none" stroke="#8aa39a" stroke-width="1.4"/></g>
+  </g>
+  <rect x=".5" y=".5" width="1159" height="209" rx="25.5" stroke="#3B82F6" stroke-opacity=".16"/>
+</svg>

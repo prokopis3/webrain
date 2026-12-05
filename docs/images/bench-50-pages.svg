@@ -1,0 +1,213 @@
+<svg width="1160" height="480" viewBox="0 0 1160 480" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="t d">
+  <title id="t">50 pages, full extraction: wall time and memory per backend</title>
+  <desc id="d">Top panel: a race replayed from the measured run. Local obscura with 6 tabs finishes at 10.5 seconds, local Chrome at 11.7, one-tab obscura at 23.9, Lightpanda Cloud at 36.9 and cloud Chrome at 37.6. Every bar grows at the same rate, so its length is its wall time. Bottom panel: working set for the same runs, 951 to 1001 MB for Chrome across 14 processes with a 257.6 MB peak process, 517 to 582 MB for obscura with an 83.4 MB peak process.</desc>
+  <style>
+    .scene{animation:scene 12s ease-out infinite}
+    .b{transform-box:fill-box;transform-origin:left center}
+    .b1{animation:b1 12s linear infinite}.b2{animation:b2 12s linear infinite}
+    .b3{animation:b3 12s linear infinite}.b4{animation:b4 12s linear infinite}
+    .b5{animation:b5 12s linear infinite}
+    .v1{animation:v1 12s ease-out infinite}.v2{animation:v2 12s ease-out infinite}
+    .v3{animation:v3 12s ease-out infinite}.v4{animation:v4 12s ease-out infinite}
+    .v5{animation:v5 12s ease-out infinite}
+    .win{animation:win 12s ease-out infinite}
+    .m1{animation:m1 12s linear infinite}.m2{animation:m2 12s linear infinite}
+    .w1{animation:w1 12s ease-out infinite}.w2{animation:w2 12s ease-out infinite}
+    .m1,.m2{transform-box:fill-box;transform-origin:left center}
+    @keyframes scene{0%{opacity:0}1.5%,95%{opacity:1}100%{opacity:0}}
+    @keyframes m1{0%,58%{transform:scaleX(0)}70%,100%{transform:scaleX(1)}}
+    @keyframes m2{0%,58%{transform:scaleX(0)}65%,100%{transform:scaleX(1)}}
+    @keyframes w1{0%,70%{opacity:0}72%,100%{opacity:1}}
+    @keyframes w2{0%,65%{opacity:0}67%,100%{opacity:1}}
+    @keyframes b1{0%,2%{transform:scaleX(0)}15.96%,100%{transform:scaleX(1)}}
+    @keyframes b2{0%,2%{transform:scaleX(0)}17.56%,100%{transform:scaleX(1)}}
+    @keyframes b3{0%,2%{transform:scaleX(0)}33.78%,100%{transform:scaleX(1)}}
+    @keyframes b4{0%,2%{transform:scaleX(0)}51.07%,100%{transform:scaleX(1)}}
+    @keyframes b5{0%,2%{transform:scaleX(0)}52%,100%{transform:scaleX(1)}}
+    @keyframes v1{0%,15.9%{opacity:0}17.5%,100%{opacity:1}}
+    @keyframes v2{0%,17.5%{opacity:0}19%,100%{opacity:1}}
+    @keyframes v3{0%,33.7%{opacity:0}35%,100%{opacity:1}}
+    @keyframes v4{0%,51%{opacity:0}52%,100%{opacity:1}}
+    @keyframes v5{0%,51.9%{opacity:0}53%,100%{opacity:1}}
+    @keyframes win{0%,52%{opacity:0}54%,90%{opacity:1}96%,100%{opacity:0}}
+    @media (prefers-reduced-motion: reduce){
+      .scene,.b1,.b2,.b3,.b4,.b5,.v1,.v2,.v3,.v4,.v5,.win,.m1,.m2,.w1,.w2{animation:none!important}
+      .b,.m1,.m2{transform:none}.win{opacity:0}
+    }
+  </style>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1160" y2="480">
+      <stop stop-color="#0e0e11"/><stop offset="1" stop-color="#0a0a0c"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(210 0) rotate(18) scale(520)">
+      <stop stop-color="#3B82F6" stop-opacity="0.16"/><stop offset="1" stop-color="#3B82F6" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="win-bar" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#3B82F6"/><stop offset="1" stop-color="#60A5FA"/>
+    </linearGradient>
+    <clipPath id="card"><rect width="1160" height="480" rx="26"/></clipPath>
+  </defs>
+
+  <g clip-path="url(#card)">
+    <rect width="1160" height="480" fill="url(#bg)"/>
+    <rect width="1160" height="480" fill="url(#glow)"/>
+
+    <g class="scene">
+      <text x="34" y="44" font-family="ui-rounded,'Segoe UI Variable Display','Segoe UI',system-ui,-apple-system,sans-serif" font-size="19" font-weight="600" fill="#f5f5f4">50 pages, full extraction</text>
+      <text x="1126" y="44" text-anchor="end" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace" font-size="12" fill="#71717a">wall time, lower is better</text>
+      <line x1="34" y1="60" x2="1126" y2="60" stroke="#ffffff" stroke-opacity="0.07"/>
+
+      <!-- lane 1 · local obscura, 6 tabs · 10.5 s -->
+      <g transform="translate(30,84)">
+        <circle cx="12" cy="12" r="10" stroke="#a1a1aa" stroke-width="1.4"/>
+        <g stroke="#a1a1aa" stroke-width="1.4" stroke-linecap="round">
+          <line x1="12" y1="12" x2="12" y2="3.6"/>
+          <line x1="12" y1="12" x2="12" y2="3.6" transform="rotate(60 12 12)"/>
+          <line x1="12" y1="12" x2="12" y2="3.6" transform="rotate(120 12 12)"/>
+          <line x1="12" y1="12" x2="12" y2="3.6" transform="rotate(180 12 12)"/>
+          <line x1="12" y1="12" x2="12" y2="3.6" transform="rotate(240 12 12)"/>
+          <line x1="12" y1="12" x2="12" y2="3.6" transform="rotate(300 12 12)"/>
+        </g>
+        <circle cx="12" cy="12" r="3.2" fill="#a1a1aa"/>
+      </g>
+      <text x="66" y="101" font-family="ui-rounded,'Segoe UI Variable Display','Segoe UI',system-ui,-apple-system,sans-serif" font-size="15" fill="#f5f5f4">obscura<tspan fill="#71717a"> · 6 tabs, local</tspan></text>
+      <rect x="340" y="89" width="580" height="14" rx="7" fill="#1b1b20"/>
+      <rect class="b b1" x="340" y="89" width="152" height="14" rx="7" fill="url(#win-bar)"/>
+      <g class="v1">
+        <text x="504" y="101" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace" font-size="14" font-weight="700" fill="#f5f5f4">10.5 s</text>
+        <text x="556" y="101" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace" font-size="12" fill="#71717a">4.74 pages/s</text>
+        <rect x="654" y="88" width="64" height="18" rx="9" fill="#34d399" fill-opacity="0.12" stroke="#34d399" stroke-opacity="0.35"/>
+        <text x="686" y="101" text-anchor="middle" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace" font-size="11" fill="#34d399">fastest</text>
+      </g>
+
+      <!-- lane 2 · local Chrome, 6 tabs · 11.7 s -->
+      <g transform="translate(30,128)">
+        <path d="M12 12 L3.34 7 A10 10 0 0 1 20.66 7 Z" fill="#EA4335"/>
+        <path d="M12 12 L20.66 7 A10 10 0 0 1 12 22 Z" fill="#34A853"/>
+        <path d="M12 12 L12 22 A10 10 0 0 1 3.34 7 Z" fill="#FBBC05"/>
+        <circle cx="12" cy="12" r="4.6" fill="#ffffff"/>
+        <circle cx="12" cy="12" r="3.2" fill="#4285F4"/>
+      </g>
+      <text x="66" y="145" font-family="ui-rounded,'Segoe UI Variable Display','Segoe UI',system-ui,-apple-system,sans-serif" font-size="15" fill="#f5f5f4">Chrome<tspan fill="#71717a"> · 6 tabs, local</tspan></text>
+      <rect x="340" y="133" width="580" height="14" rx="7" fill="#1b1b20"/>
+      <rect class="b b2" x="340" y="133" width="170" height="14" rx="7" fill="#a1a1aa"/>
+      <g class="v2">
+        <text x="522" y="145" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace" font-size="14" font-weight="700" fill="#e4e4e7">11.7 s</text>
+        <text x="574" y="145" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace" font-size="12" fill="#71717a">4.26 pages/s</text>
+      </g>
+
+      <!-- lane 3 · obscura, one tab (serial reference) · 23.9 s -->
+      <g transform="translate(30,172)">
+        <circle cx="12" cy="12" r="10" stroke="#52525b" stroke-width="1.4"/>
+        <g stroke="#52525b" stroke-width="1.4" stroke-linecap="round">
+          <line x1="12" y1="12" x2="12" y2="3.6"/>
+          <line x1="12" y1="12" x2="12" y2="3.6" transform="rotate(60 12 12)"/>
+          <line x1="12" y1="12" x2="12" y2="3.6" transform="rotate(120 12 12)"/>
+          <line x1="12" y1="12" x2="12" y2="3.6" transform="rotate(180 12 12)"/>
+          <line x1="12" y1="12" x2="12" y2="3.6" transform="rotate(240 12 12)"/>
+          <line x1="12" y1="12" x2="12" y2="3.6" transform="rotate(300 12 12)"/>
+        </g>
+        <circle cx="12" cy="12" r="3.2" fill="#52525b"/>
+      </g>
+      <text x="66" y="189" font-family="ui-rounded,'Segoe UI Variable Display','Segoe UI',system-ui,-apple-system,sans-serif" font-size="15" fill="#a1a1aa">obscura<tspan fill="#52525b"> · 1 tab, serial</tspan></text>
+      <rect x="340" y="177" width="580" height="14" rx="7" fill="#1b1b20"/>
+      <rect class="b b3" x="340" y="177" width="347" height="14" rx="7" fill="#71717a"/>
+      <g class="v3">
+        <text x="699" y="189" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace" font-size="14" font-weight="700" fill="#a1a1aa">23.9 s</text>
+        <text x="751" y="189" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace" font-size="12" fill="#52525b">2.10 pages/s</text>
+      </g>
+
+      <!-- lane 4 · Lightpanda Cloud · 36.9 s -->
+      <g transform="translate(30,216)">
+        <circle cx="4.8" cy="6.4" r="3.6" fill="#F6F5EC"/>
+        <circle cx="19.2" cy="6.4" r="3.6" fill="#F6F5EC"/>
+        <circle cx="12" cy="13" r="9" fill="#F6F5EC"/>
+        <ellipse cx="8.6" cy="11.6" rx="2.1" ry="2.5" fill="#0B0F12"/>
+        <ellipse cx="15.4" cy="11.6" rx="2.1" ry="2.5" fill="#0B0F12"/>
+        <ellipse cx="12" cy="17" rx="1.5" ry="1.1" fill="#0B0F12"/>
+      </g>
+      <text x="66" y="233" font-family="ui-rounded,'Segoe UI Variable Display','Segoe UI',system-ui,-apple-system,sans-serif" font-size="15" fill="#a1a1aa">lightpanda<tspan fill="#52525b"> · cloud</tspan></text>
+      <rect x="340" y="221" width="580" height="14" rx="7" fill="#1b1b20"/>
+      <rect class="b b4" x="340" y="221" width="535" height="14" rx="7" fill="#52525b"/>
+      <g class="v4">
+        <text x="887" y="233" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace" font-size="14" font-weight="700" fill="#a1a1aa">36.9 s</text>
+        <text x="939" y="233" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace" font-size="12" fill="#52525b">1.36 pages/s</text>
+      </g>
+
+      <!-- lane 5 · Chrome on Lightpanda Cloud · 37.6 s -->
+      <g transform="translate(30,260)" opacity="0.75">
+        <path d="M12 12 L3.34 7 A10 10 0 0 1 20.66 7 Z" fill="#EA4335"/>
+        <path d="M12 12 L20.66 7 A10 10 0 0 1 12 22 Z" fill="#34A853"/>
+        <path d="M12 12 L12 22 A10 10 0 0 1 3.34 7 Z" fill="#FBBC05"/>
+        <circle cx="12" cy="12" r="4.6" fill="#ffffff"/>
+        <circle cx="12" cy="12" r="3.2" fill="#4285F4"/>
+      </g>
+      <text x="66" y="277" font-family="ui-rounded,'Segoe UI Variable Display','Segoe UI',system-ui,-apple-system,sans-serif" font-size="15" fill="#a1a1aa">Chrome<tspan fill="#52525b"> · cloud</tspan></text>
+      <rect x="340" y="265" width="580" height="14" rx="7" fill="#1b1b20"/>
+      <rect class="b b5" x="340" y="265" width="545" height="14" rx="7" fill="#4b4b53"/>
+      <g class="v5">
+        <text x="897" y="277" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace" font-size="14" font-weight="700" fill="#71717a">37.6 s</text>
+        <text x="949" y="277" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace" font-size="12" fill="#52525b">1.33 pages/s</text>
+      </g>
+
+      <g class="win">
+        <circle cx="42" cy="96" r="15" stroke="#34d399" stroke-width="1.4" stroke-opacity="0.55"/>
+      </g>
+
+      <line x1="34" y1="298" x2="1126" y2="298" stroke="#ffffff" stroke-opacity="0.07"/>
+
+      <text x="34" y="330" font-family="ui-rounded,'Segoe UI Variable Display','Segoe UI',system-ui,-apple-system,sans-serif" font-size="17" font-weight="600" fill="#f5f5f4">memory, same 50-page runs</text>
+      <text x="1126" y="330" text-anchor="end" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace" font-size="12" fill="#71717a">working set, every process</text>
+
+      <!-- memory · Chrome, 14 processes, 951-1001 MB, 257.6 MB peak process -->
+      <g transform="translate(30,356)">
+        <path d="M12 12 L3.34 7 A10 10 0 0 1 20.66 7 Z" fill="#EA4335"/>
+        <path d="M12 12 L20.66 7 A10 10 0 0 1 12 22 Z" fill="#34A853"/>
+        <path d="M12 12 L12 22 A10 10 0 0 1 3.34 7 Z" fill="#FBBC05"/>
+        <circle cx="12" cy="12" r="4.6" fill="#ffffff"/>
+        <circle cx="12" cy="12" r="3.2" fill="#4285F4"/>
+      </g>
+      <text x="66" y="373" font-family="ui-rounded,'Segoe UI Variable Display','Segoe UI',system-ui,-apple-system,sans-serif" font-size="15" fill="#f5f5f4">Chrome<tspan fill="#71717a"> · 14 processes</tspan></text>
+      <rect x="340" y="361" width="580" height="14" rx="7" fill="#1b1b20"/>
+      <g class="m1">
+        <rect x="340" y="361" width="501" height="14" rx="7" fill="#a1a1aa"/>
+        <rect x="841" y="361" width="27" height="14" rx="7" fill="#a1a1aa" fill-opacity="0.4"/>
+      </g>
+      <g class="w1">
+        <text x="880" y="373" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace" font-size="14" font-weight="700" fill="#e4e4e7">951–1,001 MB</text>
+        <text x="992" y="373" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace" font-size="12" fill="#71717a">peak 257.6</text>
+      </g>
+
+      <!-- memory · obscura, 14 processes, 517-582 MB, 83.4 MB peak process -->
+      <g transform="translate(30,400)">
+        <circle cx="12" cy="12" r="10" stroke="#a1a1aa" stroke-width="1.4"/>
+        <g stroke="#a1a1aa" stroke-width="1.4" stroke-linecap="round">
+          <line x1="12" y1="12" x2="12" y2="3.6"/>
+          <line x1="12" y1="12" x2="12" y2="3.6" transform="rotate(60 12 12)"/>
+          <line x1="12" y1="12" x2="12" y2="3.6" transform="rotate(120 12 12)"/>
+          <line x1="12" y1="12" x2="12" y2="3.6" transform="rotate(180 12 12)"/>
+          <line x1="12" y1="12" x2="12" y2="3.6" transform="rotate(240 12 12)"/>
+          <line x1="12" y1="12" x2="12" y2="3.6" transform="rotate(300 12 12)"/>
+        </g>
+        <circle cx="12" cy="12" r="3.2" fill="#a1a1aa"/>
+      </g>
+      <text x="66" y="417" font-family="ui-rounded,'Segoe UI Variable Display','Segoe UI',system-ui,-apple-system,sans-serif" font-size="15" fill="#f5f5f4">obscura<tspan fill="#71717a"> · 14 processes</tspan></text>
+      <rect x="340" y="405" width="580" height="14" rx="7" fill="#1b1b20"/>
+      <g class="m2">
+        <rect x="340" y="405" width="272" height="14" rx="7" fill="#60a5fa"/>
+        <rect x="612" y="405" width="35" height="14" rx="7" fill="#60a5fa" fill-opacity="0.4"/>
+      </g>
+      <g class="w2">
+        <text x="659" y="417" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace" font-size="14" font-weight="700" fill="#f5f5f4">517–582 MB</text>
+        <text x="771" y="417" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace" font-size="12" fill="#71717a">peak 83.4</text>
+        <rect x="886" y="404" width="92" height="18" rx="9" fill="#34d399" fill-opacity="0.12" stroke="#34d399" stroke-opacity="0.35"/>
+        <text x="932" y="417" text-anchor="middle" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace" font-size="11" fill="#34d399">1.8× lighter</text>
+      </g>
+
+      <line x1="34" y1="442" x2="1126" y2="442" stroke="#ffffff" stroke-opacity="0.07"/>
+      <text x="34" y="464" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace" font-size="11" fill="#71717a">~10.5 KB JSON per page · Cloudflare-gated origin · single run, warm HTTP cache</text>
+      <text x="1126" y="464" text-anchor="end" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace" font-size="11" fill="#71717a">i5-12600K · 31.8 GB · bars grow at one rate, so length is the value</text>
+    </g>
+  </g>
+  <rect x=".5" y=".5" width="1159" height="479" rx="25.5" stroke="#3B82F6" stroke-opacity="0.14"/>
+</svg>

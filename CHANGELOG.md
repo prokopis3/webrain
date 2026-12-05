@@ -74,6 +74,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   candidates, install cache) with two literals swapped, so a discovery fix reached one
   engine only; both call `find_engine` now. The per-conversation upserts behind
   `save_context` and `save_settings` share `save_body` for the same reason.
+- **docs: the setup and benchmark sections show the run instead of describing it.** Two
+  CSS-animated SVGs render as plain `<img>` — `docs/images/run-flow.svg` (7 KB) for the
+  four `Run it` steps, and `docs/images/bench-50-pages.svg` (15 KB) in place of the ASCII
+  bar chart. In the benchmark card the five wall times grow at one rate, so a bar's length
+  *is* its wall time, and the same card carries the working-set panel (951–1,001 MB Chrome
+  vs 517–582 MB obscura). No GIF, no script, no webfont; `prefers-reduced-motion` falls
+  back to the finished frame rather than a blank one.
 
 ### Performance
 

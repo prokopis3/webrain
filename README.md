@@ -155,6 +155,10 @@ webrain mcp              # 3. MCP over stdio (VS Code, Claude, Cursor, …)
 webrain mcp --http 9223  #    …or HTTP on http://127.0.0.1:9223/mcp
 ```
 
+<p align="center">
+  <img src="docs/images/run-flow.svg" alt="Four steps in order: webrain install downloads one engine, webrain doctor checks engines, CDP ports, the vault and MCP, webrain mcp serves the 19 tools over stdio or HTTP, and your agent calls one" width="100%">
+</p>
+
 Register that server in your client (see *Marketplace / IDE Plugins* below), then
 just ask: **“scrape every product title and price from <url>”**.
 
@@ -534,14 +538,9 @@ are theirs, not ours, and are kept that way in
 | **Lightpanda Cloud `browser=chrome`** | 5 connections | 37.6 s | 1.33 pages/s | 3.36 s | 889 KB |
 | local obscura 0.2.7 (serial reference) | 1 tab | 23.9 s | 2.10 pages/s | **0.46 s** | 873 KB |
 
-```text
-wall time, lower is better (50 pages, full extraction)
-local obscura K=6  ██████████                       10.5 s   ← fastest
-local Chrome  K=6  ███████████                      11.7 s
-local obscura K=1  ███████████████████████          23.9 s   (serial)
-cloud lightpanda   ████████████████████████████████████ 36.9 s
-cloud chrome       ██████████████████████████████████████ 37.6 s
-```
+<p align="center">
+  <img src="docs/images/bench-50-pages.svg" alt="50 pages, full extraction: local obscura with 6 tabs finishes in 10.5 seconds and 517-582 MB, local Chrome in 11.7 seconds and 951-1001 MB, one-tab obscura in 23.9, Lightpanda Cloud in 36.9 and cloud Chrome in 37.6 seconds" width="100%">
+</p>
 
 ¹ Payload is the full-extraction JSON from the 1-tab run; the 6-tab wall uses the same page-load path with a compact JSON-LD read (full extraction adds <0.1 s/page). Recipe content is byte-for-byte identical across engines (0/50 field mismatches).
 
