@@ -2447,6 +2447,15 @@ impl CdpBackend {
             .context("Failed to decode screenshot base64")
     }
 
+    /// Ask the endpoint to close itself (`Browser.close`). Used by the
+    /// conformance probe's persistence check: a graceful exit flushes cookies
+    /// and localStorage, which a SIGKILL may not.
+    pub async fn close_browser(&self) -> anyhow::Result<()> {
+        self.send_cmd_with(None, "Browser.close", json!({}))
+            .await
+            .map(|_| ())
+    }
+
     /// Route this browser's downloads into `dir`. Tries the browser-level
     /// command first (Chromium 111+), then the page-level one older engines
     /// implement. An engine that supports neither returns Err; callers report
