@@ -2910,10 +2910,9 @@ async fn call_extract(backend: &CdpBackend, name: &str, args: &Value) -> Value {
             // Callers hold viewport rects (getBoundingClientRect / click_coords). The
             // capture API is document-space, so one add of the scroll offsets is the
             // whole conversion — skipping it shifts every clip by scrollY.
-            if let (Some(c), Some("viewport")) = (
-                clip,
-                args.get("clip_space").and_then(|v| v.as_str()),
-            ) {
+            if let (Some(c), Some("viewport")) =
+                (clip, args.get("clip_space").and_then(|v| v.as_str()))
+            {
                 if let Ok(scroll) = backend.evaluate("[scrollX, scrollY]").await {
                     let arr = scroll.as_array().cloned().unwrap_or_default();
                     let sx = arr.first().and_then(|v| v.as_f64()).unwrap_or(0.0);
