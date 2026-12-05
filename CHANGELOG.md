@@ -7,6 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`engine-conformance` example: one endpoint, pass/skip/fail per capability.**
+  `webrain-core/examples/engine-conformance.rs` reads `CDP_URL`, serves a
+  deterministic local fixture (relative script, stylesheet, 7x5 image, load-time
+  console errors) and prints a markdown table. A missing engine capability —
+  layout-disabled screenshots, a refused `file://` page, a single target — is a
+  skip rather than a failure, which is what makes the report usable as the gate
+  for adding an engine.
+  for adding an engine. The probe also covers trusted clicking through overlapping
+  elements, cookie set → reload → page-visible, a two-phase profile-restart check
+  (`CF_RESUME=1`), browser downloads into a temp dir, challenge detection on a
+  deterministic gated fixture, and timezone/locale readback. Interactive
+  challenge solving and proxy coherence remain explicit manual rows (local
+  fixtures bypass proxies, and no fixture can solve a real challenge).
+- **Moli documented as an externally started CDP engine.** No managed install or
+  launch: `moli serve -p <port> [--lazy] [--resource]` plus `CDP_URL`. The docs
+  state the three flags that decide what works (`--mock` default, `--lazy` for
+  pixels and coordinates, `--resource` for images/media), the 1.1.29 local-file
+  and SPA-mount findings, the 9222 port collision and the Windows TEMP
+  requirement.
+- **skills: cross-origin OOPIF recipe.** `webrain_eval_in_frame` returning
+  `null` on a real iframe means an out-of-process frame with its own CDP target.
+  `pick:"largest"` selects the challenge frame directly on current builds; the
+  workflows keep the manual path — attach to that target's websocket — for older
+  builds, together with the three coordinate spaces and a scroll-staleness
+  warning from a live run.
+- **ADR-006: Chrome anti-detect is CDP control, not binary patching.** Records
+  why the Rust binary drives real Chrome over CDP (no chromedriver, no
+  `Runtime.enable`, no forged UA) and which anti-detect direction is worth
+  engineering. It now ends with a ranked experiment list — E1 exit reputation vs
+  fingerprint, E2 identity coherence, E3 CDP protocol leaks — so the next
+  anti-detect investment is chosen from measurements instead of guesswork.
+- **Engine conformance measured on Obscura and Lightpanda.** Obscura v0.2.7
+  (render+stealth, `--allow-private-network --allow-file-access`) scores 18
+  passed / 6 skipped / 0 failed; Lightpanda 1.0.0-nightly.5816 (WSL) scores 10
+  passed / 14 skipped / 0 failed. The skips name the gaps: no
+  `Emulation.setTimezoneOverride` on either engine, no stylesheet cascade and no
+  page text on Lightpanda, placeholder screenshots (that build predates 1.0.6),
+  no downloads, single target (Lightpanda). The probe reaches an engine in
+  another VM/container through `CF_FIXTURE_URL`. Chrome for Testing 151 is the
+  baseline at 20 passed / 4 skipped / 0 failed with timezone and locale
+  emulation on.
+
 ### Changed
 
 - **Release builds are LTO'd across crates into one codegen unit.** `[profile.release]`
@@ -22,6 +66,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`RUSTFLAGS="-C target-cpu=native"`). There is nothing hand-vectorisable in the
   crate anyway — extraction is serde_json/regex, and the heavy work (parse, layout,
   paint) happens inside Chrome, out of process.
+
+### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
 
 ## [0.23.0] - 2026-12-05
 

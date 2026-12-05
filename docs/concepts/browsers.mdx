@@ -70,6 +70,82 @@ CDP endpoint directly:
 { "op": "extract", "urls": ["..."], "cdp_urls": ["http://127.0.0.1:9222"] }
 ```
 
+## Moli (external CDP)
+
+Moli is a Rust headless browser that speaks CDP, WebDriver Classic and WebDriver
+BiDi. Webrain uses it as an **externally started CDP endpoint** — there is no
+`webrain install --engine moli` and no managed launch. Start it yourself and
+point WebRain at it:
+
+```bash
+moli serve -p 9300 --lazy --resource          # layout on demand + images/fonts/media
+CDP_URL=http://127.0.0.1:9300 webrain mcp --http 9223
+
+moli serve -p 9301                            # default: mock layout, no paint
+```
+
+Three flags decide what works, and they are easy to get wrong:
+
+- **`--lazy`** turns on on-demand layout: real geometry, screenshots and PDF.
+  Without it the layout policy is `--mock` (deterministic compatibility
+  geometry, `offsetParent` is null for every element) and
+  `Page.captureScreenshot` answers an explicit
+  `renderer layout is disabled; start Moli with --lazy or --realtime` error
+  rather than returning a blank image.
+- **`--resource`** fetches the optional resource families (images, fonts, audio,
+  video, media, text tracks). Without it an `<img>` reports `complete` with
+  `naturalWidth = 0` — it looks loaded and is not.
+- **`--layout`** was the 1.1.25-era spelling. Moli 1.1.29's `serve --help` lists
+  `--mock`, `--lazy` (or `MOLI_LAYOUT`) and the experimental `--realtime`, so
+  update notes that still say `--layout`.
+
+Verified with WebRain 0.22.0 against Moli 1.1.29 on Windows:
+
+- `file://` navigation opens (1.1.25 refused it without an explicitly granted
+  browser capability) and relative script, stylesheet and image load. Without
+  `--resource` the image is the only thing missing.
+- DuckDuckGo's results page mounts in both modes (10 results, 56 body children,
+  187 React nodes); the 1.1.25 "SPA does not paint" finding no longer applies to
+  data/bundle mounting.
+- Click, type, file input (`DOM.setFileInputFiles`), console capture, a11y tree,
+  `Page.printToPDF`, cookies and parallel tabs all work. Coordinate work needs
+  `--lazy`.
+- The **default mock layout does not hit-test z-order**: a trusted click at a
+  covered element's centre lands on the element by DOM order, not the topmost
+  element. Data extraction is fine on mock; coordinate work, overlapping
+  widgets and screenshots need `--lazy`.
+- Two operational notes: `moli serve` defaults to port **9222**, the same port
+  Chrome uses for debugging, so always pass `-p`; and on Windows under a
+  restricted shell it fails with
+  `failed to create temporary browser storage directory: Access is denied`
+  unless `TEMP`/`TMP` points at a writable directory.
+
+Treat any capability error as an engine limitation, not a bug in the workflow:
+route screenshots to `--lazy`, optional resources to `--resource`, protected
+pages to real Chrome. `cargo run --release --example engine-conformance` runs
+one endpoint through a fixed local fixture and reports pass/skip/fail per
+capability, so a missing capability shows up as a skip. It covers the paths
+this integration round cares about: `wait_selector` navigation, relative
+assets, load-time console capture, layout-gated screenshots, browser downloads
+into a temp dir, trusted clicking through overlapping elements, cookie set →
+reload → page-visible, challenge detection against a deterministic gated
+fixture, timezone and locale readback, and a two-phase restart-persistence
+check (`CF_RESUME=1 CF_MARKER=<marker>` against an endpoint restarted on the
+same profile directory; phase one can pass `CF_ARM_CLOSE=1` to close the
+endpoint gracefully and flush the marker before the restart). Interactive challenge solving and proxy coherence stay
+manual rows: a fixture cannot solve a real challenge, and localhost fixtures
+bypass proxies. For proxy coherence, start the endpoint behind the proxy, set
+`WEBRAIN_TZ`/`WEBRAIN_LOCALE` to the exit IP's values, and read the timezone and
+locale rows back. Engines that run outside the host (lightpanda in WSL or
+Docker, a remote obscura) need `CF_FIXTURE_URL` pointed at a fixture server they
+can reach; engines that refuse loopback by default (obscura's SSRF guard) need
+`--allow-private-network` and, for `file://`, `--allow-file-access` — otherwise
+the affected rows come back as skips carrying the engine's own message. The row
+set is also the shape of the `caps()` flags we want before a managed launch:
+screenshots/PDF, parallel tabs, trusted input, stylesheet awareness, downloads,
+geo emulation and challenge detection, so a hosted engine can be rejected at
+startup instead of failing mid-workflow.
+
 ## lightpanda vs obscura for batches
 
 - **obscura** opens N parallel tabs — `concurrency` is real overlap.
