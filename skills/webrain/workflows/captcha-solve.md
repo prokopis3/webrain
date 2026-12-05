@@ -60,6 +60,16 @@ hCaptcha / Turnstile). Claim it first:
    `mouseMoved` first so the widget registers it).
 4. Wait 3-4s → token (Step 0) or the challenge popup opens.
 
+> **OOPIF check — do this before Step 2.** If the widget's iframe `src` matches
+> but `webrain_eval_in_frame` returns `null`, or a main-page trusted click does
+> nothing, the frame is a **cross-origin OOPIF** (a separate CDP `iframe`
+> target). Do not conclude the widget is absent. List
+> `http://127.0.0.1:<port>/json/list`, select the `type:"iframe"` target, and
+> evaluate/click **inside that target** — coords are iframe-local. Full recipe
+> and the three coordinate spaces: `references/oopif-websocket.md`. Always
+> re-read `scrollY` + the iframe rect immediately before clicking; a reload that
+> changes scroll makes a stale y-coordinate hit a different field.
+
 ## Step 2 — Interpret the challenge with vision (ONE scaled shot)
 `webrain_vision op=ask` on the puzzle frame rect (clip x,y,w,h) **with
 `scale: 2`** (see Step 3 for why 2, not 3). Ask for the ACTION + NUMBERS:Clip coords are **viewport** coords — the same space as
@@ -99,7 +109,9 @@ Reply ONLY: OBJECT: <object> | 1:YES | 2:NO | ... | 9:NO"
      batches of ≤3 tiles.
 2. **Click coordinates come from GEOMETRY, not the model's pixels.** Read the
    exact grid + verify rects from inside the cross-origin frame with
-   `webrain_eval_in_frame` (the only tool that crosses the origin boundary):
+   `webrain_eval_in_frame` (in-process frames only — if it returns `null`, the
+   frame is an OOPIF: use its own target WebSocket per
+   `references/oopif-websocket.md`):
 ```
 webrain_eval_in_frame { url_contains: "bframe", js: <puzzle-geometry JS below> }
 ```
@@ -176,8 +188,15 @@ Do what the vision says: type an answer, click a control, wait. Poll token.
   tiles) or explicit handle/target coords; raw (x,y) estimates are unreliable.
 - **Never use `webrain_batch` for the clicks** — its `interact` is JS-only
   (`eval_session`), so it CANNOT trusted-click the cross-origin widget; use
-  `webrain_interact click_coords` (or `webrain_eval_in_frame` to read exact
-  widget geometry first).
+  `webrain_interact click_coords` (or the iframe target's own WebSocket for an
+  OOPIF) after reading exact geometry.
+- **Treating `eval_in_frame => null` as "no iframe"** — a cross-origin OOPIF
+  lives in a separate CDP target; list `/json/list`, attach to the `iframe`
+  target, and evaluate/click there. Main-page clicks do not reliably cross it.
+- **Reusing screenshot coordinates across a scroll/reload** — `scrollY` can move
+  the widget between frames (a live run: 307 → 90 made the verify click hit the
+  password field). Re-read `scrollY` and `getBoundingClientRect()` immediately
+  before every click; never mix full-page/document coords with viewport coords.
 - **Trusting `webrain_vision op=index` to identify puzzle tiles** — index tiles
   the whole PAGE (misaligned + slow); use `op=ask` on the puzzle frame.
 - **Cropping/classifying tiny raw tiles** — a ~100px crop is too small for the

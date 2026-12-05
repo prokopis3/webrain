@@ -31,6 +31,10 @@ The challenge is part of the browser's page state. Profile + session + cookies
   browser.
 - No Python sidecar. Interactive Turnstile/hCaptcha the native path can't claim
   need a human in the headed browser.
+- **Cross-origin OOPIF widgets:** if `webrain_eval_in_frame` returns `null` but
+  the iframe exists, the frame is a separate CDP target. Attach to its
+  `webSocketDebuggerUrl` (`/json/list`, `type:"iframe"`) and evaluate/click
+  inside it; see `references/oopif-websocket.md`.
 
 ## 5. Execute
 When `challenge != null`:

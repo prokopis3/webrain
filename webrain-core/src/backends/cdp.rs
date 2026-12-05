@@ -3360,6 +3360,110 @@ impl BrowserBackend for CdpBackend {
         Ok(result.get("result").and_then(|r| r.get("value")).cloned())
     }
 
+    /// `eval_in_frame` for **out-of-process** iframes (OOPIFs), which the local
+    /// `Page.getFrameTree` lookup can never see: cross-origin widgets (hCaptcha,
+    /// Cloudflare Turnstile, Stripe Elements) are separate CDP targets. This walks
+    /// `Target.getTargets`, attaches every url-matched target as a flattened
+    /// session and evaluates there.
+    ///
+    /// `pick`:
+    /// - `"first"` → first target that answers (target-list order),
+    /// - `"largest"` → biggest viewport wins: an hCaptcha challenge frame is
+    ///   ~520×570 while its checkbox frame is ~302×76, and both contain
+    ///   `hcaptcha` in the src.
+    ///
+    /// The in-process path runs first, so same-process iframes keep the old
+    /// behaviour and cost nothing extra.
+    async fn eval_in_frame_pick(
+        &self,
+        url_contains: &str,
+        expression: &str,
+        pick: &str,
+    ) -> anyhow::Result<Option<Value>> {
+        if let Some(v) = self.eval_in_frame(url_contains, expression).await? {
+            return Ok(Some(v));
+        }
+        let targets = self
+            .send_cmd_with(None, "Target.getTargets", json!({}))
+            .await?;
+        let infos = targets
+            .get("targetInfos")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let mut best: Option<(f64, Value)> = None;
+        let mut first: Option<Value> = None;
+        for info in infos {
+            let kind = info.get("type").and_then(|v| v.as_str()).unwrap_or("");
+            if !matches!(kind, "iframe" | "page" | "other" | "webview") {
+                continue;
+            }
+            let url = info.get("url").and_then(|v| v.as_str()).unwrap_or("");
+            if !url.contains(url_contains) {
+                continue;
+            }
+            let Some(target_id) = info.get("targetId").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let attach = match self
+                .send_cmd_with(
+                    None,
+                    "Target.attachToTarget",
+                    json!({"targetId": target_id, "flatten": true}),
+                )
+                .await
+            {
+                Ok(v) => v,
+                Err(_) => continue,
+            };
+            let Some(sid) = attach
+                .get("sessionId")
+                .and_then(|v| v.as_str())
+                .map(String::from)
+            else {
+                continue;
+            };
+            let area = self
+                .send_cmd_with(
+                    Some(&sid),
+                    "Runtime.evaluate",
+                    json!({"expression": "innerWidth * innerHeight", "returnByValue": true}),
+                )
+                .await
+                .ok()
+                .and_then(|v| v.get("result").cloned())
+                .and_then(|r| r.get("value").cloned())
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0);
+            let evaluated = self
+                .send_cmd_with(
+                    Some(&sid),
+                    "Runtime.evaluate",
+                    json!({"expression": expression, "returnByValue": true, "awaitPromise": true}),
+                )
+                .await
+                .ok()
+                .and_then(|v| v.get("result").cloned())
+                .and_then(|r| r.get("value").cloned());
+            let _ = self
+                .send_cmd_with(None, "Target.detachFromTarget", json!({"sessionId": sid}))
+                .await;
+            let Some(value) = evaluated else {
+                continue;
+            };
+            if pick == "first" {
+                return Ok(Some(value));
+            }
+            if first.is_none() {
+                first = Some(value.clone());
+            }
+            if best.as_ref().map(|(a, _)| area > *a).unwrap_or(true) {
+                best = Some((area, value));
+            }
+        }
+        Ok(best.map(|(_, v)| v).or(first))
+    }
+
     async fn click(&self, index: usize) -> anyhow::Result<()> {
         self.ensure_page_attached().await?;
         // 1) Stable backend-node click (browsemind cdp_session_click_backend):

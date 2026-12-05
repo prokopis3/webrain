@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **captcha: `webrain_eval_in_frame` now sees inside cross-origin iframes.** hCaptcha,
+  Cloudflare Turnstile and Stripe Elements are out-of-process iframes: they are separate
+  CDP targets, so the old `Page.getFrameTree` + `createIsolatedWorld` lookup returned
+  `null` (a live hCaptcha run read `{"result":null}` for a perfectly present widget).
+  The tool now falls back to `Target.getTargets` + flattened `Target.attachToTarget` and
+  evaluates in each url-matched target; `pick:"largest"` (the new default) chooses the
+  biggest viewport, which is the challenge frame (~520×570) rather than its checkbox
+  (~302×76) — the two hCaptcha iframes both match `hcaptcha` in their src.
+- **pixel: motion bursts — `frames` + `gap_ms` + `clip` on `observe{what:"pixel"}`.**
+  `TileEngine::frames` captures 1–8 screenshots `gap_ms` apart (default 420 ms), each
+  clipped to `[x,y,w,h]` and written as `frame_NN_tile_000.png`; `clip_space:"viewport"`
+  converts `getBoundingClientRect()` coordinates to the document space the capture API
+  uses (the missing `+scrollY` is what shifts a clip off the puzzle). Animated
+  challenges ("click the place where the dots are coming from") are unanswerable from
+  one frame; two or more answer "which way is it moving" in a single tool call.
 - **chat: a conversation keeps its runtime session, so closing the page or restarting the
   server no longer forgets it.** The SDK's session id is written per conversation and
   resumed on the next turn instead of starting blank with the transcript replayed on top;
