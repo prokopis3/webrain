@@ -7,6 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`engine-conformance` example: one endpoint, pass/skip/fail per capability.**
+  `webrain-core/examples/engine-conformance.rs` reads `CDP_URL`, serves a
+  deterministic local fixture (relative script, stylesheet, 7x5 image, load-time
+  console errors) and prints a markdown table. A missing engine capability —
+  layout-disabled screenshots, a refused `file://` page, a single target — is a
+  skip rather than a failure, which is what makes the report usable as the gate
+  for adding an engine. Verified against Chrome for Testing 151: 13 passed, 1
+  informational skip. The probe also covers trusted clicking through overlapping
+  elements, cookie set → reload → page-visible, a two-phase profile-restart check
+  (`CF_RESUME=1`), browser downloads into a temp dir, challenge detection on a
+  deterministic gated fixture, and timezone/locale readback. Interactive
+  challenge solving and proxy coherence remain explicit manual rows (local
+  fixtures bypass proxies, and no fixture can solve a real challenge).
+- **Moli documented as an externally started CDP engine.** No managed install or
+  launch: `moli serve -p <port> [--lazy] [--resource]` plus `CDP_URL`. The docs
+  state the three flags that decide what works (`--mock` default, `--lazy` for
+  pixels and coordinates, `--resource` for images/media), the 1.1.29 local-file
+  and SPA-mount findings, the 9222 port collision and the Windows TEMP
+  requirement.
+- **skills: cross-origin OOPIF recipe.** `webrain_eval_in_frame` returning
+  `null` on a real iframe means an out-of-process frame with its own CDP target;
+  the challenge and CAPTCHA workflows now say to attach to that target's
+  websocket instead of concluding the widget is missing, with the three
+  coordinate spaces and a scroll-staleness warning from a live run.
+- **ADR-006: Chrome anti-detect is CDP control, not binary patching.** Records
+  why the Rust binary drives real Chrome over CDP (no chromedriver, no
+  `Runtime.enable`, no forged UA) and which anti-detect direction is worth
+  engineering. It now ends with a ranked experiment list — E1 exit reputation vs
+  fingerprint, E2 identity coherence, E3 CDP protocol leaks — so the next
+  anti-detect investment is chosen from measurements instead of guesswork.
+- **Engine conformance measured on Obscura and Lightpanda.** Obscura v0.2.7
+  (render+stealth, `--allow-private-network --allow-file-access`) scores 18
+  passed / 6 skipped / 0 failed; Lightpanda 1.0.0-nightly.5816 (WSL) scores 10
+  passed / 14 skipped / 0 failed. The skips name the gaps: no
+  `Emulation.setTimezoneOverride` on either engine, no stylesheet cascade and no
+  page text on Lightpanda, placeholder screenshots, no downloads, single target
+  (Lightpanda). The probe reaches an engine in another VM/container through
+  `CF_FIXTURE_URL`.
 ### Changed
 
 - **docs: removed stale internal planning and audit notes.** Deleted the old
@@ -59,6 +99,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the cache every other PR restores from.
 
 ### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
 
 - **release: the published notes are complete.** The body is the version header, the
   changelog section and an `## Install / upgrade` block; it had been the section alone,
@@ -153,6 +197,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
+
 - **mcp: the tool surface's `json!` literal no longer overflows the macro budget.**
   `list_tools` is one nested map for every schema, and the crawl knobs push the
   128-level default recursion limit over the edge — the crate stopped compiling on
@@ -177,7 +225,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   this page was showing releases the composer even when the frame arrives after a
   switch.
 
-### Fixed (history durability)
+### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it. (history durability)
 
 - **chat history: a store that cannot open now says so.** `Store::open_at` returned
   `None` on any failure — unwritable directory, locked or corrupt database — and the
@@ -307,6 +359,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   approval cards are scoped to the conversation that raised them.
 
 ### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
 - **static musl builds ship without `chat`.** `copilot-sdk` 2.0.1 requires OS
   OpenSSL 3, `OPENSSL_STATIC=0`, and no vendored copy, so a static-pie binary
   cannot carry the feature. The two musl matrix rows build `pdfium` alone;
@@ -370,6 +426,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `{"stopped":true,"id":1,…}`.
 
 ### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
 - `chat`: **an attachment is readable by the agent that was told about it.** Uploads
   landed in `%TEMP%\webrain-chat\<conversation>\` while every file tool — the seven in
   `chat_tools` and the `preToolUse` fence in front of the runtime's built-ins — resolves
@@ -1085,6 +1145,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `{"stopped":true,"id":1,…}`.
 
 ### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
 - `chat`: **renaming a conversation moved only one of its two names.** The rail
   saves a title in the store (`PATCH /sessions/:id`) while the runtime keeps its
   own session name, so after a rename `session.list()` and any resume-by-name
@@ -1159,7 +1223,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ISSUES_OCR.md` quotes a bug report from before `webrain_eval_in_frame` was
   wired into `list_tools()`.
 - **docs**: `CHANGELOG.md` had duplicate `###` headings in four releases —
-  `[Unreleased]` with three `### Added`, two `### Changed` and two `### Fixed`,
+  `[Unreleased]` with three `### Added`, two `### Changed` and two `### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.`,
   plus one repeat each in 0.13.0, 0.9.0 and 0.6.0. Each release now has one
   heading per type in Keep a Changelog order, with the entries regrouped under it.
   The rewrite was machine-checked: 780 bullets before and after, 772 em dashes
@@ -1782,6 +1850,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
+
 - **chat (transcript)**: a tab could write the **wrong conversation's rows** over a
   thread. The save is a whole-array replace, and `current` moves under a tab that
   did not reload its rows when another tab claims a thread and `loadSessions`
@@ -2014,6 +2086,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `chat --serve` accepts the bundled UI on Windows.
 
 ### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
 
 - **cli**: `chat --serve` refused the UI that shipped beside it on Windows. The
   digest is computed from `webrain-cli/assets/*` at build time, and the same blob
@@ -2768,6 +2844,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
+
 - **core (batch)**: `effective_concurrency` was an intention, not a measurement —
   a batch of 3 URLs asked for 4 workers, all four `Target.createTarget` calls
   failed on a Chrome that refused new tabs, and the report still claimed
@@ -3091,6 +3171,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   geometry, and the prompt shapes a small VLM needs.
 
 ### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
 - **cli**: `webrain upgrade` on a build newer than the last tag **silently
   downgraded** it — `self_update` downloaded `releases/latest` with no version
   comparison, so a 0.16.2 build was replaced by the 0.15.3 release. It now reads
@@ -3183,6 +3267,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `getContentQuads` → trusted click at the element centre).
 
 ### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
 - **core**: `observe what=a11y` now prints a css path for nodes inside shadow
   roots (open and closed). Their path is root-scoped (`button:nth-of-type(2)`)
   because an absolute path cannot cross a shadow boundary; light-DOM paths are
@@ -3227,6 +3315,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exactly on the target, so the following `mousePressed` has no 2–3px jump.
 
 ### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
 - **ci**: the Scoop manifest bumped by the release workflow now declares `bin`
   per architecture (`webrain-windows-x86_64.exe` / `-aarch64.exe`). One
   top-level entry naming `webrain-windows.exe` shimmed nothing on either arch —
@@ -3337,6 +3429,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `crawl(mode=spider)`, `extract(mode=json|autoschema)`, `session(op=cookies|setcookies)`).
 
 ### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
 - **skills**: `WEBRAIN_SKILLS_DIR` was printed by `webrain install skills` as "pin the
   dir" and listed in `--help`, but `skills::dir()` never read it — only
   `WEBRAIN_BROWSERS_DIR` moved the tree, so following the printed instruction changed
@@ -3460,6 +3556,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   so the binary must be launched directly for those flags.
 
 ### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
 - **mcp**: `filter_extension` on `webrain_download` was **ignored on the MCP path**.
   The `handle_rpc` no-browser short-circuit returns before the dispatcher, and only
   the dispatcher narrowed the URL list, so a caller asking for `.pdf` got every type
@@ -3589,6 +3689,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from the docs table as well and is now listed there.
 
 ### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
 - **install vision**: a failed model download was reported as
   `"model": "skip: probe https://…"` and the command still exited 0, so a 404 or
   an offline link looked like a deliberate no-op instead of a broken install. The
@@ -3658,6 +3762,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   caller's fallback chain reports the engine as `skipped` with that reason.
 
 ### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
 - **mcp**: `webrain_batch` now exposes **`op=markdown`**. `batch_markdown` has
 existed in core (htmd HTML→Markdown, full page, optional `query`+`top_k` bm25
 prune) but the tool's `op` enum stopped at `screenshot` and the dispatcher's
@@ -3730,6 +3838,10 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   of the earlier guess "sites that distrust the spoofed profile".
 
 ### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
 - **mcp**: `wait_selectors` is honoured on the `cdp_urls` path. The grouping that
   turns per-URL wait lists into batches was built **inside** the
   `if cdp_urls.is_empty()` branch, so with `cdp_urls` set the plural argument was
@@ -4154,6 +4266,10 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
 - **deps**: bump `async-trait` 0.1.91 → 0.1.92.
 
 ### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
 - **core**: SERP pagination advanced by a **guessed** page size, so deep requests
   truncated silently. duckduckgo stepped `s` by 30 while the HTML endpoint serves
   ~10 per page — offsets 30/60 landed past the results, returned nothing, and the
@@ -4305,6 +4421,10 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   and warns that a still-running server keeps the old version until restart.
 
 ### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
 - **core**: `bm25_filter` document-frequency now counts distinct documents per
   term, not raw occurrences — a term repeated inside one doc could inflate
   `df` past `n/2` and flip IDF negative, penalizing the very chunks that
@@ -4895,6 +5015,10 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
     result set down to 1); 4× retry absorbs Google's intermittent IP CAPTCHA.
 
 ### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
 - **core**: SERP results decode as UTF-8 — `serp_http_get` now reads raw bytes +
   `String::from_utf8_lossy` instead of ureq's charset-header-driven
   `read_to_string`, which mis-decoded (latin-1) every non-ASCII char into
@@ -5251,6 +5375,10 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   selection called out.
 
 ### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
 - **tools** (`webrain_download` http + ytdlp engines): the http
   engine derived the output filename from the URL *including its query string*,
   which is an invalid Windows filename (`os error 123`) on signed CDN URLs
@@ -5381,6 +5509,10 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   scopes).
 
 ### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
 - **login truth** (`webrain-core/src/login.rs` + `webrain-mcp`): `webrain_login`
   stopped lying. `SESSION_COOKIES` no longer includes `datr`/`dpr`/`mid`/`ig_did`
   — those are set on the login page while logged OUT, so `has_session()` reported
@@ -5520,6 +5652,10 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   (JS fallback).
 
 ### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
 - **cli**: `webrain upgrade` on Windows/Scoop now closes other running webrain
   instances before `scoop update` — the MCP server kept the exe locked, so
   Scoop refused to replace the binary and the upgrade never landed. It now
@@ -5566,6 +5702,10 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   Mintlify theme + a GitHub icon in the navbar.
 
 ### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
 - **cli**: `webrain upgrade` now spawns the package-manager update (brew /
   scoop) detached and exits, so Scoop no longer sees the upgrade command
   itself as a running instance of webrain and refuses to replace the binary.
@@ -5618,6 +5758,10 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   (`try chrome, obscura, or lightpanda`) instead of silently installing Chrome.
 
 ### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
 - **mcp**: `webrain_open_session(cdp_url=…)` now actually routes tools to that
   session — every browser tool accepts an optional `session_id` argument.
   Previously routing only worked via the `Mcp-Session-Id` HTTP header, so
@@ -5657,6 +5801,10 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   `parse_json_str` / `arr_len` helpers — no behavior change.
 
 ### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
 - **core**: `webrain install` failed with "the response body is larger than
   request limit" — ureq's `read_to_vec()` caps bodies at 10 MB, too small for
   the Chrome/Obscura engine zips. Now reads via the unlimited
@@ -5692,6 +5840,10 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
   binaries) and the working scoop bucket (`prokopis3/scoop-webrain`).
 
 ### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
   the previous `ubuntu-latest` build required glibc 2.39, so `webrain-linux`
   failed with "GLIBC_2.39 not found" on Ubuntu 22.04 / Debian 12 and older.
 
@@ -6079,6 +6231,10 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
 - **scripts**: one-off `scripts/merge_task2.ps1` data migration.
 
 ### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
   `0` when the arg was absent → `Some(0)` → deadline = now → every spider crawl
   stopped before the first page (returned 0 pages). One guard in the shared
   builder fixed all callers.
