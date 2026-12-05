@@ -137,7 +137,15 @@ endpoint gracefully and flush the marker before the restart). Interactive challe
 manual rows: a fixture cannot solve a real challenge, and localhost fixtures
 bypass proxies. For proxy coherence, start the endpoint behind the proxy, set
 `WEBRAIN_TZ`/`WEBRAIN_LOCALE` to the exit IP's values, and read the timezone and
-locale rows back.
+locale rows back. Engines that run outside the host (lightpanda in WSL or
+Docker, a remote obscura) need `CF_FIXTURE_URL` pointed at a fixture server they
+can reach; engines that refuse loopback by default (obscura's SSRF guard) need
+`--allow-private-network` and, for `file://`, `--allow-file-access` — otherwise
+the affected rows come back as skips carrying the engine's own message. The row
+set is also the shape of the `caps()` flags we want before a managed launch:
+screenshots/PDF, parallel tabs, trusted input, stylesheet awareness, downloads,
+geo emulation and challenge detection, so a hosted engine can be rejected at
+startup instead of failing mid-workflow.
 
 ## lightpanda vs obscura for batches
 

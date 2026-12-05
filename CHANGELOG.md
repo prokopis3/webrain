@@ -49,7 +49,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **ADR-006: Chrome anti-detect is CDP control, not binary patching.** Records
   why the Rust binary drives real Chrome over CDP (no chromedriver, no
   `Runtime.enable`, no forged UA) and which anti-detect direction is worth
-  engineering.
+  engineering. It now ends with a ranked experiment list — E1 exit reputation vs
+  fingerprint, E2 identity coherence, E3 CDP protocol leaks — so the next
+  anti-detect investment is chosen from measurements instead of guesswork.
+- **Engine conformance measured on Obscura and Lightpanda.** Obscura v0.2.7
+  (render+stealth, `--allow-private-network --allow-file-access`) scores 18
+  passed / 6 skipped / 0 failed; Lightpanda 1.0.0-nightly.5816 (WSL) scores 10
+  passed / 14 skipped / 0 failed. The skips name the gaps: no
+  `Emulation.setTimezoneOverride` on either engine, no stylesheet cascade and no
+  page text on Lightpanda, placeholder screenshots (that build predates 1.0.6),
+  no downloads, single target (Lightpanda). The probe reaches an engine in
+  another VM/container through `CF_FIXTURE_URL`.
+
+### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
 
 ### Changed
 
