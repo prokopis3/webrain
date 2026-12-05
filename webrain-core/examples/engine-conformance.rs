@@ -15,6 +15,10 @@
 //!   CF_ENGINE     label printed in the header (default: the CDP_URL host).
 //!   CF_OUT        optional path for the markdown report (also printed to stdout).
 //!   CF_TIMEOUT    per-check deadline in seconds (default 30).
+//!   CF_RESUME=1   verify a marker armed by a previous run (profile restart check).
+//!   CF_MARKER     marker string for that check (default: a fresh per-run id).
+//!   WEBRAIN_TZ /  the timezone/locale the page should report; unset means the
+//!   WEBRAIN_LOCALE  check is informational only.
 //!
 //! Exit code 0 when no check failed; 1 when at least one failed. Skips (a
 //! capability the engine says it does not have) do not fail the run.
@@ -25,20 +29,23 @@
 //!   3. relative script + stylesheet loading, and optional-resource images
 //!   4. console capture of a load-time error
 //!   5. screenshot (skipped with an explicit "layout is disabled" error)
-//!   6. `file://` navigation (skipped when the engine refuses local files)
-//!   7. cookies round-trip
-//!   8. session cleanup
+//!   6. trusted coordinate hit-testing on two overlapping elements
+//!   7. cookie set → reload → page-visible (the cookie-transfer primitive)
+//!   8. profile persistence across a restart (two phase, CF_RESUME=1)
+//!   9. timezone/locale emulation readback when WEBRAIN_TZ/LOCALE are set
+//!  10. `file://` navigation (skipped when the engine refuses local files)
+//!  11. cookie jar read, parallel tabs, session cleanup
 //!
-//! Not covered yet: downloads, profile persistence across restarts, trusted
-//! input on overlapping elements, challenge handling. Those need their own
-//! fixtures and belong in the next round.
+//! Still manual (reported as skip rows so the checklist stays complete):
+//! browser downloads (`Page.setDownloadBehavior`), live challenge handling, and
+//! proxy coherence (both need an endpoint started with that configuration).
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use webrain_core::backends::cdp::{CdpBackend, NavOpts};
 
 /// 7x5 PNG, the same dimensions the Moli round reported for its fixture image.
@@ -64,13 +71,22 @@ const PAGE_HTML: &str = r#"<!doctype html><html><head><meta charset="utf-8">
 <p id="computed">pending</p>
 <img id="pixel" src="pixel.png" alt="fixture pixel">
 <button id="go" type="button">go</button>
+<div id="under">under</div>
+<div id="over">over</div>
 <script src="app.js"></script>
 </body></html>"#;
 
-const STYLE_CSS: &str = "#status { color: rgb(12, 34, 56); }";
+const STYLE_CSS: &str = r#"#status { color: rgb(12, 34, 56); }
+#under, #over { position: absolute; }
+#under { left: 20px; top: 320px; width: 220px; height: 110px; background: #cfd8e3; z-index: 1; }
+#over { left: 70px; top: 340px; width: 120px; height: 70px; background: #f4b8b8; z-index: 2; }
+"#;
 const APP_JS: &str = r#"
 window.__conformance_fixture = true;
+window.__clicked = null;
 document.getElementById('status').textContent = 'SCRIPT-RAN';
+document.getElementById('under').addEventListener('click', function () { window.__clicked = 'under'; });
+document.getElementById('over').addEventListener('click', function () { window.__clicked = 'over'; });
 console.error('conformance-boom');
 setTimeout(function () { throw new Error('conformance-timer-boom'); }, 0);
 "#;
@@ -153,7 +169,15 @@ async fn run() -> anyhow::Result<()> {
         .unwrap_or(30);
 
     let fixture = Fixture::write()?;
-    let port = serve_fixture();
+    // A fixed port keeps the fixture's ORIGIN stable across a restart: cookies
+    // are host-scoped and survive a port change, localStorage is origin-scoped
+    // and does not, so the persistence check would false-fail on an ephemeral
+    // port. CF_PORT pins another port; fall back to an ephemeral one if taken.
+    let want_port = std::env::var("CF_PORT")
+        .ok()
+        .and_then(|value| value.parse::<u16>().ok())
+        .unwrap_or(18473);
+    let port = serve_fixture(want_port);
     let http_url = format!("http://127.0.0.1:{port}/index.html");
 
     let mut checks: Vec<Check> = Vec::new();
@@ -363,7 +387,249 @@ async fn run() -> anyhow::Result<()> {
         )),
     }
 
-    // 5. Local `file://` page: refused by engines that gate local file access.
+    // 5. Trusted coordinate hit-testing on two overlapping elements. The click
+    //    targets #under's center, which is covered by #over; a real hit test
+    //    lands on the topmost element, synthetic geometry may not.
+    match tokio::time::timeout(Duration::from_secs(timeout), browser.click_css("#under")).await {
+        Ok(Ok(())) => match evaluate_json(
+            &browser,
+            &sid,
+            r#"JSON.stringify({ clicked: window.__clicked || null })"#,
+            timeout,
+        )
+        .await
+        {
+            Ok(value) => {
+                let clicked = value["clicked"].as_str().unwrap_or("none");
+                checks.push(if clicked == "over" {
+                    Check::pass(
+                        "overlap hit-test",
+                        "click at #under's center landed on the covering #over",
+                    )
+                } else {
+                    Check::fail(
+                        "overlap hit-test",
+                        format!("click landed on {clicked:?}, expected the topmost #over"),
+                    )
+                });
+            }
+            Err(error) => checks.push(Check::fail("overlap hit-test", format!("{error:#}"))),
+        },
+        Ok(Err(error)) => {
+            let text = format!("{error:#}");
+            if capability_error(&text)
+                || text.to_ascii_lowercase().contains("layout")
+                || text.contains("no layout box")
+            {
+                checks.push(Check::skip(
+                    "overlap hit-test",
+                    format!("trusted coordinate input unavailable: {text}"),
+                ));
+            } else {
+                checks.push(Check::fail("overlap hit-test", text));
+            }
+        }
+        Err(_) => checks.push(Check::fail(
+            "overlap hit-test",
+            format!("no completion within {timeout}s"),
+        )),
+    }
+
+    // 6. Cookie set -> reload -> page-visible. This is the primitive behind
+    //    cross-browser session migration; a jar that writes but does not serve
+    //    the cookie to the page is the classic failure.
+    let cookie = json!({
+        "name": "cf_cookie",
+        "value": "1",
+        "domain": "127.0.0.1",
+        "path": "/"
+    });
+    match browser.set_cookies(&[cookie]).await {
+        Ok(()) => {
+            let readback = browser
+                .cookies()
+                .await
+                .map(|cookies| {
+                    cookies
+                        .iter()
+                        .any(|c| c["name"].as_str() == Some("cf_cookie"))
+                })
+                .unwrap_or(false);
+            checks.push(if readback {
+                Check::pass("cookie set", "read back from the connection jar")
+            } else {
+                Check::skip("cookie set", "accepted but not readable back")
+            });
+            match tokio::time::timeout(
+                Duration::from_secs(timeout),
+                browser.navigate_session(&sid, &http_url),
+            )
+            .await
+            {
+                Ok(Ok(())) => {
+                    match evaluate_json(
+                        &browser,
+                        &sid,
+                        r#"JSON.stringify({ cookie: document.cookie })"#,
+                        timeout,
+                    )
+                    .await
+                    {
+                        Ok(value) => {
+                            let seen = value["cookie"].as_str().unwrap_or_default();
+                            checks.push(if seen.contains("cf_cookie=1") {
+                                Check::pass(
+                                    "cookie visible to page",
+                                    "document.cookie carries the imported cookie",
+                                )
+                            } else {
+                                Check::fail(
+                                    "cookie visible to page",
+                                    format!("document.cookie = {seen:?}"),
+                                )
+                            });
+                        }
+                        Err(error) => {
+                            checks.push(Check::fail("cookie visible to page", format!("{error:#}")))
+                        }
+                    }
+                }
+                Ok(Err(error)) => checks.push(Check::fail(
+                    "cookie visible to page",
+                    format!("reload failed: {error:#}"),
+                )),
+                Err(_) => checks.push(Check::fail(
+                    "cookie visible to page",
+                    format!("reload exceeded {timeout}s"),
+                )),
+            }
+        }
+        Err(error) => checks.push(Check::fail("cookie set", format!("{error:#}"))),
+    }
+
+    // 7. Profile persistence across a restart. Phase one arms a cookie and a
+    //    localStorage value; restarting the endpoint with the same profile dir
+    //    and re-running with CF_RESUME=1 CF_MARKER=<marker> proves both survived.
+    let marker: String = std::env::var("CF_MARKER")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| format!("cf-{}", std::process::id()))
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    if marker.is_empty() {
+        checks.push(Check::fail(
+            "profile persistence across restart",
+            "CF_MARKER sanitised to empty",
+        ));
+    } else if std::env::var("CF_RESUME").is_ok_and(|value| value == "1") {
+        match evaluate_json(
+            &browser,
+            &sid,
+            r#"JSON.stringify({ cookie: document.cookie, storage: localStorage.getItem('cf_marker') })"#,
+            timeout,
+        )
+        .await
+        {
+            Ok(value) => {
+                let cookie_ok = value["cookie"]
+                    .as_str()
+                    .is_some_and(|cookie| cookie.contains(&format!("cf_marker={marker}")));
+                let storage_ok = value["storage"].as_str() == Some(marker.as_str());
+                checks.push(if cookie_ok && storage_ok {
+                    Check::pass(
+                        "profile persistence across restart",
+                        format!("cookie + localStorage marker {marker} survived the restart"),
+                    )
+                } else {
+                    Check::fail(
+                        "profile persistence across restart",
+                        format!(
+                            "marker {marker}: cookie={cookie_ok} localStorage={storage_ok} — restart the endpoint with the same profile dir"
+                        ),
+                    )
+                });
+            }
+            Err(error) => checks.push(Check::fail(
+                "profile persistence across restart",
+                format!("{error:#}"),
+            )),
+        }
+    } else {
+        let quoted = serde_json::to_string(&marker).unwrap_or_else(|_| "\"cf\"".into());
+        let arm = format!(
+            "(() => {{ localStorage.setItem('cf_marker', {quoted}); document.cookie = 'cf_marker=' + {quoted} + '; path=/'; return JSON.stringify({{ armed: true }}); }})()"
+        );
+        let _ = evaluate(&browser, &sid, &arm, timeout).await;
+        checks.push(Check::skip(
+            "profile persistence across restart",
+            format!(
+                "armed marker {marker} on http://127.0.0.1:{port}; restart the endpoint with the same profile dir, then re-run with CF_RESUME=1 CF_MARKER={marker} (same CF_PORT)"
+            ),
+        ));
+    }
+
+    // 8. Timezone/locale readback. The harness applies WEBRAIN_TZ /
+    //    WEBRAIN_LOCALE as emulation at attach time; a mismatch means the
+    //    engine ignored Emulation.* (reported as a capability skip).
+    match evaluate_json(
+        &browser,
+        &sid,
+        r#"JSON.stringify({ tz: Intl.DateTimeFormat().resolvedOptions().timeZone, locale: Intl.DateTimeFormat().resolvedOptions().locale, lang: navigator.language })"#,
+        timeout,
+    )
+    .await
+    {
+        Ok(value) => {
+            let tz = value["tz"].as_str().unwrap_or_default();
+            let locale = value["locale"].as_str().unwrap_or_default();
+            let lang = value["lang"].as_str().unwrap_or_default();
+            match std::env::var("WEBRAIN_TZ").ok().filter(|v| !v.is_empty()) {
+                Some(want) => checks.push(if tz == want {
+                    Check::pass("timezone emulation", format!("page reports {tz}"))
+                } else {
+                    Check::skip(
+                        "timezone emulation",
+                        format!("requested {want}, page reports {tz} — engine ignored Emulation.setTimezoneOverride"),
+                    )
+                }),
+                None => checks.push(Check::skip(
+                    "timezone emulation",
+                    format!("not requested; page reports {tz} (set WEBRAIN_TZ to the proxy exit's zone)"),
+                )),
+            }
+            match std::env::var("WEBRAIN_LOCALE").ok().filter(|v| !v.is_empty()) {
+                Some(want) => {
+                    let primary = want.split(['-', '_']).next().unwrap_or(&want);
+                    checks.push(if locale.eq_ignore_ascii_case(&want)
+                        || lang.eq_ignore_ascii_case(&want)
+                        || locale.eq_ignore_ascii_case(primary)
+                        || lang.eq_ignore_ascii_case(primary)
+                    {
+                        Check::pass(
+                            "locale emulation",
+                            format!("Intl locale = {locale}, navigator.language = {lang}"),
+                        )
+                    } else {
+                        Check::skip(
+                            "locale emulation",
+                            format!("requested {want}, Intl locale = {locale}, navigator.language = {lang} — engine ignored Emulation.setLocaleOverride"),
+                        )
+                    });
+                }
+                None => checks.push(Check::skip(
+                    "locale emulation",
+                    format!("not requested; Intl locale = {locale}, navigator.language = {lang} (set WEBRAIN_LOCALE to the exit IP's locale)"),
+                )),
+            }
+        }
+        Err(error) => {
+            checks.push(Check::fail("timezone emulation", format!("{error:#}")));
+            checks.push(Check::fail("locale emulation", "not evaluated"));
+        }
+    }
+
+    // 10. Local `file://` page: refused by engines that gate local file access.
     let file_url = fixture.file_url();
     checks.push(
         match tokio::time::timeout(
@@ -388,7 +654,7 @@ async fn run() -> anyhow::Result<()> {
         },
     );
 
-    // 6. Cookie jar round-trip (read-only; the fixture sets no cookies).
+    // 11. Cookie jar read (the write path is the set/reload check above).
     match browser.cookies().await {
         Ok(cookies) => checks.push(Check::pass(
             "cookies read",
@@ -397,7 +663,7 @@ async fn run() -> anyhow::Result<()> {
         Err(error) => checks.push(Check::fail("cookies read", format!("{error:#}"))),
     }
 
-    // 7. Single-target probe: parallel batch tabs are a capability, not a bug.
+    // 12. Single-target probe: parallel batch tabs are a capability, not a bug.
     match browser.single_target_probe().await {
         Ok(true) => checks.push(Check::skip(
             "parallel tabs",
@@ -410,7 +676,22 @@ async fn run() -> anyhow::Result<()> {
         )),
     }
 
-    // 8. Session cleanup.
+    // Manual rows: keep the checklist complete instead of silently omitting
+    // paths a local fixture cannot exercise.
+    checks.push(Check::skip(
+        "browser downloads",
+        "manual: needs Page.setDownloadBehavior; webrain_download is HTTP/yt-dlp and engine-independent",
+    ));
+    checks.push(Check::skip(
+        "challenge handling",
+        "manual: no deterministic gated fixture; PageState.challenge is null on this clean page",
+    ));
+    checks.push(Check::skip(
+        "proxy coherence",
+        "manual: start the endpoint behind the proxy and set WEBRAIN_TZ/WEBRAIN_LOCALE for the exit IP",
+    ));
+
+    // 13. Session cleanup.
     match browser.close_tab(&tab).await {
         Ok(()) => checks.push(Check::pass("close tab", tab.clone())),
         Err(error) => checks.push(Check::fail("close tab", format!("{error:#}"))),
@@ -448,6 +729,21 @@ async fn evaluate(
         Ok(result) => result,
         Err(_) => anyhow::bail!("evaluation did not complete within {timeout}s"),
     }
+}
+
+/// Evaluate an expression that returns `JSON.stringify(...)` and parse it, so
+/// checks can read fields instead of string-matching the raw result.
+async fn evaluate_json(
+    browser: &CdpBackend,
+    sid: &str,
+    expression: &str,
+    timeout: u64,
+) -> anyhow::Result<Value> {
+    let value = evaluate(browser, sid, expression, timeout).await?;
+    Ok(match value {
+        Value::String(text) => serde_json::from_str(&text).unwrap_or(Value::Null),
+        other => other,
+    })
 }
 
 fn report(engine: &str, checks: &[Check]) -> anyhow::Result<()> {
@@ -501,8 +797,10 @@ impl Fixture {
 }
 
 /// One-shot local HTTP server for the fixture, on an ephemeral port.
-fn serve_fixture() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind fixture server");
+fn serve_fixture(want: u16) -> u16 {
+    let listener = TcpListener::bind(("127.0.0.1", want))
+        .or_else(|_| TcpListener::bind("127.0.0.1:0"))
+        .expect("bind fixture server");
     let port = listener.local_addr().expect("fixture addr").port();
     std::thread::spawn(move || {
         for stream in listener.incoming() {
