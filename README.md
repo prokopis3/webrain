@@ -155,6 +155,10 @@ webrain mcp              # 3. MCP over stdio (VS Code, Claude, Cursor, …)
 webrain mcp --http 9223  #    …or HTTP on http://127.0.0.1:9223/mcp
 ```
 
+<p align="center">
+  <img src="docs/images/run-flow.svg" alt="Four steps in order: webrain install downloads one engine, webrain doctor checks engines, CDP ports, the vault and MCP, webrain mcp serves the 19 tools over stdio or HTTP, and your agent calls one" width="100%">
+</p>
+
 Register that server in your client (see *Marketplace / IDE Plugins* below), then
 just ask: **“scrape every product title and price from <url>”**.
 
@@ -338,8 +342,8 @@ One CDP backend, four ways to reach a page. The engine is a per-task decision, n
 | | **real Chrome** | **obscura** | **lightpanda** | **fetch_http** |
 |---|---|---|---|---|
 | **Size / startup** | 300 MB+, ~2 s | **~70 MB, instant** | ~10 MB, instant | none |
-| **JavaScript** | full Chromium | V8; mounts React/Vue SPAs on v0.2.7+ | partial | none |
-| **Layout & paint** | yes | yes (render build) → **screenshot + PDF** | no (placeholder PNG) | no |
+| **JavaScript** | full Chromium | V8; mounts React/Vue SPAs on v0.2.7+ | partial: grid/flex on v1.0.5+, range media queries on v1.0.7+ | none |
+| **Layout & paint** | yes | yes (render build) → **screenshot + PDF** | screenshots from the layout engine on v1.0.6+ (a text dump before) | no |
 | **Stealth** | real fingerprints + persistent profile | built-in (per-session fingerprint noise, 3,520 tracker domains); `-stealth` build adds TLS impersonation | minimal | header-level only |
 | **Material / interactive widgets** | **yes** | no (no full layout engine) | no | no |
 | **Parallelism** | N tabs / connection | N tabs / connection (CPU-shared, K≈4 for ~1 MB pages) | **1 page / connection** → fan out over connections | HTTP concurrency |
@@ -399,7 +403,7 @@ The surface is **intent-based** (firecrawl-style) — each tool has a `what` / `
 | Tool | What it does |
 |---|---|
 | `webrain_navigate` | Go to a URL — page state + `challenge` / `crippled` detection. The entry point. |
-| `webrain_observe` | Read the current page: `what` = state · a11y · semantic · html · images · console · flatten (Shadow DOM) · fit · clean · screenshot · pixel · page_info · annotate · media |
+| `webrain_observe` | Read the current page: `what` = state · a11y · semantic · html · images · console · flatten (Shadow DOM) · fit · clean · screenshot · pixel (burst: `frames` / `gap_ms` / `clip`) · page_info · annotate · media |
 | `webrain_network` | The page's own HTTP traffic: `op` = log (every request: method/type/status/mime/bytes/ms) · request (`id` → that response body, JSON parsed) · requests · clear |
 | `webrain_interact` | Drive the page: `action` = click · click_coords · type · press · scroll · nav · tab · select · hover · check · dialog · wait · upload · dismiss_overlays · add_init_script |
 | `webrain_extract` | Structured data: `mode` = schema (CSS) · regex · jsonld · table · autoschema · bm25 |
@@ -414,13 +418,41 @@ The surface is **intent-based** (firecrawl-style) — each tool has a `what` / `
 | `webrain_session` | Browser/auth/session: `op` = open · close · list · cookies · setcookies · save_state · restore_state · profiles · login · close_launch |
 | `webrain_vision` | Screenshot-tile vision: `op` = index · retrieve · ask (local Qwen3-VL question answering over a viewport or clip region) |
 | `webrain_eval` | Arbitrary JS in the page (escape hatch) |
-| `webrain_eval_in_frame` | Run JS inside a cross-origin iframe (isolated world) |
+| `webrain_eval_in_frame` | Run JS inside a cross-origin iframe (isolated world) — including out-of-process iframes; `pick:"largest"` chooses the challenge over its checkbox |
 | `webrain_stats` | Host health — load, memory, browser process count (is the page slow, or the machine?) |
 | `webrain_guide` | Agent decision guide (browser/challenge/extraction/delegation) |
 
 Legacy one-action tool names still dispatch (backward compatible via `map_surface()`).
 
 Full per-tool reference: [`docs/reference/tools.mdx`](docs/reference/tools.mdx). Tool/browser/challenge decisions: [`docs/guides/agent-decision-guide.mdx`](docs/guides/agent-decision-guide.mdx).
+
+## Hard captchas — the two fixes that made them fast
+
+hCaptcha / Turnstile / Stripe puzzles used to cost an agent a hand-written CDP driver before it
+could even read them. Both failure modes are now tool features:
+
+- **Cross-origin widgets were invisible to `eval_in_frame`.** A widget in an hCaptcha frame is
+  an *out-of-process iframe*: a separate CDP target that never appears in the page's
+  `Page.getFrameTree`, so the old lookup returned `null` for a frame that was right there. It
+  now falls back to `Target.getTargets` + a flattened `Target.attachToTarget`, and
+  `pick:"largest"` (default) chooses the challenge (~520×570) over the checkbox (~302×76). On
+  the re-run the widget DOM came back in **one call** (735 nodes) instead of a hand-written
+  WebSocket driver.
+- **Motion puzzles had no time series.** "Click the place where the dots are coming from" is
+  unanswerable from a single screenshot. `observe{what:"pixel"}` now takes `frames` +
+  `gap_ms` + `clip`/`clip_space` and writes `frame_NN_tile_000.png` — three frames at 420 ms
+  in one call, with `viewport` clip coordinates converted to the capture API's document space
+  (`+scrollY`).
+
+The same flow then solved a grid-pattern drag puzzle with `webrain_interact drag` → Verify and
+returned a **2,494-character `h-captcha-response` token**.
+
+> This is an **estimate, not a benchmark**: ~26 minutes → ~3–6 minutes is reconstructed from
+> one real agent session — neither figure is instrumented. The measured facts are the call
+> counts (one DOM read, one burst) and the token. Operator recipe:
+> [`skills/webrain/workflows/captcha-solve.md`](skills/webrain/workflows/captcha-solve.md);
+> OOPIF details:
+> [`skills/webrain/references/oopif-websocket.md`](skills/webrain/references/oopif-websocket.md).
 
 ## Watch videos (local AI, no browser)
 
@@ -534,14 +566,9 @@ are theirs, not ours, and are kept that way in
 | **Lightpanda Cloud `browser=chrome`** | 5 connections | 37.6 s | 1.33 pages/s | 3.36 s | 889 KB |
 | local obscura 0.2.7 (serial reference) | 1 tab | 23.9 s | 2.10 pages/s | **0.46 s** | 873 KB |
 
-```text
-wall time, lower is better (50 pages, full extraction)
-local obscura K=6  ██████████                       10.5 s   ← fastest
-local Chrome  K=6  ███████████                      11.7 s
-local obscura K=1  ███████████████████████          23.9 s   (serial)
-cloud lightpanda   ████████████████████████████████████ 36.9 s
-cloud chrome       ██████████████████████████████████████ 37.6 s
-```
+<p align="center">
+  <img src="docs/images/bench-50-pages.svg" alt="50 pages, full extraction: local obscura with 6 tabs finishes in 10.5 seconds and 517-582 MB, local Chrome in 11.7 seconds and 951-1001 MB, one-tab obscura in 23.9, Lightpanda Cloud in 36.9 and cloud Chrome in 37.6 seconds" width="100%">
+</p>
 
 ¹ Payload is the full-extraction JSON from the 1-tab run; the 6-tab wall uses the same page-load path with a compact JSON-LD read (full extraction adds <0.1 s/page). Recipe content is byte-for-byte identical across engines (0/50 field mismatches).
 
@@ -871,7 +898,7 @@ docker buildx build --platform=linux/amd64,linux/arm64 -t ghcr.io/prokopis3/webr
 
 **`port X already has a CDP endpoint`** → a browser is already running there. Stop it, or pick another port (`--port N`).
 
-**Screenshots fail / blank on obscura or lightpanda** → obscura v0.2.0+ render builds support screenshots; older builds and lightpanda have no paint engine (lightpanda returns a *fake placeholder PNG*). Use real Chrome.
+**Screenshots fail / blank on obscura or lightpanda** → obscura v0.2.0+ render builds support screenshots; a no-render build has no paint engine. On lightpanda the cut-over is v1.0.6: from there `captureScreenshot` draws from the layout engine, and older builds returned a text-only placeholder. Use real Chrome for anything that needs a full layout engine.
 
 **Empty a11y tree** → the page likely never rendered (consent/challenge page) or the control needs interaction. Check `webrain_navigate`'s `challenge`; try real Chrome; drop the `role` filter and use `filter` on the label.
 

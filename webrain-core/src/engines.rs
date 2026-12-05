@@ -19,6 +19,17 @@ pub struct TileShot {
     pub path: Option<String>,
 }
 
+/// One frame of a motion burst: `frame` is the 0-based index, `at_ms` the time
+/// since the burst started, and `tiles` keeps the exact `TileShot` shape so the
+/// vision/`images:[paths]` path works on a burst without new code.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct FrameShot {
+    pub frame: usize,
+    pub at_ms: u64,
+    pub clip: (f64, f64, f64, f64),
+    pub tiles: Vec<TileShot>,
+}
+
 pub struct TileEngine {
     pub tile_width: f64,
     pub tile_height: f64,
@@ -103,6 +114,76 @@ impl TileEngine {
         }
         Ok(tiles)
     }
+
+    /// Capture a motion burst: `frames` screenshots `gap_ms` apart, each clipped
+    /// to `clip` (document coordinates; `None` = whole page surface). The
+    /// time-series twin of [`TileEngine::tile`]: one frame answers "what is on
+    /// screen", two or more answer "which way is it moving" — animated captcha
+    /// challenges ("where are the dots coming from"), spinners, before/after.
+    pub async fn frames(
+        &self,
+        backend: &impl BrowserBackend,
+        dir: Option<&str>,
+        frames: usize,
+        gap_ms: u64,
+        clip: Option<(f64, f64, f64, f64)>,
+    ) -> anyhow::Result<Vec<FrameShot>> {
+        let count = frames.clamp(1, 8);
+        let (x, y, w, h) = match clip {
+            Some(r) => r,
+            None => {
+                let size: Value = backend
+                    .evaluate(
+                        "[document.documentElement.scrollWidth, document.documentElement.scrollHeight]",
+                    )
+                    .await?;
+                let arr = size.as_array().cloned().unwrap_or_default();
+                (
+                    0.0,
+                    0.0,
+                    arr.first()
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(1280.0)
+                        .max(1.0),
+                    arr.get(1)
+                        .and_then(|v| v.as_f64())
+                        .unwrap_or(800.0)
+                        .max(1.0),
+                )
+            }
+        };
+        let started = std::time::Instant::now();
+        let mut out = Vec::with_capacity(count);
+        for frame in 0..count {
+            if frame > 0 && gap_ms > 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(gap_ms)).await;
+            }
+            let png = backend.screenshot_clip(x, y, w, h, 1.0).await?;
+            let path = match dir {
+                Some(d) => Some(write_tile_frame(d, frame, 0, &png)?),
+                None => None,
+            };
+            out.push(FrameShot {
+                frame,
+                at_ms: started.elapsed().as_millis() as u64,
+                clip: (x, y, w, h),
+                tiles: vec![TileShot {
+                    index: 0,
+                    x,
+                    y,
+                    width: w,
+                    height: h,
+                    png_b64: if path.is_some() {
+                        String::new()
+                    } else {
+                        base64_encode(&png)
+                    },
+                    path,
+                }],
+            });
+        }
+        Ok(out)
+    }
 }
 
 /// Tile grid for a page, row-major, clipped to the page edges, capped at `max`.
@@ -165,6 +246,15 @@ fn crop_png(img: &image::DynamicImage, x: f64, y: f64, w: f64, h: f64) -> Option
 fn write_tile(dir: &str, index: usize, png: &[u8]) -> anyhow::Result<String> {
     std::fs::create_dir_all(dir)?;
     let path = std::path::Path::new(dir).join(format!("tile_{index:03}.png"));
+    std::fs::write(&path, png)?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// Burst naming: `frame_00_tile_000.png` — one directory per burst, frames
+/// ordered by name so `images:[paths]` (and a human) sees the sequence.
+fn write_tile_frame(dir: &str, frame: usize, index: usize, png: &[u8]) -> anyhow::Result<String> {
+    std::fs::create_dir_all(dir)?;
+    let path = std::path::Path::new(dir).join(format!("frame_{frame:02}_tile_{index:03}.png"));
     std::fs::write(&path, png)?;
     Ok(path.to_string_lossy().into_owned())
 }

@@ -642,7 +642,10 @@
     }
   }
   let adding = $state(false);
-  let fresh = $state({ id: "", base_url: "", model: "", key_env: "WEBRAIN_CHAT_API_KEY" });
+  // `key`, not the env-var *name*: a person adding a vendor has a key in hand and
+  // no reason to know what an env var is. The name still exists for a headless
+  // run, and an empty key is legal (a local endpoint needs none).
+  let fresh = $state({ id: "", base_url: "", model: "", key: "" });
   // A key typed into the model dialog. It goes to the vault, never to a store.
   let keyIn = $state("");
   let effortOpen = $state(false);
@@ -3608,15 +3611,48 @@
     const r = await fetch("/providers", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(fresh),
+      body: JSON.stringify({ ...fresh, key_env: "" }),
     });
+    const j = await r.json().catch(() => ({}));
     if (!r.ok) {
-      return push({ kind: "err", text: "provider: check id, url, model and key env" });
+      // The server names what it refused; a fixed sentence sent people looking at
+      // a url that was fine.
+      return push({ kind: "err", text: `provider: ${j.error || "not saved"}` });
     }
+    const savedKey = j.key_saved === true;
+    const wantedKey = fresh.key.length > 0;
     adding = false;
-    fresh = { id: "", base_url: "", model: "", key_env: "WEBRAIN_CHAT_API_KEY" };
+    fresh = { id: "", base_url: "", model: "", key: "" };
     await loadProviders();
-    push({ kind: "note", text: "provider saved — paste its key, then pick one of its models" });
+    // Land on the row that was just saved: a save that leaves you on the old tab
+    // reads as "it did not save", and the id may have been normalised.
+    const at = providers.findIndex((p) => p.id === j.id);
+    if (at >= 0) {
+      provTab = at;
+      loadModels(j.id);
+    }
+    push(
+      wantedKey && !savedKey
+        ? { kind: "err", text: "provider saved, but the key did not reach the vault — paste it on that provider's tab" }
+        : {
+            kind: "note",
+            text: savedKey
+              ? "provider saved with its key — pick one of its models"
+              : "provider saved — paste its key, then pick one of its models",
+          },
+    );
+  }
+
+  // A saved provider is ours to drop; a built-in tab is the catalogue. The key
+  // goes with the row on the server, so no secret outlives the vendor.
+  async function removeProvider(id) {
+    if (!confirm(`remove ${id}? its saved key is deleted too`)) return;
+    const r = await fetch(`/providers/${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (!r.ok) return push({ kind: "err", text: `remove ${id}: not found` });
+    provTab = 0;
+    keyIn = "";
+    await loadProviders();
+    push({ kind: "note", text: `${id} removed` });
   }
 
   // One row of the session list is a title and one button; rename and delete
@@ -6386,10 +6422,15 @@
       </div>
       {#if adding}
         <div class="form">
-          <input bind:value={fresh.id} placeholder="id — e.g. openrouter" />
+          <input bind:value={fresh.id} placeholder="id — e.g. zro" />
           <input bind:value={fresh.base_url} placeholder="base url — https://…/v1" />
           <input bind:value={fresh.model} placeholder="model id" />
-          <input bind:value={fresh.key_env} placeholder="API key env var (optional)" />
+          <input
+            bind:value={fresh.key}
+            type="password"
+            autocomplete="off"
+            placeholder="API key — stored encrypted on this machine (optional)"
+          />
           <div class="row">
             <button class="deny" onclick={() => (adding = false)}>Cancel</button>
             <button onclick={addProvider}>Save</button>
@@ -6467,6 +6508,11 @@
               no key for {p.id} yet — the catalogue and this provider are unusable until there is one
             </p>
           {/if}
+        {/if}
+        {#if p.saved}
+          <div class="row">
+            <button class="deny" onclick={() => removeProvider(p.id)}>remove {p.id}</button>
+          </div>
         {/if}
         <div class="mhead">
           <span>live models</span>

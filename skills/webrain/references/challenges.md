@@ -31,6 +31,14 @@ The challenge is part of the browser's page state. Profile + session + cookies
   browser.
 - No Python sidecar. Interactive Turnstile/hCaptcha the native path can't claim
   need a human in the headed browser.
+- **Cross-origin OOPIF widgets:** hCaptcha / Turnstile / Stripe frames are separate
+  CDP targets, not children of the page's frame tree. Try
+  `webrain_eval_in_frame {url_contains, js, pick:"largest"}` first — current builds
+  attach to the OOPIF target, and `largest` beats the checkbox frame (~302×76) with
+  the challenge (~520×570). If it still returns `null`, attach to the target's
+  `webSocketDebuggerUrl` (`/json/list`, `type:"iframe"`) and evaluate/click inside
+  it — its Input is **iframe-local**. Diagnosis, recipe and the three coordinate
+  spaces (iframe-local / page viewport / document): `references/oopif-websocket.md`.
 
 ## 5. Execute
 When `challenge != null`:

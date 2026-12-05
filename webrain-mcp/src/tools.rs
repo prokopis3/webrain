@@ -864,7 +864,8 @@ pub fn list_tools() -> Vec<Value> {
             "description": "Run JS inside a cross-origin iframe (isolated world). url_contains selects the iframe by src substring; js runs in that frame and returns the JSON result.",
             "inputSchema": {"type": "object", "properties": {
                 "url_contains": {"type": "string", "description": "Substring of the target iframe's src to select it"},
-                "js": {"type": "string", "description": "JS expression to run inside the iframe, or `@path/to/file.js` to read it from disk."}
+                "js": {"type": "string", "description": "JS expression to run inside the iframe, or `@path/to/file.js` to read it from disk."},
+                "pick": {"type": "string", "enum": ["first", "largest"], "default": "largest", "description": "Cross-origin (OOPIF) fallback: which matching target to use — `first` in target-list order, `largest` by viewport area (default; an hCaptcha challenge frame ~520x570 beats its checkbox frame ~302x76)"}
             }, "required": ["url_contains", "js"]}
         }),
         json!({
@@ -901,6 +902,10 @@ pub fn list_tools() -> Vec<Value> {
                 "tile_height": {"type": "number", "default": 800, "description": "pixel: tile height px"},
                 "max_tiles": {"type": "integer", "default": 16, "description": "pixel: max tiles"},
                 "tiles_dir": {"type": "string", "description": "pixel: write the tiles here and return paths instead of base64 (a 660 KB PNG page is ~10 MB across 16 tiles — use this, then feed the paths to webrain_vision{op:'ask', images:[...]})"},
+                "frames": {"type": "integer", "default": 1, "description": "pixel: burst frame count 1-8. >1 captures a time series (motion/animation), written as frame_NN_tile_000.png when tiles_dir is set"},
+                "gap_ms": {"type": "integer", "default": 420, "description": "pixel: delay between burst frames (ms)"},
+                "clip": {"type": "array", "items": {"type": "number"}, "description": "pixel: [x,y,w,h] region to capture instead of the whole page (burst clips are one tile per frame)"},
+                "clip_space": {"type": "string", "enum": ["document", "viewport"], "default": "document", "description": "pixel: coordinate space of clip — `viewport` is what getBoundingClientRect()/webrain_interact use; `document` is page-absolute (clip = rect + scroll)"},
                 "word_threshold": {"type": "integer", "default": 2, "description": "clean: min word length"},
                 "format": {"type": "string", "enum": ["png", "jpeg", "webp", "avif"], "default": "png", "description": "screenshot: image encoding — webp/jpeg are ~10x smaller than png; avif is smallest but needs a CPU re-encode (CDP has no avif encoder)"},
                 "quality": {"type": "integer", "default": 80, "description": "screenshot: jpeg/webp quality 1-100 (ignored for png)"},
@@ -2490,7 +2495,12 @@ async fn call_page(backend: &CdpBackend, name: &str, args: &Value) -> Value {
             if url_contains.is_empty() || js.is_empty() {
                 return json!({"status": "error", "message": "url_contains and js required"});
             }
-            match backend.eval_in_frame(&url_contains, &js).await {
+            let pick = args
+                .get("pick")
+                .and_then(|v| v.as_str())
+                .unwrap_or("largest")
+                .to_string();
+            match backend.eval_in_frame_pick(&url_contains, &js, &pick).await {
                 Ok(v) => json!({"status": "ok", "result": v}),
                 Err(e) => err(e),
             }
@@ -2884,9 +2894,42 @@ async fn call_extract(backend: &CdpBackend, name: &str, args: &Value) -> Value {
             let mt = args.get("max_tiles").and_then(|v| v.as_i64()).unwrap_or(16) as usize;
             let engine = TileEngine::new(tw, th, mt);
             let dir = args.get("tiles_dir").and_then(|v| v.as_str());
-            match engine.tile(backend, dir).await {
-                Ok(tiles) => json!({"status": "ok", "count": tiles.len(), "tiles": tiles}),
-                Err(e) => err(e),
+            let frames = args.get("frames").and_then(|v| v.as_i64()).unwrap_or(1) as usize;
+            let gap_ms = args.get("gap_ms").and_then(|v| v.as_u64()).unwrap_or(420);
+            let mut clip = args.get("clip").and_then(|v| v.as_array()).and_then(|a| {
+                if a.len() != 4 {
+                    return None;
+                }
+                Some((
+                    a[0].as_f64()?,
+                    a[1].as_f64()?,
+                    a[2].as_f64()?,
+                    a[3].as_f64()?,
+                ))
+            });
+            // Callers hold viewport rects (getBoundingClientRect / click_coords). The
+            // capture API is document-space, so one add of the scroll offsets is the
+            // whole conversion — skipping it shifts every clip by scrollY.
+            if let (Some(c), Some("viewport")) =
+                (clip, args.get("clip_space").and_then(|v| v.as_str()))
+            {
+                if let Ok(scroll) = backend.evaluate("[scrollX, scrollY]").await {
+                    let arr = scroll.as_array().cloned().unwrap_or_default();
+                    let sx = arr.first().and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    let sy = arr.get(1).and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    clip = Some((c.0 + sx, c.1 + sy, c.2, c.3));
+                }
+            }
+            if frames > 1 || clip.is_some() {
+                match engine.frames(backend, dir, frames, gap_ms, clip).await {
+                    Ok(f) => json!({"status": "ok", "count": f.len(), "frames": f}),
+                    Err(e) => err(e),
+                }
+            } else {
+                match engine.tile(backend, dir).await {
+                    Ok(tiles) => json!({"status": "ok", "count": tiles.len(), "tiles": tiles}),
+                    Err(e) => err(e),
+                }
             }
         }
         "webrain_extract_json" => {

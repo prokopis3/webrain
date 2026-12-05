@@ -12,8 +12,33 @@ All notable changes, in reverse chronological order. The full version lives in
 
 <p className="text-[#888] text-sm">Unreleased — in main, not yet tagged</p>
 
+### Added
+
+- **captcha**: `webrain_eval_in_frame` now sees inside cross-origin iframes. hCaptcha,
+  Cloudflare Turnstile and Stripe Elements are out-of-process iframes (separate CDP targets),
+  so the old `Page.getFrameTree` lookup returned `null` for a present widget. The tool falls
+  back to `Target.getTargets` + flattened `Target.attachToTarget`; `pick:"largest"` (default)
+  chooses the challenge frame (~520×570) over its checkbox (~302×76).
+- **pixel**: motion bursts. `observe{what:"pixel"}` takes `frames` + `gap_ms` +
+  `clip`/`clip_space`, writing `frame_NN_tile_000.png` (1–8 frames, default 420 ms apart);
+  `viewport` clip coordinates are converted to the capture API's document space (`+scrollY`).
+- **chat**: a conversation keeps its runtime session, so closing the page or restarting the
+  server no longer forgets it. The SDK's session id is written per conversation and resumed
+  on the next turn instead of starting blank with the transcript replayed on top; a new chat
+  mints a new id, a deleted chat drops its row, and a handle the runtime no longer holds
+  falls back to a fresh session rather than wedging the chat.
+- **chat**: a provider you saved can be removed from the model dialog. The tab carries a
+  `remove <id>` button, `DELETE /providers/<id>` drops the row, and the vendor's vault
+  entry goes with it. Built-in rows are the catalogue and answer 404, so removal cannot
+  delete a vendor the build did not add.
+
 ### Changed
 
+- **docs**: the README covers the two captcha fixes and their estimated effect. hCaptcha's
+  cross-origin widget now comes back from `webrain_eval_in_frame {pick:"largest"}` in one call,
+  and `observe{what:"pixel"}` captures the time series, so the README's new "Hard captchas"
+  section states the estimated ~26 min → ~3–6 min reduction (a reconstruction of one agent
+  session, explicitly not a benchmark) and links the captcha workflow and OOPIF reference.
 - **docs**: removed stale internal planning and audit notes. Deleted the old
   `PERF_AUDIT.md`, `ISSUES_OCR.md`, plan/handoff/research files, the duplicate
   legacy agent guide, and the stale `docs/ARCHITECTURE.md`; the root
@@ -57,9 +82,62 @@ All notable changes, in reverse chronological order. The full version lives in
 - **build**: the CI cache is default-branch only. All three `rust-cache` steps now save
   only from `main` and keep the artifacts of a failed run, so a PR can no longer evict the
   cache every other PR restores from.
+- **core**: one engine finder instead of two, and one settings/context upsert.
+  `find_lightpanda` and `find_obscura` were the same 30-line lookup (env var, PATH, home
+  candidates, install cache) with two literals swapped, so a discovery fix reached one
+  engine only; both call `find_engine` now. The per-conversation upserts behind
+  `save_context` and `save_settings` share `save_body` for the same reason.
+- **docs**: the setup and benchmark sections show the run instead of describing it. Two
+  CSS-animated SVGs render as plain `<img>` — `run-flow.svg` (7 KB) for the four `Run it`
+  steps, and `bench-50-pages.svg` (15 KB) in place of the ASCII bar chart. In the benchmark
+  card the five wall times grow at one rate, so a bar's length *is* its wall time, and the
+  same card carries the working-set panel (951–1,001 MB Chrome vs 517–582 MB obscura). No
+  GIF, no script, no webfont; `prefers-reduced-motion` falls back to the finished frame
+  rather than a blank one.
+
+### Performance
+
+- **a11y**: one snapshot stops building a path for every element on the page. `observe`
+  with `what=a11y` collected css paths and xpaths for the entire DOM and then kept only the
+  nodes carrying a role or a name; the strings for the rest cost O(nodes x depth) and were
+  dropped. Paths are now built only for the reported nodes, joined from a segment stack at
+  the moment one is reached, and the whole `DOM.getDocument` walk is skipped when nothing
+  is reportable. Measured on a synthetic 9 330-element tree: **1 241 682 bytes / 29 ms** of
+  path strings before, **41 447 bytes / 14 ms** after — 30x less garbage for the same
+  output. The accessibility tree is also borrowed instead of deep-cloned before the filter
+  runs.
 
 ### Fixed
 
+- **core**: lightpanda gets the launch flags its capabilities need, and every claim about
+  it matches 1.0.7. `webrain lightpanda` now passes `--cdp-allow-timezone-override` when
+  `WEBRAIN_TZ` is set — from 1.0.6 on, without that flag `Emulation.setTimezoneOverride`
+  is accepted and *ignored*, so identity coherence silently did nothing on this engine —
+  and `--obey-robots` when `WEBRAIN_LIGHTPANDA_OBEY_ROBOTS=1`. A build that predates
+  either flag is retried once without them instead of failing to start. `webrain doctor`
+  prints the binary's own version, because the build now decides what the engine can do.
+  The "no paint engine / fake placeholder PNG" claim is corrected wherever it was still
+  published — README, `AGENTS.md`, the bundled skill, the docs and
+  `install lightpanda --help` — to the v1.0.6 cut-over: screenshots draw from the layout
+  engine there, and `--png-mode reader` restores the old text-only dump.
+- **chat**: a key you saved is used instead of whatever generic key is exported. The
+  model dialog said `catalogue unavailable — http status: 401` for a vendor whose key was
+  in the vault, because the key lookup consulted `WEBRAIN_CHAT_API_KEY` before the vault:
+  one exported key was sent to every vendor, so the vendor that owns it answered and every
+  other row 401'd. A row's own variables win, then its vault key, then the generic
+  export — which still covers any row as a last resort.
+- **chat**: adding a provider from the model dialog now works with the key you have. The
+  only key-shaped box was the env-var *name*, so a pasted API key was rejected as one and
+  the page said "check id, url, model and key env"; the box takes the secret now and the
+  server puts it in the vault, and a page built before that change gets its pasted key
+  honoured instead of refused. The id is slugified, so "Zro Moonmath" saves as
+  `zro-moonmath` rather than failing on the space; saving the same id twice updates the
+  row; a saved row under a built-in's name replaces that row's endpoint instead of being
+  dropped; and a refusal names the field that was wrong.
+- **chat**: the provider tabs stop claiming a key they do not have. `key_present` meant
+  "any key is set", so one `WEBRAIN_CHAT_API_KEY` in the shell marked all sixteen
+  catalogue rows "key in the environment". It reports that vendor's own variable now,
+  with the vault alongside it.
 - **release**: the published notes are complete. The body is the version header, the
   changelog section and an `## Install / upgrade` block; it had been the section alone,
   so v0.22.0 shipped without either. The title is passed explicitly, so a release reads

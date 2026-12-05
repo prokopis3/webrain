@@ -5,7 +5,7 @@ license: MIT
 compatibility: Requires the webrain binary on the host plus an MCP-capable client (or the webrain CLI); browser engines are installed by `webrain install` and need network access on first run.
 allowed-tools: Bash Read
 metadata:
-  version: "0.13.0"
+  version: "0.13.1"
   homepage: https://github.com/prokopis3/webrain
   repository: https://github.com/prokopis3/webrain
   author: prokopis3
@@ -59,6 +59,7 @@ Browser/MCP down? Run `webrain doctor` (or read `webrain_guide`) once:
 | Hard block / `crippled:true` / "Attention Required!" | `workflows/feed-and-news.md` §D + `references/challenges.md` §5b |
 | RSS / news feeds / blocked `/rss/` endpoint | `workflows/feed-and-news.md` |
 | Solve a CAPTCHA (generic tool flow: claim → scaled vision → exact geometry via `webrain_eval_in_frame` → parallel clicks → token) | `workflows/captcha-solve.md` |
+| **`webrain_eval_in_frame` returns `null` / cross-origin widget ignores clicks / OOPIF** | retry with `pick:"largest"`, then `references/oopif-websocket.md` |
 | Auth / login / persistent session / cookie transfer | `references/profiles.md` |
 | Structured extraction / pagination / scale | `references/extraction.md` |
 | Obscura batch throughput / "20 in parallel" is slow / 30 s navigate timeouts | `references/obscura-batch.md` |

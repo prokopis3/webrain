@@ -482,6 +482,20 @@ pub trait BrowserBackend: Send + Sync {
         Ok(None)
     }
 
+    /// `eval_in_frame` with a cross-origin (OOPIF) fallback and a target-selection
+    /// policy (`"first"` | `"largest"`). The default keeps the plain in-process
+    /// behaviour; CDP backends override it to attach to out-of-process iframe
+    /// targets, which `Page.getFrameTree` can never list (hCaptcha, Turnstile,
+    /// Stripe Elements) — see `CdpBackend::eval_in_frame_pick`.
+    async fn eval_in_frame_pick(
+        &self,
+        url_contains: &str,
+        expression: &str,
+        _pick: &str,
+    ) -> anyhow::Result<Option<serde_json::Value>> {
+        self.eval_in_frame(url_contains, expression).await
+    }
+
     /// Save the current page as PDF.
     async fn pdf(&self) -> anyhow::Result<Vec<u8>> {
         anyhow::bail!("pdf not supported by this backend")

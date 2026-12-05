@@ -26,8 +26,8 @@ working click and a silent no-op.
 
 | Capability | Chrome for Testing | Obscura | Lightpanda | `scrape` |
 |---|---|---|---|---|
-| Paint / layout engine | ✅ real | ⚠️ v0.2.0+ render builds (not full Chromium parity) | ❌ none | ❌ |
-| Real screenshots (`observe` what=screenshot/pixel) | ✅ | ✅ v0.2.0+ render builds (PNG/JPEG/WebP, full-page) | ⚠️ fake placeholder PNG | ❌ |
+| Paint / layout engine | ✅ real | ⚠️ v0.2.0+ render builds (not full Chromium parity) | ⚠️ layout-only, from v1.0.5 | ❌ |
+| Real screenshots (`observe` what=screenshot/pixel) | ✅ | ✅ v0.2.0+ render builds (PNG/JPEG/WebP, full-page) | ⚠️ real PNG from v1.0.6 (`--png-mode reader` restores the old text dump) | ❌ |
 | PDF export (`webrain_pdf` op=page) | ✅ | ✅ v0.2.0+ render builds (raster-backed) | ❌ | ❌ |
 | Interactive Material / SPA (dropdowns, calendars, segmented controls) | ✅ | ❌ | ❌ | ❌ |
 | Cloudflare / Turnstile / CAPTCHA (native login, persistent profile) | ✅ | ❌ | ❌ | ❌ |

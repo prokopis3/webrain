@@ -3360,6 +3360,110 @@ impl BrowserBackend for CdpBackend {
         Ok(result.get("result").and_then(|r| r.get("value")).cloned())
     }
 
+    /// `eval_in_frame` for **out-of-process** iframes (OOPIFs), which the local
+    /// `Page.getFrameTree` lookup can never see: cross-origin widgets (hCaptcha,
+    /// Cloudflare Turnstile, Stripe Elements) are separate CDP targets. This walks
+    /// `Target.getTargets`, attaches every url-matched target as a flattened
+    /// session and evaluates there.
+    ///
+    /// `pick`:
+    /// - `"first"` → first target that answers (target-list order),
+    /// - `"largest"` → biggest viewport wins: an hCaptcha challenge frame is
+    ///   ~520×570 while its checkbox frame is ~302×76, and both contain
+    ///   `hcaptcha` in the src.
+    ///
+    /// The in-process path runs first, so same-process iframes keep the old
+    /// behaviour and cost nothing extra.
+    async fn eval_in_frame_pick(
+        &self,
+        url_contains: &str,
+        expression: &str,
+        pick: &str,
+    ) -> anyhow::Result<Option<Value>> {
+        if let Some(v) = self.eval_in_frame(url_contains, expression).await? {
+            return Ok(Some(v));
+        }
+        let targets = self
+            .send_cmd_with(None, "Target.getTargets", json!({}))
+            .await?;
+        let infos = targets
+            .get("targetInfos")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let mut best: Option<(f64, Value)> = None;
+        let mut first: Option<Value> = None;
+        for info in infos {
+            let kind = info.get("type").and_then(|v| v.as_str()).unwrap_or("");
+            if !matches!(kind, "iframe" | "page" | "other" | "webview") {
+                continue;
+            }
+            let url = info.get("url").and_then(|v| v.as_str()).unwrap_or("");
+            if !url.contains(url_contains) {
+                continue;
+            }
+            let Some(target_id) = info.get("targetId").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let attach = match self
+                .send_cmd_with(
+                    None,
+                    "Target.attachToTarget",
+                    json!({"targetId": target_id, "flatten": true}),
+                )
+                .await
+            {
+                Ok(v) => v,
+                Err(_) => continue,
+            };
+            let Some(sid) = attach
+                .get("sessionId")
+                .and_then(|v| v.as_str())
+                .map(String::from)
+            else {
+                continue;
+            };
+            let area = self
+                .send_cmd_with(
+                    Some(&sid),
+                    "Runtime.evaluate",
+                    json!({"expression": "innerWidth * innerHeight", "returnByValue": true}),
+                )
+                .await
+                .ok()
+                .and_then(|v| v.get("result").cloned())
+                .and_then(|r| r.get("value").cloned())
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0);
+            let evaluated = self
+                .send_cmd_with(
+                    Some(&sid),
+                    "Runtime.evaluate",
+                    json!({"expression": expression, "returnByValue": true, "awaitPromise": true}),
+                )
+                .await
+                .ok()
+                .and_then(|v| v.get("result").cloned())
+                .and_then(|r| r.get("value").cloned());
+            let _ = self
+                .send_cmd_with(None, "Target.detachFromTarget", json!({"sessionId": sid}))
+                .await;
+            let Some(value) = evaluated else {
+                continue;
+            };
+            if pick == "first" {
+                return Ok(Some(value));
+            }
+            if first.is_none() {
+                first = Some(value.clone());
+            }
+            if best.as_ref().map(|(a, _)| area > *a).unwrap_or(true) {
+                best = Some((area, value));
+            }
+        }
+        Ok(best.map(|(_, v)| v).or(first))
+    }
+
     async fn click(&self, index: usize) -> anyhow::Result<()> {
         self.ensure_page_attached().await?;
         // 1) Stable backend-node click (browsemind cdp_session_click_backend):
@@ -3946,20 +4050,47 @@ impl BrowserBackend for CdpBackend {
         let tree = self
             .send_cmd("Accessibility.getFullAXTree", json!({}))
             .await?;
-        let nodes = tree["nodes"].as_array().cloned().unwrap_or_default();
+        // Borrow the AX nodes: `.cloned()` deep-copied the whole tree before the
+        // role/name filter threw most of it away.
+        let nodes: &[Value] = tree["nodes"]
+            .as_array()
+            .map(|v| v.as_slice())
+            .unwrap_or(&[]);
+
+        // Only nodes that survive the role/name filter can be reported, so only
+        // those need a css/xpath. The DOM walk is skipped outright when nothing
+        // is reportable — it is the most expensive command in here (depth: -1).
+        let wanted: std::collections::HashSet<i64> = nodes
+            .iter()
+            .filter(|n| {
+                let role = n
+                    .get("role")
+                    .and_then(|r| r.get("value"))
+                    .and_then(|v| v.as_str());
+                let name = n
+                    .get("name")
+                    .and_then(|r| r.get("value"))
+                    .and_then(|v| v.as_str());
+                role.is_some_and(|r| !r.is_empty()) || name.is_some_and(|n| !n.is_empty())
+            })
+            .filter_map(|n| n.get("backendDOMNodeId").and_then(|v| v.as_i64()))
+            .collect();
 
         // One DOM.getDocument walk maps backendNodeId -> (css_path, xpath).
         let mut paths: std::collections::HashMap<i64, (String, String)> = Default::default();
-        if let Ok(doc) = self
-            .send_cmd("DOM.getDocument", json!({"depth": -1, "pierce": true}))
-            .await
-        {
-            if let Some(children) = doc
-                .get("root")
-                .and_then(|r| r.get("children"))
-                .and_then(|c| c.as_array())
+        if !wanted.is_empty() {
+            if let Ok(doc) = self
+                .send_cmd("DOM.getDocument", json!({"depth": -1, "pierce": true}))
+                .await
             {
-                build_dom_paths(children, "", "", &mut paths);
+                if let Some(children) = doc
+                    .get("root")
+                    .and_then(|r| r.get("children"))
+                    .and_then(|c| c.as_array())
+                {
+                    let mut segs = Vec::new();
+                    build_dom_paths(children, 0, &mut segs, &wanted, &mut paths);
+                }
             }
         }
 
@@ -4198,8 +4329,6 @@ fn quad_center(quads: &Value) -> Option<(i64, i64)> {
     Some((cx, cy))
 }
 
-/// Walk a DOM children slice, emitting a css_path (nth-of-type chain, id-shortcut)
-/// and an xpath (tag[n]) for every element, keyed by backendNodeId.
 /// Every shadow root in a `DOM.getDocument({pierce: true})` tree — **closed**
 /// ones included, which page JS cannot reach at all. Depth-first, document order.
 fn collect_shadow_root_ids(node: &Value, out: &mut Vec<i64>) {
@@ -4278,10 +4407,17 @@ async fn resolve_css_node(b: &CdpBackend, selector: &str) -> Option<i64> {
     None
 }
 
+/// Emit a css_path (nth-of-type chain, id-shortcut) and an xpath (tag[n]) for the
+/// elements whose backendNodeId is in `wanted` — only those. Building both strings
+/// for every element costs O(nodes x depth) bytes and the caller's role/name
+/// filter throws most of them away, so segments go on a stack and are joined when
+/// a wanted node is reached. `css_from` is the stack index the css path starts at
+/// (a shadow root restarts it).
 fn build_dom_paths(
     children: &[Value],
-    css_prefix: &str,
-    xpath_prefix: &str,
+    css_from: usize,
+    segs: &mut Vec<(String, String)>,
+    wanted: &std::collections::HashSet<i64>,
     out: &mut std::collections::HashMap<i64, (String, String)>,
 ) {
     let mut by_tag: std::collections::HashMap<String, usize> = Default::default();
@@ -4313,18 +4449,27 @@ fn build_dom_paths(
         } else {
             format!("#{}", css_escape(id))
         };
-        let css = if css_prefix.is_empty() {
-            css_seg.clone()
-        } else {
-            format!("{css_prefix} > {css_seg}")
-        };
-        let xp = format!("{xpath_prefix}/{tag}[{n}]");
+        segs.push((css_seg, format!("{tag}[{n}]")));
 
         if let Some(bid) = child.get("backendNodeId").and_then(|v| v.as_i64()) {
-            out.insert(bid, (css.clone(), xp.clone()));
+            if wanted.contains(&bid) {
+                let css = segs[css_from..]
+                    .iter()
+                    .map(|s| s.0.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" > ");
+                let xp = format!(
+                    "/{}",
+                    segs.iter()
+                        .map(|s| s.1.as_str())
+                        .collect::<Vec<_>>()
+                        .join("/")
+                );
+                out.insert(bid, (css, xp));
+            }
         }
         if let Some(grand) = child.get("children").and_then(|c| c.as_array()) {
-            build_dom_paths(grand, &css, &xp, out);
+            build_dom_paths(grand, css_from, segs, wanted, out);
         }
         // Shadow content (open AND closed — getDocument pierces both) is not
         // reachable from this css path, so restart the css path inside the root.
@@ -4334,10 +4479,11 @@ fn build_dom_paths(
         if let Some(roots) = child.get("shadowRoots").and_then(|r| r.as_array()) {
             for sr in roots {
                 if let Some(sc) = sr.get("children").and_then(|c| c.as_array()) {
-                    build_dom_paths(sc, "", &xp, out);
+                    build_dom_paths(sc, segs.len(), segs, wanted, out);
                 }
             }
         }
+        segs.pop();
     }
 }
 
@@ -4484,13 +4630,84 @@ mod tests {
         collect_shadow_root_ids(&root, &mut ids);
         assert_eq!(ids, vec![3, 6], "nested closed roots, document order");
 
+        let wanted: std::collections::HashSet<i64> = [20, 40].into_iter().collect();
+        let mut segs = Vec::new();
         let mut paths = std::collections::HashMap::new();
-        build_dom_paths(root["children"].as_array().unwrap(), "", "", &mut paths);
+        build_dom_paths(
+            root["children"].as_array().unwrap(),
+            0,
+            &mut segs,
+            &wanted,
+            &mut paths,
+        );
         assert_eq!(paths[&20].0, "div:nth-of-type(1)");
         assert_eq!(
             paths[&40].0, "button:nth-of-type(1)",
             "root-scoped, not absolute"
         );
+        assert_eq!(
+            paths[&40].1, "/div[1]/button[1]",
+            "xpath keeps the host path; only css restarts at the root"
+        );
+        assert_eq!(
+            paths.len(),
+            2,
+            "paths are built only for the ids the caller asked for"
+        );
+        assert!(segs.is_empty(), "the segment stack unwinds");
+    }
+
+    /// Manual cost check for the a11y path build. Run before/after touching
+    /// `build_dom_paths` or `CdpBackend::a11y`:
+    ///   cargo test -p webrain-core --lib -- --ignored a11y_path_build_cost --nocapture
+    #[test]
+    #[ignore = "manual: prints the path-build cost"]
+    fn a11y_path_build_cost() {
+        fn tree(depth: usize, width: usize, next: &mut i64) -> serde_json::Value {
+            let mut kids = Vec::new();
+            for _ in 0..width {
+                let mut node = if depth == 0 {
+                    json!({"nodeName": "SPAN", "nodeType": 1})
+                } else {
+                    tree(depth - 1, width, next)
+                };
+                *next += 1;
+                node["backendNodeId"] = json!(*next);
+                kids.push(node);
+            }
+            json!({"nodeName": "DIV", "nodeType": 1, "children": kids})
+        }
+        fn bytes(m: &std::collections::HashMap<i64, (String, String)>) -> usize {
+            m.values().map(|(c, x)| c.len() + x.len()).sum()
+        }
+
+        let mut next = 0;
+        let root = tree(4, 6, &mut next);
+        let children = root["children"].as_array().unwrap();
+        let all: std::collections::HashSet<i64> = (1..=next).collect();
+
+        let started = std::time::Instant::now();
+        let mut segs = Vec::new();
+        let mut every = std::collections::HashMap::new();
+        build_dom_paths(children, 0, &mut segs, &all, &mut every);
+        let every_ms = started.elapsed().as_millis();
+
+        // What a11y actually needs: the nodes that carry a role or a name.
+        let few: std::collections::HashSet<i64> = (1..=next).step_by(30).collect();
+        let started = std::time::Instant::now();
+        let mut segs = Vec::new();
+        let mut some = std::collections::HashMap::new();
+        build_dom_paths(children, 0, &mut segs, &few, &mut some);
+        let few_ms = started.elapsed().as_millis();
+
+        println!(
+            "nodes={next} every={}paths/{}B in {every_ms}ms · wanted={}paths/{}B in {few_ms}ms",
+            every.len(),
+            bytes(&every),
+            some.len(),
+            bytes(&some),
+        );
+        assert_eq!(some.len(), few.len(), "only wanted ids carry a path");
     }
 
     /// Live proof that a widget inside a **closed** shadow root is untouchable by
