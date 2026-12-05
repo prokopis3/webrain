@@ -89,6 +89,12 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Fixed
 
+- **chat**: a key you saved is used instead of whatever generic key is exported. The
+  model dialog said `catalogue unavailable — http status: 401` for a vendor whose key was
+  in the vault, because the key lookup consulted `WEBRAIN_CHAT_API_KEY` before the vault:
+  one exported key was sent to every vendor, so the vendor that owns it answered and every
+  other row 401'd. A row's own variables win, then its vault key, then the generic
+  export — which still covers any row as a last resort.
 - **chat**: adding a provider from the model dialog now works with the key you have. The
   only key-shaped box was the env-var *name*, so a pasted API key was rejected as one and
   the page said "check id, url, model and key env"; the box takes the secret now and the

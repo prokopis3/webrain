@@ -789,16 +789,19 @@ async fn price_join(base: &str, models: &mut [Value]) {
 /// session's own provider, a catalog row resolves its aliases, and a saved row
 /// resolves the variable it named. A base url from the client is never trusted.
 ///
-/// Order is environment first, `WEBRAIN_CHAT_API_KEY` second, vault last: an
-/// exported variable keeps working, and a key pasted into the page fills the gap
-/// an export would have filled.
+/// Order is the row's own variables first, then this provider's vault key, then
+/// `WEBRAIN_CHAT_API_KEY`: an exported variable keeps working, a key pasted into
+/// the page beats a generic export that belongs to some other vendor, and the
+/// generic variable still covers any row as a last resort. Generic before vault
+/// sent one exported key to every vendor, so a saved key never won and the rest
+/// answered 401.
 fn provider_target(state: &State, id: &str) -> Option<(String, Option<String>, &'static str)> {
     let key = |names: &[&str]| {
         names
             .iter()
             .find_map(|n| std::env::var(n).ok())
-            .or_else(|| std::env::var("WEBRAIN_CHAT_API_KEY").ok())
             .or_else(|| vault_key(id))
+            .or_else(|| std::env::var("WEBRAIN_CHAT_API_KEY").ok())
     };
     if id.is_empty() || id == "env" {
         return Some((
