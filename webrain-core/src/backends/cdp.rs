@@ -2449,6 +2449,29 @@ impl CdpBackend {
             .context("Failed to decode screenshot base64")
     }
 
+    /// Route this browser's downloads into `dir`. Tries the browser-level
+    /// command first (Chromium 111+), then the page-level one older engines
+    /// implement. An engine that supports neither returns Err; callers report
+    /// that as a capability gap, not a failure.
+    pub async fn set_download_behavior(&self, dir: &str) -> anyhow::Result<()> {
+        let browser_level = self
+            .send_cmd_with(
+                None,
+                "Browser.setDownloadBehavior",
+                json!({"behavior": "allow", "downloadPath": dir, "eventsEnabled": false}),
+            )
+            .await;
+        if browser_level.is_ok() {
+            return Ok(());
+        }
+        self.send_cmd(
+            "Page.setDownloadBehavior",
+            json!({"behavior": "allow", "downloadPath": dir}),
+        )
+        .await
+        .map(|_| ())
+    }
+
     /// Close a tab by id.
     pub async fn close_tab(&self, id: &str) -> anyhow::Result<()> {
         let target_id = self.tabs.lock().await.get(id).map(|t| t.target_id.clone());
