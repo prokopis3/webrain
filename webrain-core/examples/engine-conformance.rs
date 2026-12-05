@@ -15,6 +15,12 @@
 //!   CF_ENGINE     label printed in the header (default: the CDP_URL host).
 //!   CF_OUT        optional path for the markdown report (also printed to stdout).
 //!   CF_TIMEOUT    per-check deadline in seconds (default 30).
+//!   CF_FIXTURE_URL  serve the fixture elsewhere (VM, container, tunnel) and use
+//!                 this index URL instead of binding a local server.
+//!   CF_BIND       address the fixture server binds (default 127.0.0.1). Set
+//!                 0.0.0.0 when the engine runs in another VM/container.
+//!   CF_FIXTURE_HOST  host the engine uses to reach the fixture (default
+//!                 127.0.0.1). Set the host's routable IP for WSL/containers.
 //!   CF_RESUME=1   verify a marker armed by a previous run (profile restart check).
 //!   CF_MARKER     marker string for that check (default: a fresh per-run id).
 //!   CF_ARM_CLOSE=1  after phase one, ask the endpoint to close itself so the
@@ -194,8 +200,26 @@ async fn run() -> anyhow::Result<()> {
         .ok()
         .and_then(|value| value.parse::<u16>().ok())
         .unwrap_or(18473);
-    let port = serve_fixture(want_port);
-    let http_url = format!("http://127.0.0.1:{port}/index.html");
+    let bind_host = std::env::var("CF_BIND").unwrap_or_else(|_| "127.0.0.1".to_string());
+    let external_fixture = std::env::var("CF_FIXTURE_URL")
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    // An engine in another VM cannot reach the host's loopback or a fixture
+    // served inside that VM: CF_FIXTURE_URL points at a server the engine can
+    // reach and the probe stops binding its own.
+    let (origin, http_url) = match external_fixture.clone() {
+        Some(url) => (fixture_origin(&url), url),
+        None => {
+            let fixture_host =
+                std::env::var("CF_FIXTURE_HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
+            let port = serve_fixture(want_port, &bind_host);
+            let origin = format!("http://{fixture_host}:{port}");
+            let http_url = format!("{origin}/index.html");
+            (origin, http_url)
+        }
+    };
+    let cookie_domain = url_host(&origin);
 
     let mut checks: Vec<Check> = Vec::new();
     let browser = match CdpBackend::connect_with_url(&cdp).await {
@@ -305,7 +329,7 @@ async fn run() -> anyhow::Result<()> {
             let img_width = value["imgWidth"].as_i64().unwrap_or(-1);
             let script_ok =
                 status_text == "SCRIPT-RAN" && value["scriptRan"].as_bool().unwrap_or(false);
-            let style_ok = !color.is_empty() && color != "rgba(0, 0, 0, 0)";
+            let style_ok = color == "rgb(12, 34, 56)";
             checks.push(if script_ok {
                 Check::pass("relative script", format!("status text = {status_text}"))
             } else {
@@ -316,6 +340,12 @@ async fn run() -> anyhow::Result<()> {
             });
             checks.push(if style_ok {
                 Check::pass("relative stylesheet", format!("computed color = {color}"))
+            } else if color.is_empty() || color == "rgba(0, 0, 0, 0)" || color == "rgb(0, 0, 0)"
+            {
+                Check::skip(
+                    "relative stylesheet",
+                    format!("computed color = {color:?}, expected rgb(12, 34, 56) — engine does not apply stylesheets"),
+                )
             } else {
                 Check::fail("relative stylesheet", format!("computed color = {color:?}"))
             });
@@ -384,10 +414,24 @@ async fn run() -> anyhow::Result<()> {
     {
         Ok(Ok(png)) => {
             let png_ok = png.starts_with(&[0x89, 0x50, 0x4e, 0x47]);
-            checks.push(if png_ok {
-                Check::pass("screenshot", format!("{} byte PNG", png.len()))
-            } else {
-                Check::fail("screenshot", format!("{} bytes, not a PNG", png.len()))
+            let dims = png_dimensions(&png);
+            let placeholder = dims
+                .map(|(width, height)| width <= 2 || height <= 2)
+                .unwrap_or(false)
+                || png_is_uniform(&png);
+            checks.push(match (png_ok, dims) {
+                (true, Some((width, height))) if placeholder => Check::skip(
+                    "screenshot",
+                    format!(
+                        "{width}x{height} PNG — placeholder, the engine has no text/paint output"
+                    ),
+                ),
+                (true, Some((width, height))) => Check::pass(
+                    "screenshot",
+                    format!("{width}x{height} PNG, {} bytes", png.len()),
+                ),
+                (true, None) => Check::pass("screenshot", format!("{} byte PNG", png.len())),
+                (false, _) => Check::fail("screenshot", format!("{} bytes, not a PNG", png.len())),
             });
         }
         Ok(Err(error)) => {
@@ -429,7 +473,7 @@ async fn run() -> anyhow::Result<()> {
                     Check::skip(
                         "overlap hit-test",
                         format!(
-                            "click landed on {clicked:?} instead of the topmost #over — synthetic/mock layout does not hit-test z-order (Moli --mock); coordinates need --lazy"
+                            "click landed on {clicked:?} instead of the topmost #over — this layout does not hit-test z-order (Moli --mock / engines without a layout engine)"
                         ),
                     )
                 });
@@ -462,7 +506,7 @@ async fn run() -> anyhow::Result<()> {
     let cookie = json!({
         "name": "cf_cookie",
         "value": "1",
-        "domain": "127.0.0.1",
+        "domain": cookie_domain,
         "path": "/"
     });
     match browser.set_cookies(&[cookie]).await {
@@ -600,7 +644,7 @@ async fn run() -> anyhow::Result<()> {
             Check::skip(
                 "profile persistence across restart",
                 format!(
-                    "armed marker {marker} on http://127.0.0.1:{port}; restart the endpoint with the same profile dir (CF_ARM_CLOSE=1 closes it gracefully), then re-run with CF_RESUME=1 CF_MARKER={marker} (same CF_PORT)"
+                    "armed marker {marker} on {origin}; restart the endpoint with the same profile dir (CF_ARM_CLOSE=1 closes it gracefully), then re-run with CF_RESUME=1 CF_MARKER={marker} (same CF_PORT/CF_FIXTURE_HOST)"
                 ),
             )
         } else {
@@ -685,7 +729,7 @@ async fn run() -> anyhow::Result<()> {
     {
         Ok(()) => {
             let trigger = format!(
-                "(() => {{ const a = document.createElement('a'); a.href = 'http://127.0.0.1:{port}/download.bin'; a.download = 'cf-download.bin'; document.body.appendChild(a); a.click(); return JSON.stringify({{ clicked: true }}); }})()"
+                "(() => {{ const a = document.createElement('a'); a.href = '{origin}/download.bin'; a.download = 'cf-download.bin'; document.body.appendChild(a); a.click(); return JSON.stringify({{ clicked: true }}); }})()"
             );
             let triggered = evaluate_json(&browser, &sid, &trigger, timeout)
                 .await
@@ -731,28 +775,35 @@ async fn run() -> anyhow::Result<()> {
 
     // 11. Local `file://` page: refused by engines that gate local file access.
     let file_url = fixture.file_url();
-    checks.push(
-        match tokio::time::timeout(
-            Duration::from_secs(timeout),
-            browser.navigate_session_opts(&sid, &file_url, &NavOpts::default()),
-        )
-        .await
-        {
-            Ok(Ok(())) => Check::pass("local file:// navigation", file_url.clone()),
-            Ok(Err(error)) => {
-                let text = format!("{error:#}");
-                if capability_error(&text) || text.to_ascii_lowercase().contains("local file") {
-                    Check::skip("local file:// navigation", text)
-                } else {
-                    Check::fail("local file:// navigation", text)
+    if external_fixture.is_some() {
+        checks.push(Check::skip(
+            "local file:// navigation",
+            "external fixture mode: file:// is host-relative and is not exercised",
+        ));
+    } else {
+        checks.push(
+            match tokio::time::timeout(
+                Duration::from_secs(timeout),
+                browser.navigate_session_opts(&sid, &file_url, &NavOpts::default()),
+            )
+            .await
+            {
+                Ok(Ok(())) => Check::pass("local file:// navigation", file_url.clone()),
+                Ok(Err(error)) => {
+                    let text = format!("{error:#}");
+                    if capability_error(&text) || text.to_ascii_lowercase().contains("local file") {
+                        Check::skip("local file:// navigation", text)
+                    } else {
+                        Check::fail("local file:// navigation", text)
+                    }
                 }
-            }
-            Err(_) => Check::fail(
-                "local file:// navigation",
-                format!("no completion within {timeout}s"),
-            ),
-        },
-    );
+                Err(_) => Check::fail(
+                    "local file:// navigation",
+                    format!("no completion within {timeout}s"),
+                ),
+            },
+        );
+    }
 
     // 11. Cookie jar read (the write path is the set/reload check above).
     match browser.cookies().await {
@@ -778,7 +829,7 @@ async fn run() -> anyhow::Result<()> {
 
     // 14. Challenge detection on a deterministic gated fixture, not a live
     //     site: the probe classifies a Cloudflare-shaped page end to end.
-    let challenge_url = format!("http://127.0.0.1:{port}/challenge.html");
+    let challenge_url = format!("{origin}/challenge.html");
     match tokio::time::timeout(
         Duration::from_secs(timeout),
         browser.navigate_opts(&challenge_url, &NavOpts::default()),
@@ -791,7 +842,29 @@ async fn run() -> anyhow::Result<()> {
                 "PageState.challenge = cloudflare_challenge",
             ),
             Some(other) => Check::fail("challenge detection", format!("classified as {other}")),
-            None => Check::fail("challenge detection", "gated fixture was not classified"),
+            None => {
+                let text = evaluate_json(
+                    &browser,
+                    &sid,
+                    r#"JSON.stringify({ text: document.body ? document.body.innerText : "" })"#,
+                    timeout,
+                )
+                .await
+                .ok()
+                .and_then(|value| value["text"].as_str().map(|text| text.to_string()))
+                .unwrap_or_default();
+                if text.to_ascii_lowercase().contains("checking your browser") {
+                    Check::fail(
+                        "challenge detection",
+                        "fixture text is present but PageState.challenge was None",
+                    )
+                } else {
+                    Check::skip(
+                        "challenge detection",
+                        "engine returned no page text, so the gated fixture cannot be classified",
+                    )
+                }
+            }
         }),
         Ok(Err(error)) => checks.push(Check::fail("challenge detection", format!("{error:#}"))),
         Err(_) => checks.push(Check::fail(
@@ -928,9 +1001,66 @@ impl Fixture {
 }
 
 /// One-shot local HTTP server for the fixture, on an ephemeral port.
-fn serve_fixture(want: u16) -> u16 {
-    let listener = TcpListener::bind(("127.0.0.1", want))
-        .or_else(|_| TcpListener::bind("127.0.0.1:0"))
+/// True when the decoded image has at most two distinct colours — a blank or
+/// solid placeholder rather than a rendered page.
+fn png_is_uniform(png: &[u8]) -> bool {
+    let Ok(image) = image::load_from_memory(png) else {
+        return false;
+    };
+    let rgba = image.to_rgba8();
+    let (width, height) = rgba.dimensions();
+    let step_x = (width / 16).max(1) as usize;
+    let step_y = (height / 16).max(1) as usize;
+    let mut colors: Vec<[u8; 4]> = Vec::new();
+    for y in (0..height).step_by(step_y).take(16) {
+        for x in (0..width).step_by(step_x).take(16) {
+            let pixel = rgba.get_pixel(x, y).0;
+            if !colors.contains(&pixel) {
+                colors.push(pixel);
+                if colors.len() > 2 {
+                    return false;
+                }
+            }
+        }
+    }
+    colors.len() <= 2
+}
+
+/// IHDR width/height from a PNG header (no decoding).
+fn png_dimensions(png: &[u8]) -> Option<(u32, u32)> {
+    if png.len() < 24 || !png.starts_with(&[0x89, 0x50, 0x4e, 0x47]) {
+        return None;
+    }
+    let width = u32::from_be_bytes([png[16], png[17], png[18], png[19]]);
+    let height = u32::from_be_bytes([png[20], png[21], png[22], png[23]]);
+    Some((width, height))
+}
+
+/// `scheme://host[:port]` from a fixture index URL.
+fn fixture_origin(url: &str) -> String {
+    match url.find("://") {
+        Some(index) => {
+            let rest = &url[index + 3..];
+            let end = rest.find('/').unwrap_or(rest.len());
+            format!("{}{}", &url[..index + 3], &rest[..end])
+        }
+        None => url.to_string(),
+    }
+}
+
+/// Host part of an origin, without the port (cookie domain shape).
+fn url_host(origin: &str) -> String {
+    let rest = origin.split("://").nth(1).unwrap_or(origin);
+    let host_port = rest.split('/').next().unwrap_or(rest);
+    host_port
+        .rsplit_once(':')
+        .map(|(host, _)| host.to_string())
+        .unwrap_or_else(|| host_port.to_string())
+}
+
+fn serve_fixture(want: u16, host: &str) -> u16 {
+    let listener = TcpListener::bind((host, want))
+        .or_else(|_| TcpListener::bind((host, 0)))
         .expect("bind fixture server");
     let port = listener.local_addr().expect("fixture addr").port();
     std::thread::spawn(move || {
