@@ -70,6 +70,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only from `main` and keep the artifacts of a failed run, so a PR can no longer evict
   the cache every other PR restores from.
 
+### Performance
+
+- **a11y: one snapshot stops building a path for every element on the page.** `observe`
+  with `what=a11y` collected css paths and xpaths for the entire DOM and then kept only
+  the nodes carrying a role or a name; the strings for the rest cost O(nodes x depth) and
+  were dropped. Paths are now built only for the reported nodes, joined from a segment
+  stack at the moment one is reached, and the whole `DOM.getDocument` walk is skipped when
+  nothing is reportable. Measured on a synthetic 9 330-element tree: **1 241 682 bytes /
+  29 ms** of path strings before, **41 447 bytes / 14 ms** after — 30x less garbage for the
+  same output. The accessibility tree is also borrowed instead of deep-cloned before the
+  filter runs.
+
 ### Fixed
 
 - **chat: adding a provider from the model dialog now works with the key you have.** The
