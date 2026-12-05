@@ -1804,7 +1804,7 @@ impl CdpBackend {
         }
         // Block trackers/analytics/fingerprinting hosts before they load.
         // ponytail: adaptive shape — lightpanda wants urlPatterns, Chrome wants urls.
-        self.set_blocked_urls(Some(&sid), BLOCKED_URLS).await?;
+        let _ = self.set_blocked_urls(Some(&sid), BLOCKED_URLS).await;
         // Stealth: mask automation markers before any page script runs.
         // The serp google flow sets no_stealth on the backend (a human's Chrome
         // runs no anti-bot script; the flow then keeps only trusted commands —
@@ -2154,6 +2154,10 @@ impl CdpBackend {
                 .await
                 .map(|_| ())
             }
+            // lightpanda does not implement Network.setBlockedURLs at all
+            // (-31998 UnknownMethod); the block list is not required for a
+            // working session, so skip it instead of failing the attach.
+            Err(e) if e.to_string().contains("UnknownMethod") => Ok(()),
             Err(e) => Err(e),
         }
     }
