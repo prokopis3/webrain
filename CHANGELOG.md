@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+_No unreleased changes yet._
+
+## [0.23.0] - 2026-12-05
+
+### Added
+
 - **captcha: `webrain_eval_in_frame` now sees inside cross-origin iframes.** hCaptcha,
   Cloudflare Turnstile and Stripe Elements are out-of-process iframes: they are separate
   CDP targets, so the old `Page.getFrameTree` + `createIsolatedWorld` lookup returned
@@ -6220,7 +6226,8 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
 - **core**: regex `url` pattern unterminated-char-literal build error.
 - **core**: open-tab double-load (tab opened blank, then navigated once).
 
-[Unreleased]: https://github.com/prokopis3/webrain/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/prokopis3/webrain/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/prokopis3/webrain/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/prokopis3/webrain/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/prokopis3/webrain/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/prokopis3/webrain/compare/v0.19.0...v0.20.0
