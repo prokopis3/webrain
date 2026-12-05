@@ -62,8 +62,8 @@ const HELP: &[(&str, &str, &str, &str)] = &[
     (
         "install lightpanda",
         "webrain install lightpanda [--force]",
-        "Lightpanda: a real accessibility tree, no paint engine.",
-        "No Windows build is published — on Windows put a lightpanda binary on PATH, or\n  use the Docker image. Its screenshot is a placeholder PNG, so pair it with a11y\n  work, not with images. Start it with `webrain lightpanda`.",
+        "Lightpanda: a real accessibility tree; layout paints from v1.0.6.",
+        "No Windows build is published — on Windows put a lightpanda binary on PATH, or\n  use the Docker image (pin a version tag, not :nightly). v1.0.6+ draws\n  screenshots from the layout engine, so images are real there; before that it\n  returned a placeholder PNG. Start it with `webrain lightpanda`.",
     ),
     (
         "install pdfium",
@@ -2986,7 +2986,7 @@ fn run_doctor(rt: &tokio::runtime::Runtime) -> i32 {
     println!(
         "  engine lightpanda {}",
         match webrain_core::install::find_lightpanda() {
-            Some(p) => format!("✅ {}", p.display()),
+            Some(p) => format!("✅ {}{}", p.display(), lightpanda_version(&p)),
             None => "⚠️ — install the binary or set WEBRAIN_LIGHTPANDA".into(),
         }
     );
@@ -3049,6 +3049,25 @@ fn run_doctor(rt: &tokio::runtime::Runtime) -> i32 {
     };
     println!("  recommend        {rec}");
     if any_cdp { 0 } else { 2 }
+}
+
+/// ` (1.0.7)` when the binary answers `--version`, else empty. The lightpanda
+/// build decides what the engine can do (1.0.6 paints screenshots, 1.0.7
+/// matches range media queries), so doctor has to name it — and prints nothing
+/// rather than guessing when the probe fails.
+/// shortcut: no timeout on the probe; a CLI that hangs on --version is a broken
+/// build, and doctor runs no async runtime to race it against.
+fn lightpanda_version(bin: &std::path::Path) -> String {
+    let Ok(out) = std::process::Command::new(bin).arg("--version").output() else {
+        return String::new();
+    };
+    if !out.status.success() {
+        return String::new();
+    }
+    match String::from_utf8_lossy(&out.stdout).lines().next() {
+        Some(l) if !l.trim().is_empty() => format!(" ({})", l.trim()),
+        _ => String::new(),
+    }
 }
 
 #[cfg(test)]

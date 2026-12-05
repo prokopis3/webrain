@@ -684,7 +684,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
 
 /// lightpanda asset suffix, e.g. "x86_64-linux". lightpanda ships NO Windows
 /// build — on Windows there is nothing to download (use the Docker image
-/// lightpanda/browser:nightly instead).
+/// `lightpanda/browser`, pinned to a version tag).
 fn lightpanda_asset_key() -> Option<&'static str> {
     let arch = if cfg!(target_arch = "aarch64") {
         "aarch64"
@@ -722,7 +722,7 @@ pub fn install_lightpanda(force: bool) -> Result<PathBuf> {
     }
     let key = lightpanda_asset_key().ok_or_else(|| {
         anyhow::anyhow!(
-            "lightpanda ships no {} binary — use the Docker image (lightpanda/browser:nightly) or a linux/macos host",
+            "lightpanda ships no {} binary — use the Docker image (lightpanda/browser, pinned to a version tag such as :1.0.7, not :nightly) or a linux/macos host",
             if cfg!(target_os = "windows") {
                 "Windows"
             } else {

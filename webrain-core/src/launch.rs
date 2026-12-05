@@ -384,6 +384,22 @@ pub async fn launch_chrome_pipe(
         .with_context(|| format!("failed to spawn pipe Chrome at {}", chrome_path().display()))
 }
 
+/// Launch-only flags a CDP client cannot set afterwards. Both are opt-in and
+/// both are unknown to older builds, so the caller retries without them.
+fn lightpanda_launch_flags(tz: bool, obey_robots: bool) -> Vec<String> {
+    let mut v = Vec::new();
+    // 1.0.6+: without this lightpanda ACCEPTS and IGNORES
+    // Emulation.setTimezoneOverride, so WEBRAIN_TZ would silently not apply.
+    // The zone is process-wide there, which is how we set it anyway.
+    if tz {
+        v.push("--cdp-allow-timezone-override".to_string());
+    }
+    if obey_robots {
+        v.push("--obey-robots".to_string());
+    }
+    v
+}
+
 /// Spawn the lightpanda CDP server (agent-browser `--engine lightpanda`).
 /// `lightpanda serve` exposes raw CDP on the port; CdpBackend connects via
 /// ws:// (resolve_ws passes it through). Binary from install::find_lightpanda()
@@ -400,7 +416,7 @@ pub fn launch_lightpanda(port: u16) -> anyhow::Result<Launched> {
     })?;
     // Bind to loopback: an unauthenticated CDP server on 0.0.0.0 would give any
     // network peer full browser control. CdpBackend connects via 127.0.0.1.
-    let args = vec![
+    let mut args = vec![
         "serve".to_string(),
         "--host".to_string(),
         "127.0.0.1".to_string(),
@@ -409,14 +425,30 @@ pub fn launch_lightpanda(port: u16) -> anyhow::Result<Launched> {
         "--advertise-host".to_string(),
         "127.0.0.1".to_string(),
     ];
-    spawn_and_wait(
+    // Launch-only capabilities — a CDP client cannot set either afterwards.
+    let extras = lightpanda_launch_flags(
+        std::env::var_os("WEBRAIN_TZ").is_some_and(|v| !v.is_empty()),
+        env_on("WEBRAIN_LIGHTPANDA_OBEY_ROBOTS"),
+    );
+    let base = args.clone();
+    args.extend(extras.iter().cloned());
+    let cdp_url = format!("ws://127.0.0.1:{port}");
+    match spawn_and_wait(
         &bin,
         &args,
         port,
-        format!("ws://127.0.0.1:{port}"),
+        cdp_url.clone(),
         PathBuf::new(),
         "lightpanda",
-    )
+    ) {
+        Ok(l) => Ok(l),
+        // A build older than these flags exits on them; it must still run.
+        Err(e) if !extras.is_empty() => {
+            eprintln!("webrain: lightpanda refused {extras:?} ({e}) — retrying without them");
+            spawn_and_wait(&bin, &base, port, cdp_url, PathBuf::new(), "lightpanda")
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// Spawn the Obscura CDP server (agent-browser-style engine). Binary from
@@ -494,4 +526,23 @@ pub fn launch_obscura(port: u16) -> anyhow::Result<Launched> {
         PathBuf::new(),
         "obscura",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    // The extras are what the retry path keys on: an empty vec must mean "no
+    // retry", so an unset knob can never cost a second spawn.
+    #[test]
+    fn lightpanda_extras_are_opt_in() {
+        assert!(super::lightpanda_launch_flags(false, false).is_empty());
+        assert_eq!(
+            super::lightpanda_launch_flags(true, false),
+            vec!["--cdp-allow-timezone-override"]
+        );
+        assert_eq!(
+            super::lightpanda_launch_flags(false, true),
+            vec!["--obey-robots"]
+        );
+        assert_eq!(super::lightpanda_launch_flags(true, true).len(), 2);
+    }
 }

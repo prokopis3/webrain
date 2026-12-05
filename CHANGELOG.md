@@ -96,6 +96,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **core: lightpanda gets the launch flags its capabilities need, and every claim about
+  it matches 1.0.7.** `webrain lightpanda` now passes `--cdp-allow-timezone-override` when
+  `WEBRAIN_TZ` is set — from 1.0.6 on, without that flag `Emulation.setTimezoneOverride`
+  is accepted and *ignored*, so the identity coherence `AGENTS.md` promises silently did
+  nothing on this engine — and `--obey-robots` when `WEBRAIN_LIGHTPANDA_OBEY_ROBOTS=1`. A
+  build that predates either flag is retried once without them instead of failing to
+  start. `webrain doctor` prints the binary's own version, because the build now decides
+  what the engine can do. The "no paint engine / fake placeholder PNG" claim is corrected
+  wherever it was still published — `README.md`, `AGENTS.md`, the bundled skill, the
+  docs pages and `install lightpanda --help` — to the v1.0.6 cut-over: screenshots draw
+  from the layout engine there, and `--png-mode reader` restores the old text-only dump.
+  The Docker fallback says to pin a version tag, not `:nightly`.
 - **chat: a key you saved is used instead of whatever generic key is exported.** The
   model dialog said `catalogue unavailable — http status: 401` for a vendor whose key was
   in the vault, because `provider_target` consulted `WEBRAIN_CHAT_API_KEY` before the

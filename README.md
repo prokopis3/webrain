@@ -342,8 +342,8 @@ One CDP backend, four ways to reach a page. The engine is a per-task decision, n
 | | **real Chrome** | **obscura** | **lightpanda** | **fetch_http** |
 |---|---|---|---|---|
 | **Size / startup** | 300 MB+, ~2 s | **~70 MB, instant** | ~10 MB, instant | none |
-| **JavaScript** | full Chromium | V8; mounts React/Vue SPAs on v0.2.7+ | partial | none |
-| **Layout & paint** | yes | yes (render build) → **screenshot + PDF** | no (placeholder PNG) | no |
+| **JavaScript** | full Chromium | V8; mounts React/Vue SPAs on v0.2.7+ | partial: grid/flex on v1.0.5+, range media queries on v1.0.7+ | none |
+| **Layout & paint** | yes | yes (render build) → **screenshot + PDF** | screenshots from the layout engine on v1.0.6+ (a text dump before) | no |
 | **Stealth** | real fingerprints + persistent profile | built-in (per-session fingerprint noise, 3,520 tracker domains); `-stealth` build adds TLS impersonation | minimal | header-level only |
 | **Material / interactive widgets** | **yes** | no (no full layout engine) | no | no |
 | **Parallelism** | N tabs / connection | N tabs / connection (CPU-shared, K≈4 for ~1 MB pages) | **1 page / connection** → fan out over connections | HTTP concurrency |
@@ -870,7 +870,7 @@ docker buildx build --platform=linux/amd64,linux/arm64 -t ghcr.io/prokopis3/webr
 
 **`port X already has a CDP endpoint`** → a browser is already running there. Stop it, or pick another port (`--port N`).
 
-**Screenshots fail / blank on obscura or lightpanda** → obscura v0.2.0+ render builds support screenshots; older builds and lightpanda have no paint engine (lightpanda returns a *fake placeholder PNG*). Use real Chrome.
+**Screenshots fail / blank on obscura or lightpanda** → obscura v0.2.0+ render builds support screenshots; a no-render build has no paint engine. On lightpanda the cut-over is v1.0.6: from there `captureScreenshot` draws from the layout engine, and older builds returned a text-only placeholder. Use real Chrome for anything that needs a full layout engine.
 
 **Empty a11y tree** → the page likely never rendered (consent/challenge page) or the control needs interaction. Check `webrain_navigate`'s `challenge`; try real Chrome; drop the `role` filter and use `filter` on the label.
 

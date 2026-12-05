@@ -18,16 +18,17 @@ ports (9222/9224/9225), and vault. Exit **0** healthy,
 </Warning>
 
 <Warning>
-  **2. Obscura v0.2.0+ render builds can screenshot + PDF** (no-render builds
-  and lightpanda have no paint engine). Interactive Material / Google widgets
-  and interactive challenges still need real Chrome via
-  `cdp_urls:["http://127.0.0.1:9222"]`.
+  **2. Obscura v0.2.0+ render builds can screenshot + PDF** (a no-render build
+  paints nothing). Interactive Material / Google widgets and interactive
+  challenges still need real Chrome via `cdp_urls:["http://127.0.0.1:9222"]`.
 </Warning>
 
 <Warning>
-  **3. Lightpanda's screenshot is fake.** `captureScreenshot` returns a
-  placeholder PNG — silently wrong, not an error. And `webrain_batch` runs
-  sequentially on it (single browser context).
+  **3. Lightpanda painted nothing before v1.0.6.** From v1.0.6
+  `Page.captureScreenshot` draws from the layout engine (`--png-mode reader`
+  restores the old one-column text render); older builds returned a text-only
+  placeholder. `webrain_batch` still runs sequentially on it (single browser
+  context).
 </Warning>
 
 ## Symptoms → fixes
