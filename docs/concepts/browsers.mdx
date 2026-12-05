@@ -110,6 +110,10 @@ Verified with WebRain 0.22.0 against Moli 1.1.29 on Windows:
 - Click, type, file input (`DOM.setFileInputFiles`), console capture, a11y tree,
   `Page.printToPDF`, cookies and parallel tabs all work. Coordinate work needs
   `--lazy`.
+- The **default mock layout does not hit-test z-order**: a trusted click at a
+  covered element's centre lands on the element by DOM order, not the topmost
+  element. Data extraction is fine on mock; coordinate work, overlapping
+  widgets and screenshots need `--lazy`.
 - Two operational notes: `moli serve` defaults to port **9222**, the same port
   Chrome uses for debugging, so always pass `-p`; and on Windows under a
   restricted shell it fails with
