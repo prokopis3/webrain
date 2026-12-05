@@ -28,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   layout-disabled screenshots, a refused `file://` page, a single target — is a
   skip rather than a failure, which is what makes the report usable as the gate
   for adding an engine.
+  for adding an engine. The probe also covers trusted clicking through overlapping
+  elements, cookie set → reload → page-visible, a two-phase profile-restart check
+  (`CF_RESUME=1`) and timezone/locale readback; browser downloads, live challenge
+  handling and proxy coherence remain explicit manual rows.
 - **Moli documented as an externally started CDP engine.** No managed install or
   launch: `moli serve -p <port> [--lazy] [--resource]` plus `CDP_URL`. The docs
   state the three flags that decide what works (`--mock` default, `--lazy` for

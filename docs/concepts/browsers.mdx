@@ -71,6 +71,65 @@ CDP endpoint directly:
 { "op": "extract", "urls": ["..."], "cdp_urls": ["http://127.0.0.1:9222"] }
 ```
 
+## Moli (external CDP)
+
+Moli is a Rust headless browser that speaks CDP, WebDriver Classic and WebDriver
+BiDi. Webrain uses it as an **externally started CDP endpoint** — there is no
+`webrain install --engine moli` and no managed launch. Start it yourself and
+point WebRain at it:
+
+```bash
+moli serve -p 9300 --lazy --resource          # layout on demand + images/fonts/media
+CDP_URL=http://127.0.0.1:9300 webrain mcp --http 9223
+
+moli serve -p 9301                            # default: mock layout, no paint
+```
+
+Three flags decide what works, and they are easy to get wrong:
+
+- **`--lazy`** turns on on-demand layout: real geometry, screenshots and PDF.
+  Without it the layout policy is `--mock` (deterministic compatibility
+  geometry, `offsetParent` is null for every element) and
+  `Page.captureScreenshot` answers an explicit
+  `renderer layout is disabled; start Moli with --lazy or --realtime` error
+  rather than returning a blank image.
+- **`--resource`** fetches the optional resource families (images, fonts, audio,
+  video, media, text tracks). Without it an `<img>` reports `complete` with
+  `naturalWidth = 0` — it looks loaded and is not.
+- **`--layout`** was the 1.1.25-era spelling. Moli 1.1.29's `serve --help` lists
+  `--mock`, `--lazy` (or `MOLI_LAYOUT`) and the experimental `--realtime`, so
+  update notes that still say `--layout`.
+
+Verified with WebRain 0.22.0 against Moli 1.1.29 on Windows:
+
+- `file://` navigation opens (1.1.25 refused it without an explicitly granted
+  browser capability) and relative script, stylesheet and image load. Without
+  `--resource` the image is the only thing missing.
+- DuckDuckGo's results page mounts in both modes (10 results, 56 body children,
+  187 React nodes); the 1.1.25 "SPA does not paint" finding no longer applies to
+  data/bundle mounting.
+- Click, type, file input (`DOM.setFileInputFiles`), console capture, a11y tree,
+  `Page.printToPDF`, cookies and parallel tabs all work. Coordinate work needs
+  `--lazy`.
+- Two operational notes: `moli serve` defaults to port **9222**, the same port
+  Chrome uses for debugging, so always pass `-p`; and on Windows under a
+  restricted shell it fails with
+  `failed to create temporary browser storage directory: Access is denied`
+  unless `TEMP`/`TMP` points at a writable directory.
+
+Treat any capability error as an engine limitation, not a bug in the workflow:
+route screenshots to `--lazy`, optional resources to `--resource`, protected
+pages to real Chrome. `cargo run --release --example engine-conformance` runs
+one endpoint through a fixed local fixture and reports pass/skip/fail per
+capability, so a missing capability shows up as a skip. It covers the paths
+this integration round cares about: `wait_selector` navigation, relative
+assets, load-time console capture, layout-gated screenshots, trusted clicking
+through overlapping elements, cookie set → reload → page-visible, timezone and
+locale readback, and a two-phase restart-persistence check (`CF_RESUME=1
+CF_MARKER=<marker>` against an endpoint restarted on the same profile
+directory). Browser downloads, live challenge handling and proxy coherence stay
+manual rows unless the endpoint was started with that configuration.
+
 ## lightpanda vs obscura for batches
 
 - **obscura** opens N parallel tabs — `concurrency` is real overlap.
