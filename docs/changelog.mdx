@@ -97,6 +97,15 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Performance
 
+- **docs**: the benchmark card carries lightpanda, measured on the same 50 pages. The
+  pinned `lightpanda/browser:1.0.7` image finished the 50-URL extraction in **53.4 s over
+  four connections** (0.94 pages/s, 4.05 s/page) and **119.5 s on one**, peaking at
+  **349 MiB / 179 MiB in a single process** — 4.6× slower than local Chrome and 2.9×
+  lighter than its 951–1,001 MB across 14 processes. The chart moved to a 0–130 s scale so
+  the two lightpanda bars share one axis with the other five, tags the Docker rows in
+  amber with the boundary named in the footer, and the memory panel gained the
+  179–349 MiB row. The README carries the two table rows and the trade in prose: Chrome
+  wins on wall time when RAM allows, lightpanda costs a fraction of the memory.
 - **a11y**: one snapshot stops building a path for every element on the page. `observe`
   with `what=a11y` collected css paths and xpaths for the entire DOM and then kept only the
   nodes carrying a role or a name; the strings for the rest cost O(nodes x depth) and were

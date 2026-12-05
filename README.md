@@ -565,14 +565,18 @@ are theirs, not ours, and are kept that way in
 | **Lightpanda Cloud `browser=lightpanda`** | 5 connections | 36.9 s | 1.36 pages/s | 3.27 s | 863 KB |
 | **Lightpanda Cloud `browser=chrome`** | 5 connections | 37.6 s | 1.33 pages/s | 3.36 s | 889 KB |
 | local obscura 0.2.7 (serial reference) | 1 tab | 23.9 s | 2.10 pages/s | **0.46 s** | 873 KB |
+| **lightpanda 1.0.7** (Docker, WSL2) | 4 connections | 53.4 s | 0.94 pages/s | 4.05 s | same schema |
+| lightpanda 1.0.7 (serial reference) | 1 connection | 119.5 s | 0.42 pages/s | 2.39 s | same schema |
 
 <p align="center">
-  <img src="docs/images/bench-50-pages.svg" alt="50 pages, full extraction: local obscura with 6 tabs finishes in 10.5 seconds and 517-582 MB, local Chrome in 11.7 seconds and 951-1001 MB, one-tab obscura in 23.9, Lightpanda Cloud in 36.9 and cloud Chrome in 37.6 seconds" width="100%">
+  <img src="docs/images/bench-50-pages.svg" alt="50 pages, full extraction: local obscura with 6 tabs finishes in 10.5 seconds and 517-582 MB, local Chrome in 11.7 seconds and 951-1001 MB, one-tab obscura in 23.9, Lightpanda Cloud in 36.9, cloud Chrome in 37.6, lightpanda 1.0.7 over 4 connections at 53.4 seconds and 349 MiB, and over one connection at 119.5 seconds and 179 MiB" width="100%">
 </p>
 
-¹ Payload is the full-extraction JSON from the 1-tab run; the 6-tab wall uses the same page-load path with a compact JSON-LD read (full extraction adds <0.1 s/page). Recipe content is byte-for-byte identical across engines (0/50 field mismatches).
+¹ Payload is the full-extraction JSON from the 1-tab run; the 6-tab wall uses the same page-load path with a compact JSON-LD read (full extraction adds <0.1 s/page). Recipe content is byte-for-byte identical across engines (0/50 field mismatches). The lightpanda rows were measured on **lightpanda/browser:1.0.7 in Docker Desktop (WSL2)** on the same box, so the VM boundary is part of their cost and their isolation — they are not native-process figures like the Chrome and obscura rows.
 
 **Reading it:** the local engine is **~3.5× faster than the cloud** because every page crosses the internet once; the cloud number is dominated by RTT, not parsing. The serial obscura row is the "fastest per page" trap: 0.46 s latency, but one lane means `50 × 0.46 ≈ 23 s` wall. Give the same connection **6 tabs** and the wall drops to 10.5 s.
+
+**Lightpanda is the opposite trade.** On the same 50 pages it is **4.6× slower than Chrome** (53.4 s against 11.7 s) and **2.9× lighter** (349 MiB in one process against Chrome's 951–1,001 MB across 14). Connections are its only lever — 119.5 s on one becomes 53.4 s on four, a 2.2× gain, not 4×, because all four share one process's CPU. If the job is 50 heavy recipe pages and you have the RAM, Chrome wins on wall time; if the box is small or the pages are light, lightpanda costs a fraction of the memory.
 
 ### Obscura concurrency scaling (50 pages)
 
