@@ -313,7 +313,11 @@ fn find_engine(var: &str, name: &str, depth: usize) -> Option<PathBuf> {
     entries.sort_by_key(|e| std::cmp::Reverse(dir_version(&e.file_name())));
     for e in entries {
         let p = e.path();
-        if p.is_dir() && e.file_name().to_string_lossy().starts_with(&format!("{name}-")) {
+        if p.is_dir()
+            && e.file_name()
+                .to_string_lossy()
+                .starts_with(&format!("{name}-"))
+        {
             if let Some(b) = find_named(&p, &bin_name(name), depth) {
                 return Some(b);
             }
