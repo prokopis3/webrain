@@ -1,5 +1,12 @@
 # Cross-origin OOPIFs — when `eval_in_frame` returns `null`
 
+> **Current builds:** `webrain_eval_in_frame {url_contains, js, pick:"largest"}`
+> already attaches to the OOPIF target for you (`Target.getTargets` +
+> flattened `Target.attachToTarget`; `largest` selects the challenge frame over
+> its checkbox). This page is the manual path for older builds, for driving
+> `Input.*` inside the widget (iframe-local coordinates), and for the
+> coordinate-space contract every caller needs.
+
 ## Symptom
 
 - The iframe's `src` matches, but `webrain_eval_in_frame` returns `null`.

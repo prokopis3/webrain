@@ -59,7 +59,7 @@ Browser/MCP down? Run `webrain doctor` (or read `webrain_guide`) once:
 | Hard block / `crippled:true` / "Attention Required!" | `workflows/feed-and-news.md` §D + `references/challenges.md` §5b |
 | RSS / news feeds / blocked `/rss/` endpoint | `workflows/feed-and-news.md` |
 | Solve a CAPTCHA (generic tool flow: claim → scaled vision → exact geometry via `webrain_eval_in_frame` → parallel clicks → token) | `workflows/captcha-solve.md` |
-| **`webrain_eval_in_frame` returns `null` / cross-origin widget ignores clicks / OOPIF** | `references/oopif-websocket.md` |
+| **`webrain_eval_in_frame` returns `null` / cross-origin widget ignores clicks / OOPIF** | retry with `pick:"largest"`, then `references/oopif-websocket.md` |
 | Auth / login / persistent session / cookie transfer | `references/profiles.md` |
 | Structured extraction / pagination / scale | `references/extraction.md` |
 | Obscura batch throughput / "20 in parallel" is slow / 30 s navigate timeouts | `references/obscura-batch.md` |
