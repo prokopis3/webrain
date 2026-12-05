@@ -47,7 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Emulation.setTimezoneOverride` on either engine, no stylesheet cascade and no
   page text on Lightpanda, placeholder screenshots (that build predates 1.0.6),
   no downloads, single target (Lightpanda). The probe reaches an engine in
-  another VM/container through `CF_FIXTURE_URL`.
+  another VM/container through `CF_FIXTURE_URL`. Chrome for Testing 151 is the
+  baseline at 20 passed / 4 skipped / 0 failed with timezone and locale
+  emulation on.
 
 ### Fixed
 
