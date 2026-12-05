@@ -33,12 +33,16 @@
 //!   7. cookie set → reload → page-visible (the cookie-transfer primitive)
 //!   8. profile persistence across a restart (two phase, CF_RESUME=1)
 //!   9. timezone/locale emulation readback when WEBRAIN_TZ/LOCALE are set
-//!  10. `file://` navigation (skipped when the engine refuses local files)
-//!  11. cookie jar read, parallel tabs, session cleanup
+//!  10. browser download into a temp dir, triggered by a fixture attachment
+//!  11. `file://` navigation (skipped when the engine refuses local files)
+//!  12. cookie jar read, parallel tabs
+//!  13. challenge detection on a deterministic gated fixture
+//!  14. session cleanup
 //!
 //! Still manual (reported as skip rows so the checklist stays complete):
-//! browser downloads (`Page.setDownloadBehavior`), live challenge handling, and
-//! proxy coherence (both need an endpoint started with that configuration).
+//! interactive challenge solving (needs a human in a headed browser) and proxy
+//! coherence (the endpoint must be launched behind the proxy; localhost fixtures
+//! bypass proxies, so a local probe cannot observe the exit).
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -75,6 +79,14 @@ const PAGE_HTML: &str = r#"<!doctype html><html><head><meta charset="utf-8">
 <div id="over">over</div>
 <script src="app.js"></script>
 </body></html>"#;
+
+const CHALLENGE_HTML: &str = r#"<!doctype html><html><head><meta charset="utf-8">
+<title>Just a moment...</title></head><body>
+<h1>Checking your browser before accessing</h1>
+<p>Verify you are human. This process is automatic.</p>
+</body></html>"#;
+
+const DOWNLOAD_BODY: &[u8] = b"webrain-conformance-download\n";
 
 const STYLE_CSS: &str = r#"#status { color: rgb(12, 34, 56); }
 #under, #over { position: absolute; }
@@ -629,7 +641,65 @@ async fn run() -> anyhow::Result<()> {
         }
     }
 
-    // 10. Local `file://` page: refused by engines that gate local file access.
+    // 10. Browser downloads. Route a temp dir, trigger the fixture attachment,
+    //     wait for the file. An engine without setDownloadBehavior is a
+    //     capability skip; a trigger with no file is a skip too, because some
+    //     engines refuse script-initiated downloads.
+    let download_dir =
+        std::env::temp_dir().join(format!("webrain-conformance-dl-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&download_dir);
+    std::fs::create_dir_all(&download_dir)?;
+    match browser
+        .set_download_behavior(&download_dir.to_string_lossy())
+        .await
+    {
+        Ok(()) => {
+            let trigger = format!(
+                "(() => {{ const a = document.createElement('a'); a.href = 'http://127.0.0.1:{port}/download.bin'; a.download = 'cf-download.bin'; document.body.appendChild(a); a.click(); return JSON.stringify({{ clicked: true }}); }})()"
+            );
+            let triggered = evaluate_json(&browser, &sid, &trigger, timeout)
+                .await
+                .is_ok();
+            let mut landed: Option<(std::path::PathBuf, u64)> = None;
+            for _ in 0..30 {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                if let Ok(entries) = std::fs::read_dir(&download_dir) {
+                    for entry in entries.flatten() {
+                        let path = entry.path();
+                        let size = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
+                        if size > 0 {
+                            landed = Some((path, size));
+                            break;
+                        }
+                    }
+                }
+                if landed.is_some() {
+                    break;
+                }
+            }
+            match landed {
+                Some((path, size)) => checks.push(Check::pass(
+                    "browser download",
+                    format!("{} bytes at {}", size, path.display()),
+                )),
+                None => checks.push(Check::skip(
+                    "browser download",
+                    if triggered {
+                        "attachment triggered but no file appeared (engine may block script-initiated downloads)"
+                    } else {
+                        "download trigger could not be evaluated"
+                    },
+                )),
+            }
+        }
+        Err(error) => checks.push(Check::skip(
+            "browser download",
+            format!("engine has no setDownloadBehavior: {error:#}"),
+        )),
+    }
+    let _ = std::fs::remove_dir_all(&download_dir);
+
+    // 11. Local `file://` page: refused by engines that gate local file access.
     let file_url = fixture.file_url();
     checks.push(
         match tokio::time::timeout(
@@ -676,22 +746,42 @@ async fn run() -> anyhow::Result<()> {
         )),
     }
 
+    // 14. Challenge detection on a deterministic gated fixture, not a live
+    //     site: the probe classifies a Cloudflare-shaped page end to end.
+    let challenge_url = format!("http://127.0.0.1:{port}/challenge.html");
+    match tokio::time::timeout(
+        Duration::from_secs(timeout),
+        browser.navigate_opts(&challenge_url, &NavOpts::default()),
+    )
+    .await
+    {
+        Ok(Ok(state)) => checks.push(match state.challenge.as_deref() {
+            Some("cloudflare_challenge") => Check::pass(
+                "challenge detection",
+                "PageState.challenge = cloudflare_challenge",
+            ),
+            Some(other) => Check::fail("challenge detection", format!("classified as {other}")),
+            None => Check::fail("challenge detection", "gated fixture was not classified"),
+        }),
+        Ok(Err(error)) => checks.push(Check::fail("challenge detection", format!("{error:#}"))),
+        Err(_) => checks.push(Check::fail(
+            "challenge detection",
+            format!("no completion within {timeout}s"),
+        )),
+    }
+
     // Manual rows: keep the checklist complete instead of silently omitting
     // paths a local fixture cannot exercise.
     checks.push(Check::skip(
-        "browser downloads",
-        "manual: needs Page.setDownloadBehavior; webrain_download is HTTP/yt-dlp and engine-independent",
-    ));
-    checks.push(Check::skip(
-        "challenge handling",
-        "manual: no deterministic gated fixture; PageState.challenge is null on this clean page",
+        "interactive challenge solving",
+        "manual: needs a human in a headed browser; not testable from a fixture",
     ));
     checks.push(Check::skip(
         "proxy coherence",
-        "manual: start the endpoint behind the proxy and set WEBRAIN_TZ/WEBRAIN_LOCALE for the exit IP",
+        "manual: launch the endpoint behind the proxy and set WEBRAIN_TZ/WEBRAIN_LOCALE to the exit IP's values",
     ));
 
-    // 13. Session cleanup.
+    // 15. Session cleanup.
     match browser.close_tab(&tab).await {
         Ok(()) => checks.push(Check::pass("close tab", tab.clone())),
         Err(error) => checks.push(Check::fail("close tab", format!("{error:#}"))),
@@ -820,20 +910,48 @@ fn handle(mut stream: TcpStream) -> std::io::Result<()> {
         .next()
         .and_then(|line| line.split_whitespace().nth(1))
         .unwrap_or("/");
-    let (status, content_type, body): (&str, &str, &[u8]) = match path {
-        "/index.html" | "/" => ("200 OK", "text/html; charset=utf-8", PAGE_HTML.as_bytes()),
-        "/style.css" => ("200 OK", "text/css; charset=utf-8", STYLE_CSS.as_bytes()),
+    let (status, content_type, extra, body): (&str, &str, &str, &[u8]) = match path {
+        "/index.html" | "/" => (
+            "200 OK",
+            "text/html; charset=utf-8",
+            "",
+            PAGE_HTML.as_bytes(),
+        ),
+        "/style.css" => (
+            "200 OK",
+            "text/css; charset=utf-8",
+            "",
+            STYLE_CSS.as_bytes(),
+        ),
         "/app.js" => (
             "200 OK",
             "text/javascript; charset=utf-8",
+            "",
             APP_JS.as_bytes(),
         ),
-        "/pixel.png" => ("200 OK", "image/png", PIXEL_PNG),
-        _ => ("404 Not Found", "text/plain; charset=utf-8", b"not found"),
+        "/pixel.png" => ("200 OK", "image/png", "", PIXEL_PNG),
+        "/challenge.html" => (
+            "200 OK",
+            "text/html; charset=utf-8",
+            "",
+            CHALLENGE_HTML.as_bytes(),
+        ),
+        "/download.bin" => (
+            "200 OK",
+            "application/octet-stream",
+            "Content-Disposition: attachment; filename=\"cf-download.bin\"\r\n",
+            DOWNLOAD_BODY,
+        ),
+        _ => (
+            "404 Not Found",
+            "text/plain; charset=utf-8",
+            "",
+            b"not found",
+        ),
     };
     write!(
         stream,
-        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     )?;
     stream.write_all(body)
