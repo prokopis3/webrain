@@ -63,12 +63,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   baseline at 20 passed / 4 skipped / 0 failed with timezone and locale
   emulation on.
 
-### Fixed
-
-- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
-  UnknownMethod`; the attach path treats the block list as best-effort instead
-  of failing, so session tools work against it.
-
 ### Changed
 
 - **Release builds are LTO'd across crates into one codegen unit.** `[profile.release]`
@@ -84,6 +78,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`RUSTFLAGS="-C target-cpu=native"`). There is nothing hand-vectorisable in the
   crate anyway — extraction is serde_json/regex, and the heavy work (parse, layout,
   paint) happens inside Chrome, out of process.
+
+### Fixed
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; the attach path treats the block list as best-effort instead
+  of failing, so session tools work against it.
 
 ## [0.23.0] - 2026-12-05
 
