@@ -530,13 +530,15 @@ are theirs, not ours, and are kept that way in
 
 ## Benchmarks
 
-*Headless-browser benchmarks for web scraping: pages/s, wall time, concurrency scaling and memory across local Chrome for Testing, obscura stealth, and Lightpanda Cloud (`browser=chrome` / `browser=lightpanda`).*
+*Headless-browser benchmarks for web scraping: pages/s, wall time, concurrency scaling and memory across local Chrome for Testing, obscura stealth, Lightpanda Cloud (`browser=chrome` / `browser=lightpanda`), and local lightpanda 1.0.7 in Docker (compact JSON-LD read, measured 2026-12-05).*
 
 > ⚡ **50 pages → 10.5 s on a local stealth engine, 11.7 s on local Chrome, 36.9–37.6 s through the cloud — with a full structured payload (~10.5 KB per page).**
 >
 > These are measured end-to-end runs of `webrain_batch`, not synthetic micro-benchmarks.
-> Same workload, same extraction schema, four backends — the difference is your network hop and
-> how many lanes you give the engine.
+> The 50-page runs use the same recipe URLs; the local lightpanda rows use a **compact
+> JSON-LD read** rather than the 7-field full-extraction schema, so their payload and wall
+> time are not directly comparable to the Chrome/obscura rows. The difference in the others
+> is your network hop and how many lanes you give the engine.
 
 ### The test rig
 
@@ -556,7 +558,7 @@ are theirs, not ours, and are kept that way in
 | **Recipe catalogue behind Cloudflare** | **50** | ~1 MB HTML, server-rendered JSON-LD | ingredients, sectioned method steps, nutrition, rating, hero image, YouTube video + thumbnails, ~33–81 links/page — **~10.5 KB JSON per recipe** |
 | **Heavy Next.js SPA product pages** | 20 | ~1.07 MB HTML + large JS bundle | `__NEXT_DATA__` product fields; client-rendered prices excluded (they need a delivery slot) |
 
-### 50 pages, full extraction — local vs cloud
+### 50 pages, extraction workload — local vs cloud
 
 | Backend | Lane setup | Wall | Throughput | Avg / page | JSON payload |
 |---|---|---:|---:|---:|---:|
@@ -565,18 +567,18 @@ are theirs, not ours, and are kept that way in
 | **Lightpanda Cloud `browser=lightpanda`** | 5 connections | 36.9 s | 1.36 pages/s | 3.27 s | 863 KB |
 | **Lightpanda Cloud `browser=chrome`** | 5 connections | 37.6 s | 1.33 pages/s | 3.36 s | 889 KB |
 | local obscura 0.2.7 (serial reference) | 1 tab | 23.9 s | 2.10 pages/s | **0.46 s** | 873 KB |
-| **lightpanda 1.0.7** (Docker, WSL2) | 4 connections | 53.4 s | 0.94 pages/s | 4.05 s | same schema |
-| lightpanda 1.0.7 (serial reference) | 1 connection | 119.5 s | 0.42 pages/s | 2.39 s | same schema |
+| **lightpanda 1.0.7** (Docker, WSL2) | 4 connections | 53.4 s | 0.94 pages/s | 4.05 s | compact JSON-LD (~400 KB) |
+| lightpanda 1.0.7 (serial reference) | 1 connection | 119.5 s | 0.42 pages/s | 2.37 s | compact JSON-LD (~400 KB) |
 
 <p align="center">
-  <img src="docs/images/bench-50-pages.svg" alt="50 pages, full extraction: local obscura with 6 tabs finishes in 10.5 seconds and 517-582 MB, local Chrome in 11.7 seconds and 951-1001 MB, one-tab obscura in 23.9, Lightpanda Cloud in 36.9, cloud Chrome in 37.6, lightpanda 1.0.7 over 4 connections at 53.4 seconds and 349 MiB, and over one connection at 119.5 seconds and 179 MiB" width="100%">
+  <img src="docs/images/bench-50-pages.svg" alt="50 pages, extraction workload: local obscura with 6 tabs finishes in 10.5 seconds and 517-582 MB, local Chrome in 11.7 seconds and 951-1001 MB, one-tab obscura in 23.9, Lightpanda Cloud in 36.9, cloud Chrome in 37.6, lightpanda 1.0.7 over 4 connections at 53.4 seconds with 349 MiB container memory, and over one connection at 119.5 seconds with 179 MiB; the lightpanda local rows are a compact JSON-LD read in Docker Desktop/WSL2, not the full-extraction schema" width="100%">
 </p>
 
-¹ Payload is the full-extraction JSON from the 1-tab run; the 6-tab wall uses the same page-load path with a compact JSON-LD read (full extraction adds <0.1 s/page). Recipe content is byte-for-byte identical across engines (0/50 field mismatches). The lightpanda rows were measured on **lightpanda/browser:1.0.7 in Docker Desktop (WSL2)** on the same box, so the VM boundary is part of their cost and their isolation — they are not native-process figures like the Chrome and obscura rows.
+¹ Payload is the full-extraction JSON from the 1-tab run; the 6-tab wall uses the same page-load path with a compact JSON-LD read (full extraction adds <0.1 s/page). Recipe content is byte-for-byte identical across the **full-extraction** engines (0/50 field mismatches). The two local lightpanda rows are a **compact JSON-LD read** (`url,title,recipe` with raw `@context`/`@graph`, ~400 KB total) on the same 50 URLs; that is not the 7-field full-extraction payload, so do not read their wall time as equivalent. They were measured on **lightpanda/browser:1.0.7 in Docker Desktop (WSL2)** on the same box, so the VM boundary is part of their cost and their isolation — they are not native-process figures like the Chrome and obscura rows.
 
 **Reading it:** the local engine is **~3.5× faster than the cloud** because every page crosses the internet once; the cloud number is dominated by RTT, not parsing. The serial obscura row is the "fastest per page" trap: 0.46 s latency, but one lane means `50 × 0.46 ≈ 23 s` wall. Give the same connection **6 tabs** and the wall drops to 10.5 s.
 
-**Lightpanda is the opposite trade.** On the same 50 pages it is **4.6× slower than Chrome** (53.4 s against 11.7 s) and **2.9× lighter** (349 MiB in one process against Chrome's 951–1,001 MB across 14). Connections are its only lever — 119.5 s on one becomes 53.4 s on four, a 2.2× gain, not 4×, because all four share one process's CPU. If the job is 50 heavy recipe pages and you have the RAM, Chrome wins on wall time; if the box is small or the pages are light, lightpanda costs a fraction of the memory.
+**Lightpanda's local rows are a different read.** They used a compact JSON-LD read on the same 50 URLs, not the full-extraction schema, so 53.4 s / 119.5 s are not an apples-to-apples replacement for the Chrome/obscura rows. On that compact read, four connections are **2.2× faster than one** (119.5 s → 53.4 s, not 4×), because the lanes share one process. The container reported **349 MiB at four connections and 179 MiB serial**; that is Docker/WSL2 **container** memory, not a Windows `WorkingSet64` total, and it excludes the WSL2 VM. Use it to size a small box, not as a like-for-like multiplier against Chrome's 951–1,001 MB across 14 processes.
 
 ### Obscura concurrency scaling (50 pages)
 
@@ -618,14 +620,14 @@ Retries are opt-in (`retry: 0`) because they trade wall time for rows — on a g
 
 ### Memory footprint
 
-Measured with the same 50-page runs (`WorkingSet64`, all processes per engine):
+Measured with the same 50-page runs (`WorkingSet64`, all processes per engine, **Chrome/obscura only**):
 
 | Engine | Processes | Total working set | Largest process | Notes |
 |---|---:|---:|---:|---|
 | **Chrome 158** (profile + tabs) | 14 | **951–1,001 MB** | 257.6 MB (browser proc 189 MB / 45 threads) | ~56 MB per tab is the admission figure |
 | **obscura 0.2.7** (all local engines) | 14 | **517–582 MB** | 83.4 MB | serving process **73–83 MB**, 9–10 threads — pages add only a few MB each and are reclaimed per row |
 
-The 50-page batches open and close one tab per URL, so transient per-tab growth does not stay resident; free RAM during the runs stayed at **14–15 GB**. If you size a fleet, use the per-tab figure for Chrome and the single-process footprint for obscura — that is why obscura packs far more pages into the same box.
+The 50-page batches open and close one tab per URL, so transient per-tab growth does not stay resident; free RAM during the runs stayed at **12.7–15 GB**. The local lightpanda rows are the exception to the `WorkingSet64` method: 349 MiB at four connections and 179 MiB serial are **Docker container** figures (Docker Desktop/WSL2), exclude the WSL2 VM, and cannot be measured with Windows `WorkingSet64`. If you size a fleet, use the per-tab figure for Chrome, the single-process footprint for obscura, and the container figure for lightpanda — with the VM boundary in mind.
 
 ### Reproduce it
 
