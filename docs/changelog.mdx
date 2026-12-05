@@ -14,6 +14,14 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Added
 
+- **captcha**: `webrain_eval_in_frame` now sees inside cross-origin iframes. hCaptcha,
+  Cloudflare Turnstile and Stripe Elements are out-of-process iframes (separate CDP targets),
+  so the old `Page.getFrameTree` lookup returned `null` for a present widget. The tool falls
+  back to `Target.getTargets` + flattened `Target.attachToTarget`; `pick:"largest"` (default)
+  chooses the challenge frame (~520×570) over its checkbox (~302×76).
+- **pixel**: motion bursts. `observe{what:"pixel"}` takes `frames` + `gap_ms` +
+  `clip`/`clip_space`, writing `frame_NN_tile_000.png` (1–8 frames, default 420 ms apart);
+  `viewport` clip coordinates are converted to the capture API's document space (`+scrollY`).
 - **chat**: a conversation keeps its runtime session, so closing the page or restarting the
   server no longer forgets it. The SDK's session id is written per conversation and resumed
   on the next turn instead of starting blank with the transcript replayed on top; a new chat
@@ -26,6 +34,11 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Changed
 
+- **docs**: the README covers the two captcha fixes and their estimated effect. hCaptcha's
+  cross-origin widget now comes back from `webrain_eval_in_frame {pick:"largest"}` in one call,
+  and `observe{what:"pixel"}` captures the time series, so the README's new "Hard captchas"
+  section states the estimated ~26 min → ~3–6 min reduction (a reconstruction of one agent
+  session, explicitly not a benchmark) and links the captcha workflow and OOPIF reference.
 - **docs**: removed stale internal planning and audit notes. Deleted the old
   `PERF_AUDIT.md`, `ISSUES_OCR.md`, plan/handoff/research files, the duplicate
   legacy agent guide, and the stale `docs/ARCHITECTURE.md`; the root

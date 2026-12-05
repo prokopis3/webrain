@@ -403,7 +403,7 @@ The surface is **intent-based** (firecrawl-style) — each tool has a `what` / `
 | Tool | What it does |
 |---|---|
 | `webrain_navigate` | Go to a URL — page state + `challenge` / `crippled` detection. The entry point. |
-| `webrain_observe` | Read the current page: `what` = state · a11y · semantic · html · images · console · flatten (Shadow DOM) · fit · clean · screenshot · pixel · page_info · annotate · media |
+| `webrain_observe` | Read the current page: `what` = state · a11y · semantic · html · images · console · flatten (Shadow DOM) · fit · clean · screenshot · pixel (burst: `frames` / `gap_ms` / `clip`) · page_info · annotate · media |
 | `webrain_network` | The page's own HTTP traffic: `op` = log (every request: method/type/status/mime/bytes/ms) · request (`id` → that response body, JSON parsed) · requests · clear |
 | `webrain_interact` | Drive the page: `action` = click · click_coords · type · press · scroll · nav · tab · select · hover · check · dialog · wait · upload · dismiss_overlays · add_init_script |
 | `webrain_extract` | Structured data: `mode` = schema (CSS) · regex · jsonld · table · autoschema · bm25 |
@@ -418,13 +418,41 @@ The surface is **intent-based** (firecrawl-style) — each tool has a `what` / `
 | `webrain_session` | Browser/auth/session: `op` = open · close · list · cookies · setcookies · save_state · restore_state · profiles · login · close_launch |
 | `webrain_vision` | Screenshot-tile vision: `op` = index · retrieve · ask (local Qwen3-VL question answering over a viewport or clip region) |
 | `webrain_eval` | Arbitrary JS in the page (escape hatch) |
-| `webrain_eval_in_frame` | Run JS inside a cross-origin iframe (isolated world) |
+| `webrain_eval_in_frame` | Run JS inside a cross-origin iframe (isolated world) — including out-of-process iframes; `pick:"largest"` chooses the challenge over its checkbox |
 | `webrain_stats` | Host health — load, memory, browser process count (is the page slow, or the machine?) |
 | `webrain_guide` | Agent decision guide (browser/challenge/extraction/delegation) |
 
 Legacy one-action tool names still dispatch (backward compatible via `map_surface()`).
 
 Full per-tool reference: [`docs/reference/tools.mdx`](docs/reference/tools.mdx). Tool/browser/challenge decisions: [`docs/guides/agent-decision-guide.mdx`](docs/guides/agent-decision-guide.mdx).
+
+## Hard captchas — the two fixes that made them fast
+
+hCaptcha / Turnstile / Stripe puzzles used to cost an agent a hand-written CDP driver before it
+could even read them. Both failure modes are now tool features:
+
+- **Cross-origin widgets were invisible to `eval_in_frame`.** A widget in an hCaptcha frame is
+  an *out-of-process iframe*: a separate CDP target that never appears in the page's
+  `Page.getFrameTree`, so the old lookup returned `null` for a frame that was right there. It
+  now falls back to `Target.getTargets` + a flattened `Target.attachToTarget`, and
+  `pick:"largest"` (default) chooses the challenge (~520×570) over the checkbox (~302×76). On
+  the re-run the widget DOM came back in **one call** (735 nodes) instead of a hand-written
+  WebSocket driver.
+- **Motion puzzles had no time series.** "Click the place where the dots are coming from" is
+  unanswerable from a single screenshot. `observe{what:"pixel"}` now takes `frames` +
+  `gap_ms` + `clip`/`clip_space` and writes `frame_NN_tile_000.png` — three frames at 420 ms
+  in one call, with `viewport` clip coordinates converted to the capture API's document space
+  (`+scrollY`).
+
+The same flow then solved a grid-pattern drag puzzle with `webrain_interact drag` → Verify and
+returned a **2,494-character `h-captcha-response` token**.
+
+> This is an **estimate, not a benchmark**: ~26 minutes → ~3–6 minutes is reconstructed from
+> one real agent session — neither figure is instrumented. The measured facts are the call
+> counts (one DOM read, one burst) and the token. Operator recipe:
+> [`skills/webrain/workflows/captcha-solve.md`](skills/webrain/workflows/captcha-solve.md);
+> OOPIF details:
+> [`skills/webrain/references/oopif-websocket.md`](skills/webrain/references/oopif-websocket.md).
 
 ## Watch videos (local AI, no browser)
 

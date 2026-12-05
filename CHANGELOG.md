@@ -36,6 +36,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **docs: the README covers the two captcha fixes and their estimated effect.** hCaptcha's
+  cross-origin widget now comes back from `webrain_eval_in_frame {pick:"largest"}` in one call,
+  and `observe{what:"pixel"}` captures the time series, so the README's new "Hard captchas"
+  section states the estimated ~26 min → ~3–6 min reduction (a reconstruction of one agent
+  session, explicitly not a benchmark) and links the captcha workflow plus the OOPIF reference.
 - **docs: removed stale internal planning and audit notes.** Deleted the old
   `PERF_AUDIT.md`, `ISSUES_OCR.md`, plan/handoff/research files, the duplicate
   legacy `docs/AGENT_DECISION_GUIDE.md`, and the stale `docs/ARCHITECTURE.md`;
