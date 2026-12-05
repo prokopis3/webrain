@@ -284,24 +284,25 @@ pub fn find_cft_chrome() -> Option<PathBuf> {
     None
 }
 
-/// lightpanda binary: WEBRAIN_LIGHTPANDA, then PATH, then agent-browser's
-/// home candidates (~/.lightpanda, ~/.local/bin), then the
-/// `webrain install --engine lightpanda` cache (lightpanda-<tag>/).
-pub fn find_lightpanda() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("WEBRAIN_LIGHTPANDA") {
+/// A sidecar engine binary: `<ENV>`, then PATH, then ~/.<name>/<name> and
+/// ~/.local/bin/<name>, then the `webrain install --engine <name>` cache
+/// (<name>-<tag>/, newest tag first). `depth` is how far inside the release
+/// archive `find_named` has to look for it.
+fn find_engine(var: &str, name: &str, depth: usize) -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os(var) {
         let p = PathBuf::from(p);
         if p.exists() {
             return Some(p);
         }
     }
-    if let Ok(p) = crate::launch::which("lightpanda") {
+    if let Ok(p) = crate::launch::which(name) {
         return Some(p);
     }
     if let Some(home) = std::env::var_os("HOME") {
         let home = PathBuf::from(home);
         for cand in [
-            home.join(".lightpanda/lightpanda"),
-            home.join(".local/bin/lightpanda"),
+            home.join(format!(".{name}/{name}")),
+            home.join(".local/bin").join(name),
         ] {
             if cand.exists() {
                 return Some(cand);
@@ -312,8 +313,8 @@ pub fn find_lightpanda() -> Option<PathBuf> {
     entries.sort_by_key(|e| std::cmp::Reverse(dir_version(&e.file_name())));
     for e in entries {
         let p = e.path();
-        if p.is_dir() && e.file_name().to_string_lossy().starts_with("lightpanda-") {
-            if let Some(b) = find_named(&p, &bin_name("lightpanda"), 1) {
+        if p.is_dir() && e.file_name().to_string_lossy().starts_with(&format!("{name}-")) {
+            if let Some(b) = find_named(&p, &bin_name(name), depth) {
                 return Some(b);
             }
         }
@@ -321,40 +322,17 @@ pub fn find_lightpanda() -> Option<PathBuf> {
     None
 }
 
+/// lightpanda binary: WEBRAIN_LIGHTPANDA, then PATH, then agent-browser's
+/// home candidates (~/.lightpanda, ~/.local/bin), then the
+/// `webrain install --engine lightpanda` cache (lightpanda-<tag>/).
+pub fn find_lightpanda() -> Option<PathBuf> {
+    find_engine("WEBRAIN_LIGHTPANDA", "lightpanda", 1)
+}
+
 /// Obscura binary: WEBRAIN_OBSCURA, PATH, ~/.obscura / ~/.local/bin, then the
 /// `webrain install --engine obscura` cache (obscura-<tag>/).
 pub fn find_obscura() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("WEBRAIN_OBSCURA") {
-        let p = PathBuf::from(p);
-        if p.exists() {
-            return Some(p);
-        }
-    }
-    if let Ok(p) = crate::launch::which("obscura") {
-        return Some(p);
-    }
-    if let Some(home) = std::env::var_os("HOME") {
-        let home = PathBuf::from(home);
-        for cand in [
-            home.join(".obscura/obscura"),
-            home.join(".local/bin/obscura"),
-        ] {
-            if cand.exists() {
-                return Some(cand);
-            }
-        }
-    }
-    let mut entries: Vec<_> = std::fs::read_dir(browsers_dir()).ok()?.flatten().collect();
-    entries.sort_by_key(|e| std::cmp::Reverse(dir_version(&e.file_name())));
-    for e in entries {
-        let p = e.path();
-        if p.is_dir() && e.file_name().to_string_lossy().starts_with("obscura-") {
-            if let Some(b) = find_named(&p, &bin_name("obscura"), 3) {
-                return Some(b);
-            }
-        }
-    }
-    None
+    find_engine("WEBRAIN_OBSCURA", "obscura", 3)
 }
 
 /// Obscura release asset key, e.g. "x86_64-windows", "aarch64-linux"

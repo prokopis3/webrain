@@ -69,6 +69,11 @@ All notable changes, in reverse chronological order. The full version lives in
 - **build**: the CI cache is default-branch only. All three `rust-cache` steps now save
   only from `main` and keep the artifacts of a failed run, so a PR can no longer evict the
   cache every other PR restores from.
+- **core**: one engine finder instead of two, and one settings/context upsert.
+  `find_lightpanda` and `find_obscura` were the same 30-line lookup (env var, PATH, home
+  candidates, install cache) with two literals swapped, so a discovery fix reached one
+  engine only; both call `find_engine` now. The per-conversation upserts behind
+  `save_context` and `save_settings` share `save_body` for the same reason.
 
 ### Performance
 

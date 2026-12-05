@@ -573,19 +573,27 @@ impl Store {
     /// Remember the context snapshot the runtime just reported (upsert: one row
     /// per conversation, the newest wins).
     pub fn save_context(&self, convo: &str, body: &str) -> bool {
-        if convo.is_empty() || serde_json::from_str::<Value>(body).is_err() {
-            return false;
-        }
-        let ok = self.lock().is_some_and(|db| {
-            db.execute(
-                "INSERT INTO context (convo, body) VALUES (?1, ?2)
-                 ON CONFLICT(convo) DO UPDATE SET body = excluded.body, ts = datetime('now')",
-                params![convo, body],
-            )
-            .is_ok()
-        });
+        self.save_body("context", convo, body, "the context snapshot")
+    }
+
+    /// Upsert the single JSON row `table` keeps per conversation.
+    /// shortcut: `table` reaches the SQL as an interpolated name — every caller is
+    /// in this module; a caller-supplied name would need an allowlist first.
+    fn save_body(&self, table: &str, convo: &str, body: &str, what: &str) -> bool {
+        let ok = !convo.is_empty()
+            && serde_json::from_str::<Value>(body).is_ok()
+            && self.lock().is_some_and(|db| {
+                db.execute(
+                    &format!(
+                        "INSERT INTO {table} (convo, body) VALUES (?1, ?2)
+                         ON CONFLICT(convo) DO UPDATE SET body = excluded.body, ts = datetime('now')"
+                    ),
+                    params![convo, body],
+                )
+                .is_ok()
+            });
         if !ok {
-            eprintln!("webrain: could not save the context snapshot for {convo}");
+            eprintln!("webrain: could not save {what} for {convo}");
         }
         ok
     }
@@ -605,21 +613,7 @@ impl Store {
 
     /// Remember the switches, tool picks and model one conversation was held with.
     pub fn save_settings(&self, convo: &str, body: &str) -> bool {
-        if convo.is_empty() || serde_json::from_str::<Value>(body).is_err() {
-            return false;
-        }
-        let ok = self.lock().is_some_and(|db| {
-            db.execute(
-                "INSERT INTO settings (convo, body) VALUES (?1, ?2)
-                 ON CONFLICT(convo) DO UPDATE SET body = excluded.body, ts = datetime('now')",
-                params![convo, body],
-            )
-            .is_ok()
-        });
-        if !ok {
-            eprintln!("webrain: could not save this conversation's switches for {convo}");
-        }
-        ok
+        self.save_body("settings", convo, body, "this conversation's switches")
     }
 
     /// What that conversation was held with, or `None` for one that never saved —
