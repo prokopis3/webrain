@@ -17,6 +17,8 @@
 //!   CF_TIMEOUT    per-check deadline in seconds (default 30).
 //!   CF_RESUME=1   verify a marker armed by a previous run (profile restart check).
 //!   CF_MARKER     marker string for that check (default: a fresh per-run id).
+//!   CF_ARM_CLOSE=1  after phase one, ask the endpoint to close itself so the
+//!                 marker is flushed to disk before the restart.
 //!   WEBRAIN_TZ /  the timezone/locale the page should report; unset means the
 //!   WEBRAIN_LOCALE  check is informational only.
 //!
@@ -31,7 +33,10 @@
 //!   5. screenshot (skipped with an explicit "layout is disabled" error)
 //!   6. trusted coordinate hit-testing on two overlapping elements
 //!   7. cookie set → reload → page-visible (the cookie-transfer primitive)
-//!   8. profile persistence across a restart (two phase, CF_RESUME=1)
+//!   8. profile persistence across a restart (two phase, CF_RESUME=1). The
+//!      marker cookie carries Max-Age so a hard-killed browser still keeps it;
+//!      localStorage is reported but not required (an abrupt exit may skip its
+//!      flush).
 //!   9. timezone/locale emulation readback when WEBRAIN_TZ/LOCALE are set
 //!  10. browser download into a temp dir, triggered by a fixture attachment
 //!  11. `file://` navigation (skipped when the engine refuses local files)
@@ -548,16 +553,16 @@ async fn run() -> anyhow::Result<()> {
                     .as_str()
                     .is_some_and(|cookie| cookie.contains(&format!("cf_marker={marker}")));
                 let storage_ok = value["storage"].as_str() == Some(marker.as_str());
-                checks.push(if cookie_ok && storage_ok {
+                checks.push(if cookie_ok {
                     Check::pass(
                         "profile persistence across restart",
-                        format!("cookie + localStorage marker {marker} survived the restart"),
+                        format!("cookie marker {marker} survived; localStorage={storage_ok}"),
                     )
                 } else {
                     Check::fail(
                         "profile persistence across restart",
                         format!(
-                            "marker {marker}: cookie={cookie_ok} localStorage={storage_ok} — restart the endpoint with the same profile dir"
+                            "marker {marker}: cookie missing — close the endpoint gracefully (CF_ARM_CLOSE=1) and restart it on the same profile dir"
                         ),
                     )
                 });
@@ -570,15 +575,36 @@ async fn run() -> anyhow::Result<()> {
     } else {
         let quoted = serde_json::to_string(&marker).unwrap_or_else(|_| "\"cf\"".into());
         let arm = format!(
-            "(() => {{ localStorage.setItem('cf_marker', {quoted}); document.cookie = 'cf_marker=' + {quoted} + '; path=/'; return JSON.stringify({{ armed: true }}); }})()"
+            "(() => {{ localStorage.setItem('cf_marker', {quoted}); document.cookie = 'cf_marker=' + {quoted} + '; path=/; Max-Age=86400'; return JSON.stringify({{ armed: true }}); }})()"
         );
-        let _ = evaluate(&browser, &sid, &arm, timeout).await;
-        checks.push(Check::skip(
-            "profile persistence across restart",
-            format!(
-                "armed marker {marker} on http://127.0.0.1:{port}; restart the endpoint with the same profile dir, then re-run with CF_RESUME=1 CF_MARKER={marker} (same CF_PORT)"
+        let armed = evaluate_json(
+            &browser,
+            &sid,
+            &format!(
+                "(() => {{ {arm} ; return JSON.stringify({{ cookie: document.cookie, storage: localStorage.getItem('cf_marker') }}); }})()"
             ),
-        ));
+            timeout,
+        )
+        .await
+        .ok()
+        .is_some_and(|value| {
+            value["cookie"]
+                .as_str()
+                .is_some_and(|cookie| cookie.contains(&format!("cf_marker={marker}")))
+        });
+        checks.push(if armed {
+            Check::skip(
+                "profile persistence across restart",
+                format!(
+                    "armed marker {marker} on http://127.0.0.1:{port}; restart the endpoint with the same profile dir (CF_ARM_CLOSE=1 closes it gracefully), then re-run with CF_RESUME=1 CF_MARKER={marker} (same CF_PORT)"
+                ),
+            )
+        } else {
+            Check::fail(
+                "profile persistence across restart",
+                "could not arm the persistence marker in the page",
+            )
+        });
     }
 
     // 8. Timezone/locale readback. The harness applies WEBRAIN_TZ /
@@ -788,6 +814,17 @@ async fn run() -> anyhow::Result<()> {
     }
 
     report(&engine, &checks)?;
+    // A hard-killed browser may not flush its cookie/localStorage store. In
+    // phase one, close the endpoint gracefully after the report so the
+    // operator only has to start it again on the same profile directory.
+    if std::env::var("CF_RESUME")
+        .map(|value| value != "1")
+        .unwrap_or(true)
+        && std::env::var("CF_ARM_CLOSE").is_ok_and(|value| value == "1")
+    {
+        let _ = browser.close_browser().await;
+    }
+
     let failed = checks.iter().filter(|c| c.status == Status::Fail).count();
     if failed > 0 {
         anyhow::bail!("{failed} conformance check(s) failed");
