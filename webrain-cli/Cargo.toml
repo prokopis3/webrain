@@ -66,7 +66,7 @@ copilot-sdk = { version = "2.0.3", optional = true, default-features = false, fe
 async-trait = { version = "0.1", optional = true }
 # `--serve` keeps the conversation in a local SQLite file so the history menu
 # survives a restart. Bundled: no system libsqlite3 to find on any target.
-rusqlite = { version = "0.41.1", features = ["bundled"], optional = true }
+rusqlite = { version = "0.43.0", features = ["bundled"], optional = true }
 # `GET /models` live-lists a provider's catalogue. ureq is already in the tree
 # through webrain-core, so this adds no build cost.
 ureq = { version = "3", optional = true }
