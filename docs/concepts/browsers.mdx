@@ -122,12 +122,16 @@ pages to real Chrome. `cargo run --release --example engine-conformance` runs
 one endpoint through a fixed local fixture and reports pass/skip/fail per
 capability, so a missing capability shows up as a skip. It covers the paths
 this integration round cares about: `wait_selector` navigation, relative
-assets, load-time console capture, layout-gated screenshots, trusted clicking
-through overlapping elements, cookie set → reload → page-visible, timezone and
-locale readback, and a two-phase restart-persistence check (`CF_RESUME=1
-CF_MARKER=<marker>` against an endpoint restarted on the same profile
-directory). Browser downloads, live challenge handling and proxy coherence stay
-manual rows unless the endpoint was started with that configuration.
+assets, load-time console capture, layout-gated screenshots, browser downloads
+into a temp dir, trusted clicking through overlapping elements, cookie set →
+reload → page-visible, challenge detection against a deterministic gated
+fixture, timezone and locale readback, and a two-phase restart-persistence
+check (`CF_RESUME=1 CF_MARKER=<marker>` against an endpoint restarted on the
+same profile directory). Interactive challenge solving and proxy coherence stay
+manual rows: a fixture cannot solve a real challenge, and localhost fixtures
+bypass proxies. For proxy coherence, start the endpoint behind the proxy, set
+`WEBRAIN_TZ`/`WEBRAIN_LOCALE` to the exit IP's values, and read the timezone and
+locale rows back.
 
 ## lightpanda vs obscura for batches
 
