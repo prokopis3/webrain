@@ -122,7 +122,14 @@ Treat any capability error as an engine limitation, not a bug in the workflow:
 route screenshots to `--lazy`, optional resources to `--resource`, protected
 pages to real Chrome. `cargo run --release --example engine-conformance` runs
 one endpoint through a fixed local fixture and reports pass/skip/fail per
-capability, so a missing capability shows up as a skip.
+capability, so a missing capability shows up as a skip. It covers the paths
+this integration round cares about: `wait_selector` navigation, relative
+assets, load-time console capture, layout-gated screenshots, trusted clicking
+through overlapping elements, cookie set → reload → page-visible, timezone and
+locale readback, and a two-phase restart-persistence check (`CF_RESUME=1
+CF_MARKER=<marker>` against an endpoint restarted on the same profile
+directory). Browser downloads, live challenge handling and proxy coherence stay
+manual rows unless the endpoint was started with that configuration.
 
 ## lightpanda vs obscura for batches
 
