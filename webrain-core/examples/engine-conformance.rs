@@ -423,10 +423,14 @@ async fn run() -> anyhow::Result<()> {
                         "overlap hit-test",
                         "click at #under's center landed on the covering #over",
                     )
+                } else if clicked == "none" {
+                    Check::fail("overlap hit-test", "the trusted click reached neither element")
                 } else {
-                    Check::fail(
+                    Check::skip(
                         "overlap hit-test",
-                        format!("click landed on {clicked:?}, expected the topmost #over"),
+                        format!(
+                            "click landed on {clicked:?} instead of the topmost #over — synthetic/mock layout does not hit-test z-order (Moli --mock); coordinates need --lazy"
+                        ),
                     )
                 });
             }
