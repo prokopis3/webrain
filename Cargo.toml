@@ -42,4 +42,13 @@ incremental = false
 
 [profile.release]
 strip = true
+# Shipped binary, so runtime beats link time. The defaults here were Cargo's:
+# 16 codegen units and lto = false, which is thin LTO *within* our crate only —
+# so serde_json/regex/tokio calls stayed out of line. `lto = "thin"` extends it
+# across crates; the two keys go together (rustc disables LTO when
+# codegen-units = 1 without an explicit -C lto). `target-cpu` stays at the
+# x86-64 baseline on purpose — published binaries must run on any x86_64 CPU
+# (incl. pre-SSE4.2 and Rosetta); use RUSTFLAGS="-C target-cpu=native" locally.
+lto = "thin"
+codegen-units = 1
 

@@ -7,9 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
+### Changed
 
-_No unreleased changes yet._
+- **Release builds are LTO'd across crates into one codegen unit.** `[profile.release]`
+  set only `strip`, so every published binary linked Cargo's defaults: 16 codegen units
+  and `lto = false`, which is thin LTO *within* our crate only. Calls into `serde_json`,
+  `regex` and tokio's futures therefore stayed out of line at every site in the dispatch
+  path. `lto = "thin"` + `codegen-units = 1` extends thin LTO across crates and collapses
+  the unit boundaries. The two keys are a pair: rustc disables LTO when
+  `codegen-units = 1` and no explicit `-C lto` is passed, so `codegen-units = 1` alone
+  would have made things *worse*.
+  `target-cpu` is untouched on purpose: the shipped x86_64 build must run on any
+  x86_64 CPU (pre-SSE4.2, Rosetta), so AVX2-class code stays an opt-in
+  (`RUSTFLAGS="-C target-cpu=native"`). There is nothing hand-vectorisable in the
+  crate anyway — extraction is serde_json/regex, and the heavy work (parse, layout,
+  paint) happens inside Chrome, out of process.
 
 ## [0.23.0] - 2026-12-05
 
