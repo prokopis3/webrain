@@ -78,10 +78,12 @@ CDP endpoint directly:
   ONE browser context and error `TargetAlreadyLoaded` on the 2nd tab, so
   `webrain_batch` detects them and runs all URLs sequentially on one reused tab.
   Tabs on one connection share its browser context and contend on heavy pages:
-  in Docker, the 50 Akis pages took 61.9 s on one connection, 61.6 s with four
-  tabs on one connection, and **30.7 s with four CDP connections**. Use tabs for
-  light pages; for heavy same-origin work repeat the endpoint in `cdp_urls` with
-  `per_backend_concurrency: 1`.
+  the WSL-native 50 Akis run took 54.2 s with 4 CDP connections and 56.7 s with
+  6; the extra lanes did not help this CPU/origin-bound workload. The earlier
+  Docker run took 61.9 s on one connection, 61.6 s with four tabs on one
+  connection, and 30.7 s with four CDP connections (separate VM path). Use tabs
+  for light pages; for heavy same-origin work repeat the endpoint in `cdp_urls`
+  with `per_backend_concurrency: 1`.
 
 ## a11y notes
 

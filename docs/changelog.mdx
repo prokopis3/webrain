@@ -18,6 +18,14 @@ All notable changes, in reverse chronological order. The full version lives in
   light pages and separate connections for heavy pages; the docs and comments now say
   so instead of calling every Lightpanda build single-target.
 
+### Changed
+
+- **docs**: the 50-page benchmark card now uses WSL-native Lightpanda 1.0.7 runs
+  with 4 and 6 CDP connections. The 4-connection run took **54.2 s** and the
+  6-connection run **56.7 s** (50/50, 0 errors); the extra lanes did not help
+  this heavy same-origin workload. The Lightpanda memory row remains the earlier
+  Docker reference.
+
 ## v0.23.0 - 2026-12-05
 
 <p className="text-[#888] text-sm">Released 2026-12-05</p>
