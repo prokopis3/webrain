@@ -11,6 +11,9 @@ metadata:
   author: prokopis3
   argument-hint: "<what to scrape> [from <url>] [auth?] [whole site?]"
   user-invocable: "true"
+  openclaw:
+    requires:
+      bins: ["webrain"]
 ---
 
 # /webrain
