@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **engines/docs: Lightpanda 1.0.7 parallel tabs, and the heavy-page scaling trap.**
+  The docs and code comments still described every Lightpanda build as single-target
+  (`TargetAlreadyLoaded`), but 1.0.7 accepts multiple tabs on one connection. Measured
+  on 8 example.com pages: 1 tab 2.15 s vs 4 tabs 0.36 s. On heavy same-origin Akis
+  pages, tabs on one connection share that connection's browser context and contend:
+  in Docker, 50 pages took 61.9 s on one connection, 61.6 s with four tabs on one
+  connection, and **30.7 s with four CDP connections** (WSL-native binary: k1 46.7 s,
+  k4 60.0 s, k6 49.1 s). `webrain_batch` already probes and reports the real
+  capability; the claims now match it, and the docs say to use connections for heavy
+  work and tabs for light work.
+
 ### Changed
 
 - **Release builds are LTO'd across crates into one codegen unit.** `[profile.release]`

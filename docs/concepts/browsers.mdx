@@ -14,7 +14,7 @@ working click and a silent no-op.
 | **Interactive Material / heavy SPA** (Google Flights, calendars, Material dropdowns, segmented controls) | **real Chrome** (`cdp_urls:["http://127.0.0.1:9222"]`) | Material widgets open on `mousedown`/pointer hit-testing and read computed styles — only a real layout+paint engine works. **Never obscura or lightpanda.** |
 | **Cloudflare / Turnstile / CAPTCHA**, or need **real** rendering for interactive challenges | **real Chrome + persistent profile + session** (`webrain launch` / `webrain_session(op=login)`) | Only real Chrome passes interactive challenge JS; obscura/lightpanda V8 crash on it. |
 | JS pages **without** a challenge, high-concurrency batch scraping | **obscura** (docker, `--stealth`) | Fast, light, no Chrome overhead. Multi-tab `webrain_batch` runs parallel tabs. v0.2.0+ render builds screenshot + PDF; no interactive Material. |
-| Lightweight footprint, want a **real AX tree + semantic tree**, no rendering | **lightpanda** | Fastest, lightest, real a11y. Single-target CDP — `webrain_batch` falls back to sequential single-tab reuse. |
+| Lightweight footprint, want a **real AX tree + semantic tree**, no rendering | **lightpanda** | Fastest, lightest, real a11y. Lightpanda 1.0.7+ accepts multiple tabs per connection; older builds are single-target and `webrain_batch` falls back to sequential single-tab reuse. |
 | Pure static HTML, no JS/auth | **no browser** → `webrain_scrape` | No browser process, no render, no JS: one HTTP GET. |
 
 <Warning>
@@ -39,17 +39,18 @@ working click and a silent no-op.
 **What still requires real Chrome:** interactive Material/Google widgets
 (dropdowns, calendars, segmented controls), interactive anti-bot challenges,
 and rendering edge cases beyond Obscura v0.2.0's parity. Obscura **render
-builds** (default) now screenshot + PDF natively; no-render builds and
-lightpanda have no paint engine (lightpanda's screenshot is a silent
-placeholder), and `webrain_scrape` is a plain HTTP GET.
+builds** (default) now screenshot + PDF natively; no-render builds have no paint
+engine, and Lightpanda v1.0.6+ paints from its layout engine (older builds
+returned a text-only placeholder). `webrain_scrape` is a plain HTTP GET.
 
 **Authenticated / protected workflows** also need a **persistent profile +
 session** on real Chrome — see [Browser Profiles](/concepts/profiles) and
 [Browser Sessions](/concepts/sessions).
 
-**Fallbacks to expect:** `webrain_batch` auto-detects lightpanda's single
-context and runs URLs sequentially on one reused tab (same tool call, same
-schema — just no intra-call parallelism). Obscura's AX map has no `option`
+**Fallbacks to expect:** `webrain_batch` probes `Target.createTarget`; a legacy
+single-target Lightpanda build runs URLs sequentially on one reused tab (same
+tool call, same schema — just no intra-call parallelism), while 1.0.7+ uses
+parallel tabs. Obscura's AX map has no `option`
 arm, so `role="option"` resolves as `generic` — drop the role filter and use
 `filter` on the label. If an a11y tree comes back empty, the page never
 rendered (consent/challenge gate) — check `challenge` and try real Chrome.
@@ -73,11 +74,14 @@ CDP endpoint directly:
 ## lightpanda vs obscura for batches
 
 - **obscura** opens N parallel tabs — `concurrency` is real overlap.
-- **lightpanda** `serve` holds ONE browser context; a 2nd `Target.createTarget`
-  errors `TargetAlreadyLoaded`, so `webrain_batch` detects it and runs all URLs
-  sequentially on one reused tab. Same tool call, same schema — just no
-  intra-call parallelism. Pick obscura for large parallel crawls, lightpanda
-  for footprint/velocity per page.
+- **lightpanda 1.0.7+** also opens N tabs on one connection; older builds hold
+  ONE browser context and error `TargetAlreadyLoaded` on the 2nd tab, so
+  `webrain_batch` detects them and runs all URLs sequentially on one reused tab.
+  Tabs on one connection share its browser context and contend on heavy pages:
+  in Docker, the 50 Akis pages took 61.9 s on one connection, 61.6 s with four
+  tabs on one connection, and **30.7 s with four CDP connections**. Use tabs for
+  light pages; for heavy same-origin work repeat the endpoint in `cdp_urls` with
+  `per_backend_concurrency: 1`.
 
 ## a11y notes
 
