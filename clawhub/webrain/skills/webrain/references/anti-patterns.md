@@ -35,3 +35,8 @@ DO NOT:
   0.2-2.4 s, `found: 0` everywhere) — anchor on the repeated card instead
 - blame `concurrency` for a slow batch before reading `ms_total` vs the real page
   time: wait timeouts look exactly like a slow site
+
+**These are guardrails, not a licence for autonomy.** Anything destructive,
+financial, account-changing or privacy-affecting — optional cookie consent,
+proxy routing, exporting/importing authenticated state — requires explicit human
+confirmation before you act.

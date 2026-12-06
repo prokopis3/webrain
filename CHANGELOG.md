@@ -22,6 +22,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **skills: the shipped agent skill is hardened against its ClawHub audit findings, and its risky
+  recipes now require explicit human approval.** The safety text no longer quotes scanner trigger
+  phrases (main rules 6 and 14, Security & Permissions), and the skill gained a human-in-the-loop
+  rule (core-rules 16 plus a SKILL.md bullet) covering payments, deletions, account changes,
+  optional cookie consent, proxy routing and authenticated-state moves. The proxy,
+  cookie-consent, auth-state export/import, cloud-vision and retained-session guidance gained the
+  missing exposure warnings; the consent recipe now prefers reject/necessary-only and is scoped to
+  the consent dialog; auth-state imports name the worker session instead of the shared default
+  connection. `dist/webrain.skill` was rebuilt so every referenced artifact is in the bundle.
+  Skill version **0.13.2**.
+- **skills: the shipped skill content is market-agnostic.** `product-market-research` lost its
+  Greek nutrition-label vocabulary, Greek retailer names and the single-currency example — it now
+  teaches localized-label matching, per-unit value in any currency, and a shop-archetype table
+  (server-rendered, static, Stencil, React/Next SPA, Angular SPA). `web-research`'s measured
+  examples are anonymized to "two large e-commerce sites". `feed-and-news` and the news-research
+  prompt swapped the Greek feed for DW World and a regional-topic example. The tracked `clawhub/`
+  packaging mirror was resynced from `skills/webrain`. Sub-skill versions **1.0.1**.
 - **docs: the 50-page benchmark card now uses WSL-native Lightpanda 1.0.7 runs
   with 4 and 6 CDP connections.** The 4-connection run took **54.2 s** and the
   6-connection run **56.7 s** (50/50, 0 errors); adding the last two lanes did

@@ -59,6 +59,11 @@ they are, when to create vs reuse, and how they carry authentication.
 2. Export cookies on the LIVE browser: `webrain_session(op=cookies)` / CLI
    `webrain cookies --port 9222 --out file.json`. ⚠️ Session cookies do NOT
    survive a Chrome restart — export while Chrome is alive.
+   > ⚠️ The exported file is a credential store: it contains reusable session
+   > tokens. Write it to a private, user-only location (never a repo, shared
+   > drive or sync folder), never paste its contents into a transcript, and
+   > delete it once the import succeeded. If the long-lived profile itself holds
+   > the session, treat it as a credential and re-login to rotate when in doubt.
 3. Import **on the connection that will do the work**:
    `webrain_session(op=setcookies, session_id=X, cookies=[...])`, then
    navigate/extract with that same `session_id`. A CLI `webrain setcookies --port N`

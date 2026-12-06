@@ -5,7 +5,7 @@ allowed-tools: Bash Read Write
 license: MIT
 compatibility: Requires the webrain binary on the host plus an MCP-capable client (or the webrain CLI); browser engines are installed by `webrain install` and need network access on first run.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
   argument-hint: "<what to buy / compare> [in <market or shops>] [priority: spec | price]"
 ---
 
@@ -19,14 +19,14 @@ report**), plus the three things that only matter when the data is a product:
 
 ### Trap 1 — "per serving" columns
 Nutrition/spec tables frequently print the **per-serving column first**
-(25 g, 30 g, 20 g) and per-100 g second. Parsing the first number gives
-graviera **6 g** protein instead of **25 g** — a 4× error that silently
-reorders your whole ranking.
+(25 g, 30 g, 20 g) and per-100 g second. Parsing the first number can report
+**6 g** protein for a food whose per-100 g column says **25 g** — a 4× error
+that silently reorders your whole ranking.
 
 Detect the column before parsing:
 ```js
-const hdr = text.slice(0, text.indexOf('Ενέργεια'));   // or 'Energy'/'Calories'
-const col = hdr.indexOf('100') < (hdr.search(/serving|μερίδα|portion/i) + 1e9) ? 0 : 1;
+const hdr = text.slice(0, text.search(/energy|calories|nutrition/i)); // localized labels differ — match the local word
+const col = hdr.indexOf('100') < (hdr.search(/serving|portion/i) + 1e9) ? 0 : 1;
 ```
 Rule: **find "per 100 g" and take that column**, then assert the value is
 plausible for the category (cheese 20–30 g/100 g, yogurt 4–10, canned fish 15–25).
@@ -39,14 +39,15 @@ Price alone ranks the 1 kg tub last and the 200 g cup first. Always compute:
 unit_price  = price / pack_size          (already printed on most e-shops)
 value_metric = price / (quantity_of_the_thing_you_care_about)
 ```
-For "protein value" the readable metric is **€ per 10 g of protein**:
+For "protein value" the readable metric is **price per 10 g of protein** (any
+currency):
 `price / (protein_per_100g × pack_g / 1000)`. Generalise the denominator to
 whatever the user prioritised — g of active ingredient, litres, washes, m².
 
 ### Trap 3 — assuming the same name is the same product
 Match on **brand + exact size + variant**, never on title similarity. Then report
 the delta and *which shop wins*:
-`Δ = (A − B) / B`. State the direction in the header (`+10%` = A is dearer).
+`delta = (A − B) / B`. State the direction in the header (`+10%` = A is dearer).
 
 ## Workflow
 
@@ -80,30 +81,32 @@ the delta and *which shop wins*:
    map, expensive product pages for ~30 shortlisted items.
 6. **Join prices to specs by URL**, then rank.
 
-## Shops seen in the wild (Greece, Oct 2026)
+## Shop archetypes (general; verify per market — sites change)
 
-Useful as a starting map; verify before trusting — sites change.
+Use these as a starting map, not a catalogue: the same four shapes appear in
+most markets.
 
-| Shop | Search URL | Rendering | Price needs store? |
+| Archetype | Typical search route | Rendering | Price needs store? |
 |---|---|---|---|
-| Sklavenitis | `/apotelesmata-anazitisis/?Query=<q>` | SSR, cards `div.product` with `data-plugin-analyticsimpressions` JSON | no |
-| My Market | `/search?query=<q>` (note: `query`, not `q`) | SSR, cards `article.product--teaser` with `data-google-analytics-item-value` JSON | no |
-| Lidl Hellas | `/q/search?q=<q>` | Stencil + **shadow DOM**; `wait_selector="odsc-tile"`, deep-text walk required | online assortment is thin; prices are in-store |
-| AB Vassilopoulos | `/el/eshop/<Cat>/<Sub>/<Product>/p/<id>` | React/Next SPA | **yes** — no price without postcode/slot |
-| A large supermarket SPA | — | Angular SPA, no stable search route | **yes** |
+| Server-rendered grocery | `/search?q=<q>` (param spelling varies: `q` vs `query`) | SSR, cards with embedded `data-*` JSON payloads | no |
+| Static catalogue shop | `/search?q=<q>` | SSR, plain HTML cards | no |
+| Stencil storefront | `/q/search?q=<q>` | Stencil + **shadow DOM**; `wait_selector` on the tile component, deep-text walk required | online assortment may be thin; prices in-store |
+| React/Next SPA retailer | `/p/<id>` product pages | SPA, needs `wait_selectors` per host | **yes** — often no price without postcode/store slot |
+| Angular SPA supermarket | — | Angular SPA, no stable search route | **yes** |
 
-Sklavenitis product pages carry a full **Διατροφική Δήλωση** (energy, fat,
-carbs, sugars, protein, salt) **and** the ingredient list — that is what makes
-"no added sugar / gluten-free" verifiable instead of guessed.
+Product pages in most markets carry a full **nutrition declaration** (energy,
+fat, carbs, sugars, protein, salt) **and** the ingredient list — that is what
+makes "no added sugar / gluten-free" verifiable instead of guessed.
 
 ## Verifying "free-from" claims
 
 A spec value (0 g sugars) is not the same as a claim (no added sugar).
 Check the **ingredient list** for the actual additive:
 
-- sugar: `ζάχαρη`, `σιρόπι`, `δεξτρόζη`, `γλυκόζη`, `sugar`, `syrup`, `maltodextrin`
-- gluten: `σιτάρι`, `γλουτένη`, `βρώμη`, `κρίθαρι`, `wheat`, `barley`, `rye` —
-  and remember "χωρίς γλουτένη" is legally binding **only when declared**.
+- sugar: `sugar`, `syrup`, `maltodextrin`, `glucose`, `dextrose` (plus the
+  local-language label words for the same ingredients)
+- gluten: `wheat`, `barley`, `rye`, `oats` (plus the local-language terms) —
+  and remember "gluten-free" is legally binding **only when declared**.
 
 Report the two separately: *naturally 0 g* vs *no added sugar (label) *.
 
@@ -121,7 +124,7 @@ scripts/             the reproducible aggregation
 ```
 
 Every row carries its shop and URL. Every excluded item gets a reason (e.g.
-"retailer declares 10 g protein for graviera — data error, excluded").
+"retailer declares 10 g protein for a hard cheese — data error, excluded").
 
 ## Never
 

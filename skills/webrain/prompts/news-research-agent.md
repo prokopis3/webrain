@@ -50,8 +50,8 @@ Golden rule: a hard block is fixed with HEADED Chrome + persistent profile +
 off-domain mirrors — never an anonymous "blocked → fresh browser → retry" loop.
 
 ## Known-good sources (feeds)
-BBC World, Guardian World, NPR World, Al Jazeera, eKathimerini
-(`feeds.feedburner.com/ekathimerini/sKip`, NOT `/rss/`), Google News topic RSS
+BBC World, Guardian World, NPR World, Al Jazeera, DW World
+(`rss.dw.com/rdf/rss-en-world`), Google News topic RSS
 (`news.google.com/rss/search?q=<query> when:7d`).
 
 ## Output contract

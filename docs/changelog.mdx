@@ -20,6 +20,20 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Changed
 
+- **skills**: the shipped agent skill is hardened against its ClawHub audit findings, and its
+  risky recipes now require explicit human approval. The safety text no longer quotes scanner
+  trigger phrases (main rules 6 and 14, Security & Permissions), and the skill gained a
+  human-in-the-loop rule (core-rules 16 plus a SKILL.md bullet) covering payments, deletions,
+  account changes, optional cookie consent, proxy routing and authenticated-state moves. Proxy,
+  cookie-consent, auth-state export/import, cloud-vision and retained-session guidance gained
+  exposure warnings; the consent recipe prefers reject/necessary-only and is scoped to the
+  consent dialog; auth-state imports name the worker session. Skill version **0.13.2**.
+- **skills**: the shipped skill content is market-agnostic. `product-market-research` dropped its
+  Greek nutrition-label vocabulary, Greek retailer names and the single-currency example in
+  favour of localized-label matching, any-currency value metrics and a shop-archetype table.
+  `web-research`'s measured examples are anonymized; `feed-and-news` and the news-research
+  prompt use DW World and a regional-topic example. The `clawhub/` packaging mirror was
+  resynced. Sub-skill versions **1.0.1**.
 - **docs**: the 50-page benchmark card now uses WSL-native Lightpanda 1.0.7 runs
   with 4 and 6 CDP connections. The 4-connection run took **54.2 s** and the
   6-connection run **56.7 s** (50/50, 0 errors); the extra lanes did not help

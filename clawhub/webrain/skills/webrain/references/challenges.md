@@ -31,6 +31,14 @@ The challenge is part of the browser's page state. Profile + session + cookies
   browser.
 - No Python sidecar. Interactive Turnstile/hCaptcha the native path can't claim
   need a human in the headed browser.
+- **Cross-origin OOPIF widgets:** hCaptcha / Turnstile / Stripe frames are separate
+  CDP targets, not children of the page's frame tree. Try
+  `webrain_eval_in_frame {url_contains, js, pick:"largest"}` first — current builds
+  attach to the OOPIF target, and `largest` beats the checkbox frame (~302×76) with
+  the challenge (~520×570). If it still returns `null`, attach to the target's
+  `webSocketDebuggerUrl` (`/json/list`, `type:"iframe"`) and evaluate/click inside
+  it — its Input is **iframe-local**. Diagnosis, recipe and the three coordinate
+  spaces (iframe-local / page viewport / document): `references/oopif-websocket.md`.
 
 ## 5. Execute
 When `challenge != null`:
@@ -56,8 +64,12 @@ When `challenge != null`:
    `JSON.stringify([...document.querySelectorAll('link[rel="alternate"]')].map(l=>({type:l.type,href:l.href})))`
    or a spider filtered to `(?i)rss|feed|atom|\.xml`; then fetch that off-domain
    URL plain-HTTP (`webrain_download`) — it is NOT blocked.
-3. **Same IP keeps blocking = IP/ASN block.** No browser change helps. Route a
-   clean-IP proxy (`proxy` param) or report the gate to the user. Do NOT loop.
+3. **Same IP keeps blocking = IP/ASN block.** No browser change helps. Ask the
+   user before routing through a proxy: a proxy inserts a third party into the
+   traffic path (it can see destinations and connection metadata, and intercept
+   plaintext HTTP), so never proxy authenticated sessions or send credentials
+   through one without explicit approval. If the user declines, report the gate.
+   Do NOT loop.
 4. Re-navigate the TARGET after the fix → expect `challenge:null` +
    `crippled:false` + real content → extract.
 
