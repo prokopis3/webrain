@@ -47,6 +47,38 @@ Web automation shouldn't mean wiring up a driver, a browser download, and your o
 - **Read anything** — `webrain_pdf` (extract + render), JSON-LD, media, plus `webrain_scrape` for static pages over plain HTTP with no browser process at all.
 - **Talk to it, and watch it work** — `webrain chat` drives all of the above from your own model key; `chat --serve` puts that turn in a page with tool cards you can re-run, model-written follow-up chips, conversation totals, and replies that can be laid out as cards or tables instead of prose. See [Chat](#chat).
 
+## Key Features
+
+### Browser automation with durable session state
+- **Three engines, one CDP contract.** Chrome, obscura, and Lightpanda are driven through the same backend; `cdp_urls` fans out across endpoints, and `webrain_batch` reports the concurrency it actually obtained.
+- **Sessions are state, not a fresh browser.** `webrain_session` keeps profiles, cookies, storage state, and authenticated tabs; profiles live on disk per service/account.
+- **Protected-site workflow.** Persistent Chrome profiles plus an encrypted vault (AES-256-GCM, optional TOTP) for native login; every navigation returns a `challenge`/`crippled` classification.
+- **Network observability.** `webrain_network` captures the page's own requests and response bodies; `webrain_stats` separates host pressure from page latency.
+
+### Crawling and batch execution
+- **Full crawl engine.** `webrain_crawl` supports BFS/DFS/best-first spiders, sitemap discovery, infinite-scroll scanning, and URL validation, with allow/deny filters, domain allowlists, per-domain concurrency, robots.txt, retries, AutoThrottle, and `crawldir` checkpoint/resume.
+- **Batch across URLs.** `webrain_batch` runs fetch/markdown/extract/scrape/read/eval/interact/screenshot/assets over many URLs, using parallel tabs or the no-browser HTTP path.
+- **Resource control.** Disable resources, block trackers, cap memory-aware tab budgets, set navigation timeouts/retries, and pin proxies per request or profile.
+- **Recoverable by design.** Checkpoints, response caches, retry/backoff, and dead-endpoint stats keep long jobs diagnosable.
+
+### Structured extraction and media
+- **Selectors optional.** `webrain_extract` mode `autoschema` finds the repeated container; `schema`, `regex`, `table`, `jsonld`, and `bm25` turn it into structured JSON without an LLM.
+- **Read everything.** `webrain_scrape` for static HTTP, `webrain_observe` for state/a11y/semantic/Shadow DOM, `webrain_pdf` for text/render/images, and vision tiles for charts and tables.
+- **Media pipeline.** `webrain_watch` produces timestamped transcripts and frames with local Whisper, while downloads support plain HTTP and yt-dlp.
+- **Search as data.** `webrain_serp` returns typed, deduped, paginated results across HTTP engines, Brave API, browser render, and serpapi.
+
+### AI-native by design
+- **MCP server, not a wrapper.** 19 intent-based tools over stdio or HTTP; works with Copilot, Claude, Cursor, Codex, DeepSeek Harness, or a custom agent loop.
+- **Agent guidance in the binary.** `webrain_guide`, the task-to-tool map, browser/challenge decision tree, and installable skills ship with the server.
+- **No hosted scraping API in the middle.** Extraction, embeddings/vision, and video transcription run locally; model access is BYOK.
+- **Chat surface.** `webrain chat --serve` renders tool calls as cards, supports follow-up chips, and keeps runtime sessions across restarts.
+
+### Performance and developer experience
+- **Rust single binary; no Node or daemon.** Linux/macOS/Windows x64 and arm64 builds, checksummed release assets, Docker image.
+- **Measured defaults.** 50 pages in 10.5 s on local obscura and 11.7 s on local Chrome; engine-specific concurrency and Lightpanda 4/6-connection numbers are in [Benchmarks](#benchmarks).
+- **CLI + MCP parity.** `webrain doctor`, `webrain install`, `webrain tool`, the chat UI, and the MCP surface use the same engine and tools.
+- **Docs and tests as artifacts.** Decision guide, per-tool reference, skills, CI workflows, and benchmark reproduction commands live in the repo.
+
 ---
 
 ## Prerequisites
@@ -63,7 +95,24 @@ Web automation shouldn't mean wiring up a driver, a browser download, and your o
 
 > Install model mirrors [vercel-labs/agent-browser](https://github.com/vercel-labs/agent-browser): a native binary plus an `install` command that downloads engines into a cache dir.
 
-### Global Installation (recommended)
+### Path 1: Set up webrain through your AI agent
+
+Paste this into Claude Code, Cursor, Copilot, Codex, DeepSeek Harness, or another agent with shell access:
+
+```text
+Install webrain from https://docs.webrayn.dev/installation (or a release binary).
+Run `webrain install` once so a browser engine is available.
+Register `webrain mcp` as a stdio MCP server in my client configuration.
+Verify with `webrain doctor`, then call webrain_navigate and webrain_extract
+on https://example.com. Report the doctor result and the first tool result,
+or tell me what I need to restart.
+```
+
+That path is intentionally executable: the docs page carries the commands, the
+`webrain doctor` exit codes, the client config, and the first tool call;
+<https://webrayn.dev/llms.txt> indexes the rest.
+
+### Path 2: Global installation (recommended)
 
 One command installs `webrain` on your PATH:
 
@@ -80,11 +129,6 @@ irm https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.ps1
 ```
 
 Then download a browser engine once — `webrain install` — and follow [Run it](#run-it).
-
-**Installing with an AI agent?** Point it at <https://docs.webrayn.dev/installation>.
-That page is written to be executed: commands, the `webrain doctor` check and its
-exit codes, the client config, and the first tool call.
-<https://webrayn.dev/llms.txt> indexes the rest of the docs.
 
 ### Other install paths
 
