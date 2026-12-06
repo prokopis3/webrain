@@ -572,10 +572,6 @@ are theirs, not ours, and are kept that way in
 | **lightpanda 1.0.7** (WSL native) | 4 CDP connections | 54.2 s | 0.92 pages/s | 3.86 s | compact JSON-LD (~400 KB) |
 | lightpanda 1.0.7 (WSL native) | 6 CDP connections | 56.7 s | 0.88 pages/s | 5.55 s | compact JSON-LD (~400 KB) |
 
-<p align="center">
-  <img src="docs/images/bench-50-pages.svg" alt="50 pages, extraction workload: local obscura with 6 tabs finishes in 10.5 seconds and 517-582 MB, local Chrome in 11.7 seconds and 951-1001 MB, one-tab obscura in 23.9, Lightpanda Cloud in 36.9, cloud Chrome in 37.6, WSL-native lightpanda 1.0.7 over 4 CDP connections at 54.2 seconds, and over 6 connections at 56.7 seconds; the lightpanda rows are a compact JSON-LD read and the memory panel's lightpanda figure is the earlier Docker reference" width="100%">
-</p>
-
 ¹ Payload is the full-extraction JSON from the 1-tab run; the 6-tab wall uses the same page-load path with a compact JSON-LD read (full extraction adds <0.1 s/page). Recipe content is byte-for-byte identical across the **full-extraction** engines (0/50 field mismatches). The two local lightpanda rows are a **compact JSON-LD read** (`url,title,recipe` with raw `@context`/`@graph`, ~400 KB total) on the same 50 URLs; that is not the 7-field full-extraction payload, so do not read their wall time as equivalent. They were measured with the **WSL-native Lightpanda 1.0.7 binary** using 4 and 6 CDP connections (repeat the endpoint in `cdp_urls`, `per_backend_concurrency:1`). The memory panel's lightpanda figure is the earlier **Docker Desktop (WSL2) container reference**, not this native WSL run.
 
 **Reading it:** the local engine is **~3.5× faster than the cloud** because every page crosses the internet once; the cloud number is dominated by RTT, not parsing. The serial obscura row is the "fastest per page" trap: 0.46 s latency, but one lane means `50 × 0.46 ≈ 23 s` wall. Give the same connection **6 tabs** and the wall drops to 10.5 s.

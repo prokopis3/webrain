@@ -155,7 +155,7 @@
         <ellipse cx="8.6" cy="11.6" rx="2.1" ry="2.5" fill="#0B0F12"/><ellipse cx="15.4" cy="11.6" rx="2.1" ry="2.5" fill="#0B0F12"/>
         <ellipse cx="12" cy="17" rx="1.5" ry="1.1" fill="#0B0F12"/>
       </g>
-      <text x="66" y="321" font-family="ui-rounded,'Segoe UI Variable Display','Segoe UI',system-ui,-apple-system,sans-serif" font-size="15" fill="#f5f5f4">lightpanda 1.0.7<tspan fill="#b08d57"> · 4 CDP connections, WSL</tspan></text>
+      <text x="66" y="321" font-family="ui-rounded,'Segoe UI Variable Display','Segoe UI',system-ui,-apple-system,sans-serif" font-size="15" fill="#f5f5f4">lightpanda 1.0.7<tspan fill="#b08d57"> · 4 conns</tspan></text>
       <rect x="340" y="309" width="580" height="14" rx="7" fill="#1b1b20"/>
       <rect class="b b6" x="340" y="309" width="242" height="14" rx="7" fill="#b08d57"/>
       <g class="v6">
@@ -170,7 +170,7 @@
         <ellipse cx="8.6" cy="11.6" rx="2.1" ry="2.5" fill="#0B0F12"/><ellipse cx="15.4" cy="11.6" rx="2.1" ry="2.5" fill="#0B0F12"/>
         <ellipse cx="12" cy="17" rx="1.5" ry="1.1" fill="#0B0F12"/>
       </g>
-      <text x="66" y="365" font-family="ui-rounded,'Segoe UI Variable Display','Segoe UI',system-ui,-apple-system,sans-serif" font-size="15" fill="#a1a1aa">lightpanda 1.0.7<tspan fill="#8a6d3b"> · 6 CDP connections, WSL</tspan></text>
+      <text x="66" y="365" font-family="ui-rounded,'Segoe UI Variable Display','Segoe UI',system-ui,-apple-system,sans-serif" font-size="15" fill="#a1a1aa">lightpanda 1.0.7<tspan fill="#8a6d3b"> · 6 conns</tspan></text>
       <rect x="340" y="353" width="580" height="14" rx="7" fill="#1b1b20"/>
       <rect class="b b7" x="340" y="353" width="253" height="14" rx="7" fill="#8a6d3b"/>
       <g class="v7">
