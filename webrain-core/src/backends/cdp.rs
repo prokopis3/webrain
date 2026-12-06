@@ -19,7 +19,8 @@ use tokio_tungstenite::tungstenite::Message;
 /// Does this `Target.createTarget` failure mean the browser has **one** tab and
 /// the caller must reuse it rather than fan out?
 ///
-/// lightpanda says it with `TargetAlreadyLoaded` (one browser context by design).
+/// Legacy Lightpanda (pre-1.0.7) says it with `TargetAlreadyLoaded` (one browser
+/// context by design); Lightpanda 1.0.7+ accepts a second target.
 /// A Chrome in a single-window / wedged state says `-32000 "Failed to open a new
 /// tab"` instead — measured on Chrome 156: `/json/version`, `/json/list` and
 /// attach all worked, only target creation failed, and `newWindow: true` failed
@@ -1898,11 +1899,12 @@ impl CdpBackend {
         }
     }
 
-    /// Detect single-target mode (lightpanda serve) by probing
-    /// `Target.createTarget` directly — bypasses open_tab so it sees the raw
-    /// CDP behavior. lightpanda holds ONE browser context; its 2nd createTarget
-    /// errors `TargetAlreadyLoaded` (src/cdp/domains/target.zig). Scratch
-    /// targets are closed before returning so the caller starts clean.
+    /// Detect single-target mode by probing `Target.createTarget` directly —
+    /// bypasses open_tab so it sees the raw CDP behavior. Legacy Lightpanda
+    /// builds hold ONE browser context and their 2nd createTarget errors
+    /// `TargetAlreadyLoaded` (src/cdp/domains/target.zig); Lightpanda 1.0.7+
+    /// accepts the second target and is therefore multi-target. Scratch targets
+    /// are closed before returning so the caller starts clean.
     ///
     /// Cached: the answer is a property of the engine binary, so the probe runs
     /// once per connection. A transient error is NOT cached, so a flaky first

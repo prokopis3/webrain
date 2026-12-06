@@ -10,7 +10,13 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ## Unreleased
 
-_No unreleased changes yet._
+### Fixed
+
+- **engines**: Lightpanda 1.0.7 accepts multiple tabs on one connection, but heavy
+  same-origin pages contend there. Measured on 50 Akis pages in Docker: 1 connection
+  61.9 s, 4 tabs on one connection 61.6 s, **4 CDP connections 30.7 s**. Use tabs for
+  light pages and separate connections for heavy pages; the docs and comments now say
+  so instead of calling every Lightpanda build single-target.
 
 ## v0.23.0 - 2026-12-05
 

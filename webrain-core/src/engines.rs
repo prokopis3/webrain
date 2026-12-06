@@ -1247,9 +1247,9 @@ pub struct SpiderEngine {
     crawldir: Option<std::path::PathBuf>,
     checkpoint_every: usize,
     /// Concurrent page fetches: N workers each drive their OWN tab (batch's
-    /// session-routed pattern) so page loads overlap on real Chrome/obscura.
-    /// 1 = sequential (legacy behavior); single-target backends (lightpanda)
-    /// always fall back to 1 regardless of this.
+    /// session-routed pattern) so page loads overlap on real Chrome, obscura,
+    /// and Lightpanda 1.0.7+. 1 = sequential (legacy behavior); legacy
+    /// single-target backends always fall back to 1 regardless of this.
     concurrency: usize,
     /// Cap on concurrent requests to ONE domain inside a parallel crawl
     /// (0 = no per-domain cap). Global `concurrency` stays the worker count, so
@@ -1873,11 +1873,11 @@ impl SpiderEngine {
                 CrawlStats::default(),
             );
         }
-        // Multi-tab concurrent crawl (real Chrome/obscura) when concurrency > 1
-        // on a multi-target backend. Single-target (lightpanda) and concurrency
-        // = 1 fall through to the exact sequential path below. The capability
-        // probe costs two scratch createTargets, so it only runs when
-        // parallelism is actually requested.
+        // Multi-tab concurrent crawl (real Chrome/obscura/Lightpanda 1.0.7+)
+        // when concurrency > 1 on a multi-target backend. Legacy single-target
+        // engines and concurrency = 1 fall through to the exact sequential path
+        // below. The capability probe costs two scratch createTargets, so it
+        // only runs when parallelism is actually requested.
         if self.concurrency > 1 && matches!(browser.single_target_probe().await, Ok(false)) {
             let seed_host = url::Url::parse(seed_url)
                 .ok()
@@ -3634,16 +3634,15 @@ async fn batch_after_row(opts: &crate::backends::cdp::NavOpts, backoff: &mut u64
     // loop and one failed row never sleeps while holding a tab against the queue.
 }
 
-/// Shared batch skeleton. Multi-target browsers (obscura/Chrome) load N tabs IN
-/// PARALLEL (crawl4ai MemoryAdaptiveDispatcher / arun_many): a fixed pool of
-/// `concurrency` workers each holds ONE tab and drains a shared queue, so live
-/// documents stay at N whatever the URL count; `open_tab` is what actually
-/// refuses past the memory-derived tab budget. lightpanda serve is SINGLE-target
-/// by design — its CDP holds
-/// one browser context and `Target.createTarget` errors `TargetAlreadyLoaded`
-/// once one exists (src/cdp/domains/target.zig) — so batch probes tab
-/// capability and falls back to running every URL SEQUENTIALLY on one reused
-/// tab (page loads serialize, but the whole crawl still works).
+/// Shared batch skeleton. Multi-target browsers (obscura/Chrome/Lightpanda
+/// 1.0.7+) load N tabs IN PARALLEL (crawl4ai MemoryAdaptiveDispatcher /
+/// arun_many): a fixed pool of `concurrency` workers each holds ONE tab and
+/// drains a shared queue, so live documents stay at N whatever the URL count;
+/// `open_tab` is what actually refuses past the memory-derived tab budget.
+/// Legacy Lightpanda builds hold one browser context and `Target.createTarget`
+/// errors `TargetAlreadyLoaded` once one exists (src/cdp/domains/target.zig);
+/// batch probes tab capability and falls back to running every URL SEQUENTIALLY
+/// on one reused tab for those builds.
 /// ponytail: one WS serializes the command layer; parallel page loads overlap
 /// on multi-target engines, single-target just accepts the serialization.
 async fn batch_map<F, Fut>(
@@ -3848,10 +3847,10 @@ where
     out
 }
 
-/// One tab, one URL at a time. The single-target path (lightpanda, a guest-mode
-/// Chrome) — and the fallback when a fan-out could not obtain a single tab, so a
-/// browser whose answer changed under the probe degrades to serial instead of
-/// reporting every URL as failed.
+/// One tab, one URL at a time. The legacy single-target path (old Lightpanda,
+/// a guest-mode Chrome) — and the fallback when a fan-out could not obtain a
+/// single tab, so a browser whose answer changed under the probe degrades to
+/// serial instead of reporting every URL as failed.
 async fn batch_serial<F, Fut>(
     browser: &CdpBackend,
     urls: &[String],

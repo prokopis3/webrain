@@ -13,7 +13,7 @@ mode: custom
   <div className="wrap">
     <div className="hero">
       <div>
-        <span className="eyebrow"><i className="eyebrow-dot" aria-hidden="true" />Open-source Rust MCP server<a className="eyebrow-ver" href="/changelog">v0.22.0</a></span>
+        <span className="eyebrow"><i className="eyebrow-dot" aria-hidden="true" />Open-source Rust MCP server<a className="eyebrow-ver" href="/changelog">v0.23.0</a></span>
         <h1>A <em>real browser</em> for your agent.</h1>
         <p className="lede">webrain speaks MCP, so Claude Code, Cursor, Copilot, Codex — or your own loop — get a browser they can drive: navigate, read, click, extract typed JSON, crawl. Everything runs on your machine, with no hosted API in the middle.</p>
         <div className="cta-row">
@@ -918,14 +918,19 @@ webrain tool webrain_navigate url=https://example.com
       </div>
       <div className="news">
         <a className="news-item" href="/changelog">
-          <span className="news-tag">v0.22.0</span>
-          <div><b>Crawler politeness, sitemap-first discovery</b><p>Per-origin robots with longest-match Allow/Disallow, Crawl-delay as a politeness floor, and link discovery without a browser.</p></div>
-          <span className="news-date">29 Nov 2026</span>
+          <span className="news-tag">v0.23.0</span>
+          <div><b>Cross-origin CAPTCHA frames and motion bursts</b><p><code>webrain_eval_in_frame</code> now attaches OOPIF challenge targets (hCaptcha, Turnstile, Stripe); pixel captures can take 1–8 motion frames of an animated challenge.</p></div>
+          <span className="news-date">5 Dec 2026</span>
         </a>
-        <a className="news-item" href="/comparisons/crawl4ai">
+        <a className="news-item" href="/changelog">
+          <span className="news-tag">v0.23.0</span>
+          <div><b>Chat keeps its runtime session</b><p>A saved provider uses its vault key, and a resumed chat reuses the SDK session instead of replaying the transcript into a blank one.</p></div>
+          <span className="news-date">5 Dec 2026</span>
+        </a>
+        <a className="news-item" href="/comparisons/performance">
           <span className="news-tag">measured</span>
-          <div><b>40 docs URLs in 11.3 s, against 18.0–18.5 s</b><p>Same pages, both headless Chromium, both six lanes: <code>webrain_batch</code> over MCP HTTP versus Crawl4AI 0.9.6 on its own dispatcher.</p></div>
-          <span className="news-date">re-measured</span>
+          <div><b>Lightpanda 1.0.7 on the 50 Akis pages</b><p>Four CDP connections finished the 50-recipe run in 30.7 s; four tabs on one connection did not help (61.6 s). The engine supports parallel tabs, but heavy pages still want separate connections.</p></div>
+          <span className="news-date">6 Dec 2026</span>
         </a>
       </div>
       <p className="proven-note">Full history: <a href="/changelog">changelog</a> · releases on <a href="https://github.com/prokopis3/webrain/releases">GitHub</a>.</p>
