@@ -64,8 +64,12 @@ When `challenge != null`:
    `JSON.stringify([...document.querySelectorAll('link[rel="alternate"]')].map(l=>({type:l.type,href:l.href})))`
    or a spider filtered to `(?i)rss|feed|atom|\.xml`; then fetch that off-domain
    URL plain-HTTP (`webrain_download`) — it is NOT blocked.
-3. **Same IP keeps blocking = IP/ASN block.** No browser change helps. Route a
-   clean-IP proxy (`proxy` param) or report the gate to the user. Do NOT loop.
+3. **Same IP keeps blocking = IP/ASN block.** No browser change helps. Ask the
+   user before routing through a proxy: a proxy inserts a third party into the
+   traffic path (it can see destinations and connection metadata, and intercept
+   plaintext HTTP), so never proxy authenticated sessions or send credentials
+   through one without explicit approval. If the user declines, report the gate.
+   Do NOT loop.
 4. Re-navigate the TARGET after the fix → expect `challenge:null` +
    `crippled:false` + real content → extract.
 

@@ -75,6 +75,15 @@ hCaptcha / Turnstile). Claim it first:
 > that changes scroll makes a stale y hit a different field.
 
 ## Step 2 — Interpret the challenge with vision (ONE scaled shot)
+
+> **Cloud vision is a data disclosure — get approval first.** `webrain_vision
+> op=ask` prefers a configured cloud provider, which sends the captured image off
+> this machine; a browser screenshot can contain identifying or sensitive page
+> context (accounts, messages, personal data). A configured API key is not
+> consent: ask the user before sending browser pixels to a remote vision model,
+> and prefer the local model — or a tightly clipped puzzle-only region — when the
+> page holds anything private.
+
 `webrain_vision op=ask` on the puzzle frame rect (clip x,y,w,h) **with
 `scale: 2`** (see Step 3 for why 2, not 3). Ask for the ACTION + NUMBERS:Clip coords are **viewport** coords — the same space as
 `webrain_interact click_coords` and `getBoundingClientRect()`. Webrain adds the
