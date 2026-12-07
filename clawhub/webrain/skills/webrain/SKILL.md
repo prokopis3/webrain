@@ -5,7 +5,7 @@ license: MIT
 compatibility: Requires the webrain binary on the host plus an MCP-capable client (or the webrain CLI); browser engines are installed by `webrain install` and need network access on first run.
 allowed-tools: Bash Read
 metadata:
-  version: "0.13.2"
+  version: "0.13.3"
   homepage: https://github.com/prokopis3/webrain
   repository: https://github.com/prokopis3/webrain
   author: prokopis3
@@ -66,6 +66,7 @@ Browser/MCP down? Run `webrain doctor` (or read `webrain_guide`) once:
 | Auth / login / persistent session / cookie transfer | `references/profiles.md` |
 | Structured extraction / pagination / scale | `references/extraction.md` |
 | Obscura batch throughput / "20 in parallel" is slow / 30 s navigate timeouts | `references/obscura-batch.md` |
+| Browser proxy rotation / egress lanes / sticky profiles | `references/proxies.md` |
 | Protected / authenticated site end-to-end | `workflows/protected-site.md` |
 | What NOT to do (anti-patterns) | `references/anti-patterns.md` |
 
@@ -308,6 +309,7 @@ Three places a proxy can be set. Picking the wrong one is the usual bug.
 | **Launch** (process-wide) | `webrain launch <svc> <profile> [url] --proxy URL` (CLI), `proxy` on a guest launch | every browser tool on that CDP endpoint | default, and the only guaranteed path on any engine |
 | **Session** (browser context) | `webrain_session{op:"open", session_id, proxy}` | every browser tool routed to that `session_id` | Chrome only; parallel exits without extra processes |
 | **Per call** (HTTP only) | `proxy` argument on `webrain_serp`, `webrain_search`, `webrain_scrape`, `webrain_download`, `webrain_crawl{mode:"sitemap"\|"validate"}` | that one request | no browser in the path |
+| **Batch fan-out** (one browser per exit) | `cdp_urls` on `webrain_batch` | `url[i]` → backend `i % n` | many exits without switching a live session |
 
 Rules:
 
@@ -335,7 +337,15 @@ Rules:
   `webrain_download{engine:"ytdlp", args:["--proxy","…"]}`, then
   `webrain_watch{source:"<local file>"}` — the second call touches no network.
 - `webrain_batch` has no per-call proxy either: its exit is the browser's, so use
-  `cdp_urls` (one process per exit) or a session opened with a `proxy`.
+  `cdp_urls` (one process per exit) or a session opened with a `proxy`. For a
+  full lane recipe, affinity rules, health checks, and anti-patterns, load
+  `references/proxies.md`.
+- One browser process = one `--proxy-server`. `cdp_urls` with **one endpoint per
+  proxy** gives each lane a different exit; repeating the same endpoint adds
+  connections, not IPs. Tabs on one backend share its proxy and cookie jar.
+- Rotate at the **job/lane** boundary, not per request. Group a domain's URLs
+  onto one lane; pin one exit per profile for login/checkout/Google and relaunch
+  deliberately if the exit must change.
 
 ## Environment knobs (read at process start)
 
@@ -351,7 +361,7 @@ the old one and the change looks ignored.
 | `WEBRAIN_NO_STEALTH=1` | Drop all injected stealth JS — a diagnostic for "is our shim the problem?", not a challenge workaround. `webrain serp` sets it for itself: delete it before starting a server or every later call runs identity-less. |
 | `WEBRAIN_NO_STATE=1` | Shared instance: vault/launch/login/session are disabled by design. Report, don't retry. |
 | `WEBRAIN_HTTP_TOKEN` | Bearer token for `mcp --http`. Auth errors are deployment, not the site. |
-| `WEBRAIN_PROXIES` | Proxy rotation for the HTTP engines + guest Chrome; a per-call `proxy` overrides it. |
+| `WEBRAIN_PROXIES` | Proxy rotation for the HTTP engines + guest Chrome; **not a browser-lane pool** (see `references/proxies.md`); a per-call `proxy` overrides it. |
 | `WEBRAIN_PROFILES_DIR` / `WEBRAIN_VAULT_DIR` | Persistent profiles + encrypted vault — what keeps a challenge solved. A changed root reads as "logged out". |
 | `WEBRAIN_BROWSERS_DIR` / `WEBRAIN_CHROME` / `WEBRAIN_LIGHTPANDA` / `WEBRAIN_OBSCURA` | Engine discovery; `engine not found` means install it or point the path. |
 | `WEBRAIN_SKILLS_DIR` | Operator skills readable via `webrain_guide(topic="skill:<name>")`. |
