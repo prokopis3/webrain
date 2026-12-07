@@ -80,11 +80,8 @@ CDP endpoint directly:
   Tabs on one connection share its browser context and contend on heavy pages:
   through DSH MCP, the WSL-native 50 Akis run took 22.2 s with 4 CDP
   connections and 21.6 s with 6; the extra lanes were only marginal for this
-  CPU/origin-bound workload. The earlier Docker reference took 61.9 s on one
-  connection, 61.6 s with four tabs on one connection, and 30.7 s with four CDP
-  connections (separate VM path). Use tabs for light pages; for heavy
-  same-origin work repeat the endpoint in `cdp_urls` with
-  `per_backend_concurrency: 1`.
+  CPU/origin-bound workload. Use tabs for light pages; for heavy same-origin work
+  repeat the endpoint in `cdp_urls` with `per_backend_concurrency: 1`.
 
 ## a11y notes
 
