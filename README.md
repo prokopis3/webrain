@@ -17,7 +17,7 @@ WebRain exposes 19 intent-based tools over the **Model Context Protocol**. Insta
 
 **Benchmarks:** **50 pages in 10.5 s** on a local stealth engine · **11.7 s** on local Chrome · full structured payload (~10.5 KB/page) — [see the numbers](#benchmarks).
 
-<a href="#benchmarks"><img src="docs/images/bench-50-pages.svg" alt="50-page benchmark: local obscura 10.5 s, local Chrome 11.7 s, Lightpanda Cloud 36.9–37.6 s, WSL-native Lightpanda 1.0.7 54.2–56.7 s" width="860"></a>
+<a href="#benchmarks"><img src="docs/images/bench-50-pages.svg" alt="50-page benchmark sorted fastest to slowest: local obscura 10.5 s, local Chrome 11.7 s, WSL-native Lightpanda 1.0.7 via DSH MCP 21.6 s at 6 CDP connections and 22.2 s at 4, one-tab obscura 23.9 s, Lightpanda Cloud 36.9 s, cloud Chrome 37.6 s" width="860"></a>
 
 </div>
 
@@ -429,7 +429,7 @@ than as webrain features.
 **Key rules (see [Agent Decision Guide](#agent-decision-guide)):**
 
 - **Never** use obscura/lightpanda for Material/SPA interaction — they still lack the layout engine for complex Material UI widgets. Obscura v0.2.0+ **render builds** can screenshot and export PDFs (native Rust renderer). Lightpanda v1.0.6+ draws screenshots from its layout engine; older builds returned a text-only placeholder. Route interactive SPAs to real Chrome via `cdp_urls:["http://127.0.0.1:9222"]`.
-- **Parallelism differs per engine.** Chrome and obscura open N tabs on one connection, so `concurrency` is the lever. **Lightpanda 1.0.7+ also accepts multiple tabs on one connection** (older builds were single-target and errored `TargetAlreadyLoaded` on the 2nd `Target.createTarget`); `webrain_batch` probes the endpoint and reports the truth (`single_target:false, effective_concurrency:N`). On light pages parallel tabs are a real win (8 example.com pages: 1 tab 2.15 s vs 4 tabs 0.36 s). On heavy same-origin pages, tabs on one connection share that connection's browser context and contend: measured on the 50 Akis pages with the **WSL-native** binary, 4 CDP connections took 54.2 s and 6 took 56.7 s (more lanes did not help this CPU/origin-bound workload); the Docker figures were 61.9 s on one connection, 61.6 s with four tabs on one connection, and 30.7 s with four connections (separate VM path). Use tabs for light pages and repeat the endpoint in `cdp_urls` with `per_backend_concurrency:1` for heavy pages; older Lightpanda builds are connection-only. Hosted `wss://` endpoints (e.g. Lightpanda Cloud) are accepted directly.
+- **Parallelism differs per engine.** Chrome and obscura open N tabs on one connection, so `concurrency` is the lever. **Lightpanda 1.0.7+ also accepts multiple tabs on one connection** (older builds were single-target and errored `TargetAlreadyLoaded` on the 2nd `Target.createTarget`); `webrain_batch` probes the endpoint and reports the truth (`single_target:false, effective_concurrency:N`). On light pages parallel tabs are a real win (8 example.com pages: 1 tab 2.15 s vs 4 tabs 0.36 s). On heavy same-origin pages, tabs on one connection share that connection's browser context and contend: measured through the **DSH MCP/release path** on the 50 Akis pages, 4 CDP connections took 22.2 s and 6 took **21.6 s** — a marginal gain, because the workload is CPU/origin-bound. Use tabs for light pages and repeat the endpoint in `cdp_urls` with `per_backend_concurrency:1` for heavy pages; older Lightpanda builds are connection-only. Hosted `wss://` endpoints (e.g. Lightpanda Cloud) are accepted directly.
 - Read the `challenge` field after every `webrain_navigate`. If it's non-null, the page is gated — use real Chrome + a persistent profile + session (`webrain launch` / `webrain login`).
 - Extract from container/card-level DOM, not bare `$` text nodes (Google Flights renders a spurious price grid).
 
@@ -576,7 +576,7 @@ are theirs, not ours, and are kept that way in
 
 ## Benchmarks
 
-*Headless-browser benchmarks for web scraping: pages/s, wall time, concurrency scaling and memory across local Chrome for Testing, obscura stealth, Lightpanda Cloud (`browser=chrome` / `browser=lightpanda`), and local lightpanda 1.0.7 in Docker (compact JSON-LD read, measured 2026-12-05).*
+*Headless-browser benchmarks for web scraping: pages/s, wall time, concurrency scaling and memory across local Chrome for Testing, obscura stealth, Lightpanda Cloud (`browser=chrome` / `browser=lightpanda`), and WSL-native lightpanda 1.0.7 through DSH MCP (compact JSON-LD read, measured 2026-12-07).*
 
 > ⚡ **50 pages → 10.5 s on a local stealth engine, 11.7 s on local Chrome, 36.9–37.6 s through the cloud — with a full structured payload (~10.5 KB per page).**
 >
@@ -610,17 +610,17 @@ are theirs, not ours, and are kept that way in
 |---|---|---:|---:|---:|---:|
 | **local obscura 0.2.7** | **6 tabs, one connection** | **10.5 s** | **4.74 pages/s** | 1.18 s | 873 KB ¹ |
 | **local Chrome 158** | 6 tabs | **11.7 s** | **4.26 pages/s** | 1.31 s | 1,000 KB |
+| lightpanda 1.0.7 (WSL, DSH MCP) | 6 CDP connections | 21.6 s | 2.32 pages/s | 2.33 s | compact JSON-LD (~400 KB) |
+| **lightpanda 1.0.7** (WSL, DSH MCP) | 4 CDP connections | 22.2 s | 2.25 pages/s | 1.61 s | compact JSON-LD (~400 KB) |
+| local obscura 0.2.7 (serial reference) | 1 tab | 23.9 s | 2.10 pages/s | **0.46 s** | 873 KB |
 | **Lightpanda Cloud `browser=lightpanda`** | 5 connections | 36.9 s | 1.36 pages/s | 3.27 s | 863 KB |
 | **Lightpanda Cloud `browser=chrome`** | 5 connections | 37.6 s | 1.33 pages/s | 3.36 s | 889 KB |
-| local obscura 0.2.7 (serial reference) | 1 tab | 23.9 s | 2.10 pages/s | **0.46 s** | 873 KB |
-| **lightpanda 1.0.7** (WSL native) | 4 CDP connections | 54.2 s | 0.92 pages/s | 3.86 s | compact JSON-LD (~400 KB) |
-| lightpanda 1.0.7 (WSL native) | 6 CDP connections | 56.7 s | 0.88 pages/s | 5.55 s | compact JSON-LD (~400 KB) |
 
-¹ Payload is the full-extraction JSON from the 1-tab run; the 6-tab wall uses the same page-load path with a compact JSON-LD read (full extraction adds <0.1 s/page). Recipe content is byte-for-byte identical across the **full-extraction** engines (0/50 field mismatches). The two local lightpanda rows are a **compact JSON-LD read** (`url,title,recipe` with raw `@context`/`@graph`, ~400 KB total) on the same 50 URLs; that is not the 7-field full-extraction payload, so do not read their wall time as equivalent. They were measured with the **WSL-native Lightpanda 1.0.7 binary** using 4 and 6 CDP connections (repeat the endpoint in `cdp_urls`, `per_backend_concurrency:1`). The memory panel's lightpanda figure is the earlier **Docker Desktop (WSL2) container reference**, not this native WSL run.
+¹ Payload is the full-extraction JSON from the 1-tab run; the 6-tab wall uses the same page-load path with a compact JSON-LD read (full extraction adds <0.1 s/page). Recipe content is byte-for-byte identical across the **full-extraction** engines (0/50 field mismatches). The two local lightpanda rows are a **compact JSON-LD read** (`url,title,recipe` with raw `@context`/`@graph`, ~400 KB total) on the same 50 URLs; that is not the 7-field full-extraction payload, so do not read their wall time as equivalent. They were measured with the **WSL-native Lightpanda 1.0.7 binary through DSH MCP** using 4 and 6 CDP connections (repeat the endpoint in `cdp_urls`, `per_backend_concurrency:1`). The memory panel's lightpanda figure is the earlier **Docker Desktop (WSL2) container reference**, not this native WSL run.
 
 **Reading it:** the local engine is **~3.5× faster than the cloud** because every page crosses the internet once; the cloud number is dominated by RTT, not parsing. The serial obscura row is the "fastest per page" trap: 0.46 s latency, but one lane means `50 × 0.46 ≈ 23 s` wall. Give the same connection **6 tabs** and the wall drops to 10.5 s.
 
-**Lightpanda's local rows are a different read.** They used a compact JSON-LD read on the same 50 URLs, not the full-extraction schema, so 54.2 s / 56.7 s are not an apples-to-apples replacement for the Chrome/obscura rows. The WSL-native binary accepted both 4 and 6 CDP connections; adding the last two did not help (54.2 s → 56.7 s), because this heavy same-origin workload is CPU/origin-bound, not lane-starved. The memory panel's **179–349 MiB** lightpanda figure is the earlier **Docker/WSL2 container reference**, not this native WSL run and not a Windows `WorkingSet64` total.
+**Lightpanda's local rows are a different read.** They used a compact JSON-LD read on the same 50 URLs, not the full-extraction schema, so 21.6 s / 22.2 s are not an apples-to-apples replacement for the Chrome/obscura rows. Through DSH MCP, 4 and 6 CDP connections finished within 0.6 s of each other (21.6 s vs 22.2 s): this heavy same-origin workload is CPU/origin-bound, so a sixth lane is only marginal. The memory panel's **179–349 MiB** lightpanda figure is the earlier **Docker/WSL2 container reference**, not this native WSL run and not a Windows `WorkingSet64` total.
 
 ### Obscura concurrency scaling (50 pages)
 

@@ -40,9 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   prompt swapped the Greek feed for DW World and a regional-topic example. The tracked `clawhub/`
   packaging mirror was resynced from `skills/webrain`. Sub-skill versions **1.0.1**.
 - **docs: the 50-page benchmark card now uses WSL-native Lightpanda 1.0.7 runs
-  with 4 and 6 CDP connections.** The 4-connection run took **54.2 s** and the
-  6-connection run **56.7 s** (50/50, 0 errors); adding the last two lanes did
-  not help this heavy same-origin workload. The chart's Lightpanda memory row is
+  through DSH MCP with 4 and 6 CDP connections.** The 4-connection run took
+  **22.2 s** and the 6-connection run **21.6 s** (50/50, 0 errors), a marginal
+  gain on this CPU/origin-bound workload. The chart's Lightpanda memory row is
   still labelled as the earlier Docker reference, not the native WSL run.
 - **Release builds are LTO'd across crates into one codegen unit.** `[profile.release]`
   set only `strip`, so every published binary linked Cargo's defaults: 16 codegen units
