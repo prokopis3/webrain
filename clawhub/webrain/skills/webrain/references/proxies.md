@@ -21,10 +21,28 @@ at the HTTP-request boundary.
 | Stateless HTTP discovery | `WEBRAIN_PROXIES` | per-request round robin with a 120 s dead-exit cooldown |
 | Identity-sensitive site | one sticky profile + one exit | IP/state changes are a fraud signal |
 
+## Recipe: plan the lanes
+
+`webrain proxy-lanes` reads `WEBRAIN_PROXIES` and prints one lane per exit with a
+unique port/profile, the exact launch command, and a ready `cdp_urls` batch
+payload. It is **read-only** — no browsers are launched.
+
+```bash
+# Chrome lanes, ports 9300+
+webrain proxy-lanes --engine chrome --start-port 9300
+
+# machine-readable plan
+webrain proxy-lanes --engine chrome --json
+```
+
+Supported engines: `chrome`, `obscura`, `lightpanda`. Run each printed lane in its
+own terminal (each `webrain launch`/engine process stays alive), then pass the
+printed `cdp_urls` to `webrain_batch`.
+
 ## Recipe: one browser lane per exit
 
 Launch one browser process per proxy, each on its own port and profile. Do not
-put two proxies on one process: a process has one `--proxy-server`.
+put two proxies on one process: a process has one proxy.
 
 ```text
 Chrome lane 0: webrain launch scrape lane0 --port 9300 --proxy http://user:pass@exit-a:8080
@@ -69,13 +87,24 @@ Obscura takes its proxy at launch, not per context:
 WEBRAIN_OBSCURA_PROXY=http://user:pass@exit-a:8080 webrain obscura --port 9320
 ```
 
-Launch one obscura process per exit and use the same `cdp_urls` pattern.
+Launch one obscura process per exit and use the same `cdp_urls` pattern. Upstream
+`obscura serve --proxy` accepts HTTP and SOCKS5; webrain passes the env value
+through as `--proxy`.
 
 ### Lightpanda
 
-The current `launch_lightpanda` wrapper exposes no proxy flag. Do not include a
-Lightpanda endpoint in a proxy-rotation fan-out; use Chrome/obscura for proxied
-browser work, or put the egress rotation in an upstream gateway.
+Lightpanda takes its proxy globally at launch (`--http-proxy`), including on
+`serve`; it has no per-context proxy. webrain maps:
+
+```bash
+WEBRAIN_LIGHTPANDA_PROXY=http://user:pass@exit-a:8080 webrain lightpanda --port 9330
+```
+
+For bearer-authenticated proxies, also set
+`WEBRAIN_LIGHTPANDA_PROXY_BEARER_TOKEN` (mapped to `--proxy-bearer-token`). A
+requested proxy is not retried without the flag: if the binary refuses it, the
+launch fails rather than leaking the host IP. There is no native Windows binary;
+run this lane in WSL or Docker.
 
 ## Chrome: switch a session's context
 
@@ -146,3 +175,5 @@ Do not rely on the pool picking the same exit twice.
 - Using `per_backend_concurrency > 1` with an identity-bound lane; all its tabs
   share the proxy and cookie jar.
 - Treating a `403` as proof the proxy is dead, or a `407` as a site block.
+- Expecting a failed Lightpanda launch with `WEBRAIN_LIGHTPANDA_PROXY` to fall
+  back to a direct connection — it deliberately does not.

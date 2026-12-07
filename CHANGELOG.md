@@ -21,16 +21,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **docs/skills: real-browser proxy egress guidance.** Added
-  `skills/webrain/references/proxies.md` (and linked it from the skill router) covering
-  the gap `WEBRAIN_PROXIES` deliberately leaves: browser exits are fixed at
+- **docs/skills: real-browser proxy egress guidance, plus a Lightpanda proxy path.**
+  Added `skills/webrain/references/proxies.md` (and linked it from the skill router)
+  covering the gap `WEBRAIN_PROXIES` deliberately leaves: browser exits are fixed at
   process/context creation, so rotate **lanes** (one browser per proxy + `cdp_urls`)
   or Chrome session contexts, not HTTP requests. Clarified that `cdp_urls` maps
   `url[i]` to `backend[i % n]`, duplicate endpoints add connections rather than IPs,
-  tabs on one backend share proxy/cookies, and the current Lightpanda launcher has
-  no proxy flag. Also sharpened the MCP `cdp_urls` / `per_backend_concurrency` /
-  session-proxy descriptions and the proxy-routing docs with affinity, health-check
-  and sticky-profile rules. No runtime behavior changed. Skill version **0.13.3**.
+  tabs on one backend share proxy/cookies, and added a read-only
+  `webrain proxy-lanes [--engine chrome|obscura|lightpanda]` planner that prints one
+  lane per `WEBRAIN_PROXIES` exit plus a ready batch payload. Lightpanda now accepts
+  `WEBRAIN_LIGHTPANDA_PROXY` (upstream `--http-proxy`) and optional
+  `WEBRAIN_LIGHTPANDA_PROXY_BEARER_TOKEN`; a requested proxy is never retried
+  without the flag, so a launch failure cannot silently expose the host IP.
+  Also sharpened the MCP `cdp_urls` / `per_backend_concurrency` / session-proxy
+  descriptions and the proxy-routing docs with affinity, health-check and
+  sticky-profile rules. Skill version **0.13.4**.
 - **skills: the shipped agent skill is hardened against its ClawHub audit findings, and its risky
   recipes now require explicit human approval.** The safety text no longer quotes scanner trigger
   phrases (main rules 6 and 14, Security & Permissions), and the skill gained a human-in-the-loop
