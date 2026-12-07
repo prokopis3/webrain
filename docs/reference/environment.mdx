@@ -20,6 +20,8 @@ description: Every webrain environment variable — engine paths, browser cache 
 | `WEBRAIN_LIGHTPANDA` / `WEBRAIN_OBSCURA` | Explicit lightpanda/obscura binary paths | auto-discovered |
 | `WEBRAIN_OBSCURA_WORKERS` | `--workers N` for `webrain obscura`: N isolated worker processes (each with its own V8 isolates). `1` (or unset) keeps a single process | `1` |
 | `WEBRAIN_OBSCURA_PROXY` | `--proxy` for `webrain obscura` — HTTP/SOCKS5 egress for the engine. CDP `proxyServer` is Chrome-only, so this is the only way to proxy obscura | — |
+| `WEBRAIN_LIGHTPANDA_PROXY` | Lightpanda's global `--http-proxy` at launch, covering all HTTP requests including `serve`. No per-context proxy | — |
+| `WEBRAIN_LIGHTPANDA_PROXY_BEARER_TOKEN` | `--proxy-bearer-token` paired with `WEBRAIN_LIGHTPANDA_PROXY`; setting it without the proxy fails the launch | — |
 | `WEBRAIN_OBSCURA_USER_AGENT` | `--user-agent` for `webrain obscura`. Required when importing a `cf_clearance` minted by a Chrome with a different UA | — |
 | `WEBRAIN_OBSCURA_STORAGE_DIR` | `--storage-dir` for `webrain obscura` — persist cookies/storage across runs | — |
 | `WEBRAIN_OBSCURA_ALLOW_PRIVATE_NETWORK` | Set `1` for `--allow-private-network`: obscura blocks loopback/RFC1918/link-local by default (SSRF guard), which also blocks local dev servers | off |

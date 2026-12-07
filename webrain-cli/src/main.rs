@@ -186,6 +186,12 @@ const HELP: &[(&str, &str, &str, &str)] = &[
         "",
     ),
     (
+        "proxy-lanes",
+        "webrain proxy-lanes [--engine chrome|obscura|lightpanda] [--start-port N] [--json]",
+        "Plan one browser lane per WEBRAIN_PROXIES exit (no browsers launched).",
+        "Prints the launch command, port, profile, and cdp_url for each proxy, plus a\n  ready webrain_batch payload with per_backend_concurrency: 1. The command is\n  read-only: run each printed lane yourself, then pass the printed cdp_urls.",
+    ),
+    (
         "login",
         "webrain login <service> <profile> [url] [--port N]",
         "Attach for an interactive login; credentials come from the vault (optional TOTP).",
@@ -798,7 +804,6 @@ fn help_page(cmd: &str) -> String {
 #[cfg(test)]
 mod help_tests {
     use super::{help_page, help_path};
-
     fn path(words: &[&str]) -> String {
         let mut argv = vec!["webrain".to_string()];
         argv.extend(words.iter().map(|w| w.to_string()));
@@ -850,6 +855,37 @@ mod help_tests {
             !top.contains("  install watch"),
             "a child must not leak into the command list"
         );
+    }
+
+    #[test]
+    fn proxy_lanes_plan_is_one_lane_per_proxy() {
+        let proxies = vec!["http://a:8080".to_string(), "socks5://b:1080".to_string()];
+        let plan = super::proxy_lanes_plan(&proxies, "chrome", 9300).unwrap();
+        assert_eq!(plan["lanes"].as_array().unwrap().len(), 2);
+        assert_eq!(plan["lanes"][1]["port"], 9301);
+        assert_eq!(plan["lanes"][1]["profile"], "proxy-lane-1");
+        assert!(
+            plan["lanes"][1]["launch"]
+                .as_str()
+                .unwrap()
+                .contains("--proxy socks5://b:1080")
+        );
+        assert_eq!(plan["batch"]["per_backend_concurrency"], 1);
+        assert_eq!(plan["cdp_urls"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn proxy_lanes_plan_supports_lightpanda_and_rejects_bad_input() {
+        let plan =
+            super::proxy_lanes_plan(&["http://a:8080".to_string()], "lightpanda", 9300).unwrap();
+        assert!(
+            plan["lanes"][0]["launch"]
+                .as_str()
+                .unwrap()
+                .contains("WEBRAIN_LIGHTPANDA_PROXY=")
+        );
+        assert!(super::proxy_lanes_plan(&[], "chrome", 9300).is_err());
+        assert!(super::proxy_lanes_plan(&["http://a:8080".to_string()], "firefox", 9300).is_err());
     }
 
     #[test]
@@ -1981,6 +2017,47 @@ fn main() -> anyhow::Result<()> {
                 std::thread::sleep(std::time::Duration::from_secs(60));
             }
         }
+        Some("proxy-lanes") => {
+            // Read-only planner: one browser process per WEBRAIN_PROXIES exit.
+            // It does not launch anything, so a printing plan cannot orphan a
+            // Chrome when the shell exits. Run each printed lane yourself.
+            let engine = args
+                .iter()
+                .position(|a| a == "--engine")
+                .and_then(|i| args.get(i + 1))
+                .cloned()
+                .unwrap_or_else(|| "chrome".to_string());
+            let start_port: u16 = args
+                .iter()
+                .position(|a| a == "--start-port")
+                .and_then(|i| args.get(i + 1))
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(9300);
+            let raw = env::var(webrain_core::proxy::ENV).unwrap_or_default();
+            let proxies = webrain_core::proxy::ProxyPool::parse(&raw);
+            let plan = proxy_lanes_plan(&proxies, &engine, start_port)?;
+            if args.contains(&"--json".to_string()) {
+                println!("{}", serde_json::to_string_pretty(&plan)?);
+            } else {
+                println!(
+                    "engine: {} — {} lane(s); no browsers launched",
+                    plan["engine"].as_str().unwrap_or("chrome"),
+                    plan["lanes"].as_array().map_or(0, Vec::len)
+                );
+                for lane in plan["lanes"].as_array().into_iter().flatten() {
+                    println!(
+                        "\n  lane {}: port {} · profile {}",
+                        lane["lane"], lane["port"], lane["profile"]
+                    );
+                    println!("    {}", lane["launch"].as_str().unwrap_or(""));
+                }
+                println!("\nwebrain_batch payload:");
+                println!("{}", serde_json::to_string_pretty(&plan["batch"])?);
+                println!(
+                    "\nRun one lane per terminal (each `webrain launch` stays alive), then pass the cdp_urls above."
+                );
+            }
+        }
         Some("login") => {
             // webrain login <service> <profile> [url] [--port N]
             // Native login: creds from the vault (in-process decrypt) or
@@ -2837,6 +2914,66 @@ mod version_cmp_tests {
 
 /// First free TCP port from `start` — used by `--fresh` to never collide with
 /// a warm 9222 chrome.
+/// Build the read-only proxy-lane plan behind `webrain proxy-lanes`.
+///
+/// Each lane is a distinct browser process with one proxy; `cdp_urls` therefore
+/// rotates batch URLs across exits (`url[i] -> backend[i % n]`). The function is
+/// pure so the CLI can be tested without spawning Chrome.
+fn proxy_lanes_plan(
+    proxies: &[String],
+    engine: &str,
+    start_port: u16,
+) -> anyhow::Result<serde_json::Value> {
+    if proxies.is_empty() {
+        anyhow::bail!(
+            "WEBRAIN_PROXIES is empty — set a comma/newline-separated list of proxy URLs first"
+        );
+    }
+    let engine = engine.trim().to_ascii_lowercase();
+    if engine != "chrome" && engine != "obscura" && engine != "lightpanda" {
+        anyhow::bail!(
+            "proxy-lanes supports --engine chrome|obscura|lightpanda; {engine} has no proxy launch path"
+        );
+    }
+    let mut lanes = Vec::with_capacity(proxies.len());
+    let mut cdp_urls = Vec::with_capacity(proxies.len());
+    for (i, proxy) in proxies.iter().enumerate() {
+        let offset = u16::try_from(i)
+            .map_err(|_| anyhow::anyhow!("too many proxies for a u16 port range"))?;
+        let port = start_port
+            .checked_add(offset)
+            .ok_or_else(|| anyhow::anyhow!("port range overflows at --start-port {start_port}"))?;
+        let profile = format!("proxy-lane-{i}");
+        let cdp_url = format!("http://127.0.0.1:{port}");
+        let launch = if engine == "chrome" {
+            format!("webrain launch scrape {profile} --port {port} --proxy {proxy}")
+        } else if engine == "obscura" {
+            format!("WEBRAIN_OBSCURA_PROXY={proxy} webrain obscura --port {port}")
+        } else {
+            format!("WEBRAIN_LIGHTPANDA_PROXY={proxy} webrain lightpanda --port {port}")
+        };
+        lanes.push(json!({
+            "lane": i,
+            "port": port,
+            "profile": profile,
+            "proxy": proxy,
+            "cdp_url": cdp_url,
+            "launch": launch,
+        }));
+        cdp_urls.push(cdp_url);
+    }
+    Ok(json!({
+        "engine": engine,
+        "lanes": lanes,
+        "cdp_urls": cdp_urls,
+        "batch": {
+            "op": "eval",
+            "cdp_urls": cdp_urls,
+            "per_backend_concurrency": 1
+        }
+    }))
+}
+
 fn pick_free_port(start: u16) -> u16 {
     for p in start..start + 40 {
         if std::net::TcpStream::connect(("127.0.0.1", p)).is_err() {

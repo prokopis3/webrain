@@ -25,9 +25,11 @@ All notable changes, in reverse chronological order. The full version lives in
   rotates HTTP fetches only; a browser's exit is fixed at process/context creation.
   The new `references/proxies.md` covers one-browser-per-proxy lanes with `cdp_urls`,
   Chrome session-context switching, domain/profile affinity, health checks and
-  anti-patterns. The MCP `cdp_urls` / `per_backend_concurrency` / session-proxy
-  descriptions and the proxy-routing reference were sharpened to match. No runtime
-  behavior changed. Skill version **0.13.3**.
+  anti-patterns. Added the read-only `webrain proxy-lanes` planner and Lightpanda
+  launch proxy support via `WEBRAIN_LIGHTPANDA_PROXY` (upstream `--http-proxy`),
+  with a launch failure rather than a direct-IP fallback when the flag is refused.
+  The MCP `cdp_urls` / `per_backend_concurrency` / session-proxy descriptions and
+  the proxy-routing reference were sharpened to match. Skill version **0.13.4**.
 - **skills**: the shipped agent skill is hardened against its ClawHub audit findings, and its
   risky recipes now require explicit human approval. The safety text no longer quotes scanner
   trigger phrases (main rules 6 and 14, Security & Permissions), and the skill gained a

@@ -5,7 +5,7 @@ license: MIT
 compatibility: Requires the webrain binary on the host plus an MCP-capable client (or the webrain CLI); browser engines are installed by `webrain install` and need network access on first run.
 allowed-tools: Bash Read
 metadata:
-  version: "0.13.3"
+  version: "0.13.4"
   homepage: https://github.com/prokopis3/webrain
   repository: https://github.com/prokopis3/webrain
   author: prokopis3
@@ -318,7 +318,8 @@ Rules:
   process (no relaunch).
 - Per-session proxy needs **real Chrome**. obscura and lightpanda have no
   per-context proxy (lightpanda allows a single browser context), so `open` fails
-  with "engine has no per-context proxy" — relaunch with `--proxy` instead.
+  with "engine has no per-context proxy" — relaunch with `--proxy` (Chrome),
+  `WEBRAIN_OBSCURA_PROXY` (obscura), or `WEBRAIN_LIGHTPANDA_PROXY` (lightpanda).
 - A new context is a **fresh profile**: cookies, localStorage and sessions do not
   follow. `keep_identity:true` copies **cookies only**, so an SPA that keeps its
   token in localStorage/IndexedDB still looks logged out.
@@ -337,6 +338,9 @@ Rules:
   `cdp_urls` (one process per exit) or a session opened with a `proxy`. For a
   full lane recipe, affinity rules, health checks, and anti-patterns, load
   `references/proxies.md`.
+- `webrain proxy-lanes [--engine chrome|obscura|lightpanda] [--start-port N]
+  [--json]` reads `WEBRAIN_PROXIES` and prints one lane per exit, the exact
+  launch commands, and a ready `cdp_urls` payload. It does not launch anything.
 - One browser process = one `--proxy-server`. `cdp_urls` with **one endpoint per
   proxy** gives each lane a different exit; repeating the same endpoint adds
   connections, not IPs. Tabs on one backend share its proxy and cookie jar.
@@ -359,6 +363,7 @@ the old one and the change looks ignored.
 | `WEBRAIN_NO_STATE=1` | Shared instance: vault/launch/login/session are disabled by design. Report, don't retry. |
 | `WEBRAIN_HTTP_TOKEN` | Bearer token for `mcp --http`. Auth errors are deployment, not the site. |
 | `WEBRAIN_PROXIES` | Proxy rotation for the HTTP engines + guest Chrome; **not a browser-lane pool** (see `references/proxies.md`); a per-call `proxy` overrides it. |
+| `WEBRAIN_OBSCURA_PROXY` / `WEBRAIN_LIGHTPANDA_PROXY` | Launch-time browser proxy for obscura/lightpanda; Lightpanda also honors `WEBRAIN_LIGHTPANDA_PROXY_BEARER_TOKEN`. |
 | `WEBRAIN_PROFILES_DIR` / `WEBRAIN_VAULT_DIR` | Persistent profiles + encrypted vault — what keeps a challenge solved. A changed root reads as "logged out". |
 | `WEBRAIN_BROWSERS_DIR` / `WEBRAIN_CHROME` / `WEBRAIN_LIGHTPANDA` / `WEBRAIN_OBSCURA` | Engine discovery; `engine not found` means install it or point the path. |
 | `WEBRAIN_SKILLS_DIR` | Operator skills readable via `webrain_guide(topic="skill:<name>")`. |
