@@ -13,12 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The docs and code comments still described every Lightpanda build as single-target
   (`TargetAlreadyLoaded`), but 1.0.7 accepts multiple tabs on one connection. Measured
   on 8 example.com pages: 1 tab 2.15 s vs 4 tabs 0.36 s. On heavy same-origin Akis
-  pages, tabs on one connection share that connection's browser context and contend:
-  in Docker, 50 pages took 61.9 s on one connection, 61.6 s with four tabs on one
-  connection, and **30.7 s with four CDP connections** (WSL-native binary: k1 46.7 s,
-  k4 60.0 s, k6 49.1 s). `webrain_batch` already probes and reports the real
-  capability; the claims now match it, and the docs say to use connections for heavy
-  work and tabs for light work.
+  pages measured through DSH MCP/WSL, 4 CDP connections took **22.2 s** and 6 took
+  **21.6 s** (50/50, 0 errors): connections help, but the heavy workload is
+  CPU/origin-bound, so the sixth lane is marginal. `webrain_batch` already probes
+  and reports the real capability; the claims now match it, and the docs say to use
+  connections for heavy work and tabs for light work.
 
 ### Changed
 
@@ -159,16 +158,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Performance
 
 - **docs: the benchmark card carries local lightpanda, measured on the same 50 pages.**
-  The pinned `lightpanda/browser:1.0.7` image finished a compact JSON-LD read of the 50
-  URLs in **53.4 s over four connections** (0.94 pages/s, 4.05 s/page) and **119.5 s on
-  one** (0.42 pages/s, 2.37 s/page). That payload is not the 7-field full-extraction schema
-  used by the Chrome/obscura rows, so the wall times are not directly comparable. The
-  container reported **349 MiB at four connections and 179 MiB serial**; that is
-  Docker/WSL2 container memory, not a Windows `WorkingSet64` total, and it excludes the
-  WSL2 VM. The chart moved to a 0–130 s scale so the two lightpanda bars share one axis
-  with the other five, tags the Docker rows in amber with the boundary named in the footer,
-  and the memory panel gained the 179–349 MiB row. `README.md` gained the two table rows,
-  the compact-read caveat, and the container-memory caveat.
+  The card was rebenchmarked through DSH MCP/WSL with 4 and 6 CDP connections: **22.2 s
+  and 21.6 s** for the compact JSON-LD read (50/50, 0 errors; per-page means 1.61 s and
+  2.33 s). That payload is not the 7-field full-extraction schema used by the
+  Chrome/obscura rows, so the wall times are not directly comparable. The memory panel
+  keeps the earlier **179–349 MiB Docker container reference**, which excludes the WSL2
+  VM. The chart is sorted fastest to slowest on a **0–40 s** scale. `README.md` carries
+  the two table rows and both caveats.
 - **a11y: one snapshot stops building a path for every element on the page.** `observe`
   with `what=a11y` collected css paths and xpaths for the entire DOM and then kept only
   the nodes carrying a role or a name; the strings for the rest cost O(nodes x depth) and
