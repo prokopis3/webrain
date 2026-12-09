@@ -1106,6 +1106,7 @@ pub fn list_tools() -> Vec<Value> {
                 "pages": {"type": "array", "items": {"type": "integer"}, "description": "render/images: page numbers (1-based), omit = all"},
                 "dpi": {"type": "number", "default": 150, "description": "render: DPI"},
                 "tile_size": {"type": "integer", "description": "render: split pages into square tiles of this px"},
+                "sheet": {"type": "boolean", "description": "render: also write contact-sheet.png grid of the rendered pages under dir (default false)"},
                 "dir": {"type": "string", "description": "render/images: write the PNGs here and return paths instead of base64. render writes p001.png (or p001_t0x0.png with tile_size); images writes img_p001_000.png at the embedded image's native size. A 9-page 150-dpi render is ~15 MB of base64 and 29 extracted figures can be ~20 MB — paths keep both out of the context window."}
             }, "required": ["op"]}
         }),
@@ -2162,6 +2163,7 @@ fn pdf_result_needs_ocr(result: &Value) -> bool {
 
 async fn pdf_surface(name: &str, args: &Value) -> Option<Value> {
     let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
+    let sheet = args.get("sheet").and_then(|v| v.as_bool()).unwrap_or(false);
     let pages: Option<Vec<u32>> = args.get("pages").and_then(|v| v.as_array()).map(|a| {
         a.iter()
             .filter_map(|x| x.as_u64().map(|n| n as u32))
@@ -2180,8 +2182,14 @@ async fn pdf_surface(name: &str, args: &Value) -> Option<Value> {
                     .and_then(|v| v.as_u64())
                     .map(|n| n as u32);
                 let dir = args.get("dir").and_then(|v| v.as_str());
-                match webrain_core::engines::pdf_render(path, pages.as_deref(), dpi, tile_size, dir)
-                {
+                match webrain_core::engines::pdf_render(
+                    path,
+                    pages.as_deref(),
+                    dpi,
+                    tile_size,
+                    dir,
+                    sheet,
+                ) {
                     Ok(v) => json!({"status":"ok","result":v}),
                     Err(e) => json!({"status":"error","message":e.to_string()}),
                 }
