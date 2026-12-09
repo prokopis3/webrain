@@ -2087,6 +2087,36 @@ pub async fn browserless_tool(name: &str, args: &Value) -> Option<Value> {
             out
         });
     }
+    // Explicit image paths are already captured pixels: no page and no CDP
+    // backend needed. This is the benchmark/PDF-page visual path.
+    if name == "webrain_vision"
+        && args.get("op").and_then(|v| v.as_str()) == Some("ask")
+        && args
+            .get("images")
+            .and_then(|v| v.as_array())
+            .is_some_and(|a| !a.is_empty())
+    {
+        let prompt = args
+            .get("prompt")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let images: Vec<String> = args
+            .get("images")
+            .and_then(|v| v.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default();
+        return Some(
+            match webrain_core::vision::ask_images(&prompt, &images).await {
+                Ok(answer) => json!({"status": "ok", "answer": answer}),
+                Err(e) => json!({"status": "error", "message": e.to_string()}),
+            },
+        );
+    }
     let folded = match name {
         "webrain_pdf" => match args.get("op").and_then(|v| v.as_str()) {
             Some("extract") => "webrain_pdf_extract",
