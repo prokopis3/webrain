@@ -2134,6 +2134,32 @@ pub async fn browserless_tool(name: &str, args: &Value) -> Option<Value> {
 /// the same core functions here so the offline `webrain tool` path — which calls
 /// `call_tool` directly — does not fall through to "Unknown tool:
 /// webrain_pdf_render". Kept in one place so the two paths cannot drift.
+/// A PDF extraction with almost no text is usually an image-only/scanned
+/// manual, not a document that genuinely has no content. Flag it so callers
+/// route to `op=render` + vision instead of reading it as "no match".
+fn pdf_result_needs_ocr(result: &Value) -> bool {
+    if result.get("error").is_some() {
+        return false;
+    }
+    let text = result
+        .get("markdown")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .chars()
+        .chain(
+            result
+                .get("texts")
+                .and_then(|v| v.as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_str())
+                .flat_map(str::chars),
+        )
+        .filter(|c| !c.is_whitespace())
+        .count();
+    text < 40
+}
+
 async fn pdf_surface(name: &str, args: &Value) -> Option<Value> {
     let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
     let pages: Option<Vec<u32>> = args.get("pages").and_then(|v| v.as_array()).map(|a| {
@@ -2209,24 +2235,9 @@ async fn pdf_surface(name: &str, args: &Value) -> Option<Value> {
             // caller renders pages + uses vision instead of reading an empty
             // extraction as "no match".
             for result in &mut results {
-                let text = result
-                    .get("markdown")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .chars()
-                    .chain(
-                        result
-                            .get("texts")
-                            .and_then(|v| v.as_array())
-                            .into_iter()
-                            .flatten()
-                            .filter_map(|v| v.as_str())
-                            .flat_map(str::chars),
-                    )
-                    .filter(|c| !c.is_whitespace())
-                    .count();
+                let needs_ocr = pdf_result_needs_ocr(result);
                 if let Some(obj) = result.as_object_mut() {
-                    obj.insert("ocr_needed".to_string(), json!(text < 40));
+                    obj.insert("ocr_needed".to_string(), json!(needs_ocr));
                 }
             }
             json!({"status": "ok", "count": results.len(), "results": results})
@@ -5200,5 +5211,24 @@ mod js_arg_tests {
         std::fs::write(&path, "document.title").unwrap();
         let arg = json!({ "js": format!("@{}", path.display()) });
         assert_eq!(js_arg(&arg, "js").unwrap(), "document.title");
+    }
+}
+
+#[cfg(test)]
+mod pdf_ocr_tests {
+    use super::*;
+
+    #[test]
+    fn sparse_pdf_text_is_flagged_for_ocr() {
+        assert!(pdf_result_needs_ocr(&json!({"markdown": "", "texts": []})));
+        assert!(pdf_result_needs_ocr(
+            &json!({"markdown": "short", "texts": []})
+        ));
+    }
+
+    #[test]
+    fn dense_or_failed_pdf_is_not_flagged() {
+        assert!(!pdf_result_needs_ocr(&json!({"markdown": "x".repeat(40)})));
+        assert!(!pdf_result_needs_ocr(&json!({"error": "bad pdf"})));
     }
 }
