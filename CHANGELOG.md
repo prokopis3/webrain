@@ -55,6 +55,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **core/caps: `caps()` reports engine identity and honest capability flags.**
+  `CdpBackend::caps()` keeps `transport`, `parallel_tabs`, `single_target` and
+  `stealth`, and adds `engine`, `version`, plus tri-state (`true`/`false`/`null`)
+  `layout`, `screenshots`, `parallel_tabs_supported`, `pdf`, `a11y`,
+  `trusted_input` and `geo_emulation`. Identity is parsed from the
+  `/json/version` body webrain already fetches (`Moli-Version` → moli,
+  `Browser` starting `Lightpanda` → lightpanda, version from its token); a
+  Chrome-shaped `Browser` stays `unknown` because obscura mimics it, so no
+  claim is made beyond proof. `null` means "not proven on this connection",
+  never a guessed `false`: only Lightpanda's published cut-overs (layout
+  ≥ 1.0.5, screenshots ≥ 1.0.6, parallel tabs ≥ 1.0.7) are derived statically;
+  a coarse version such as `Lightpanda/1.0` is treated as unknown, never as
+  1.0.0; obscura render/no-render and Moli mock/lazy modes remain unknown. `stealth`
+  now also accounts for the `WEBRAIN_NO_STEALTH` path the attach code honours,
+  through one shared predicate.
 - **docs/skills: real-browser proxy egress guidance, plus a Lightpanda proxy path.**
   Added `skills/webrain/references/proxies.md` (and linked it from the skill router)
   covering the gap `WEBRAIN_PROXIES` deliberately leaves: browser exits are fixed at
