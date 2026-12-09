@@ -7,6 +7,19 @@ Upstream: <https://github.com/browser-use/benchmark>, release **v2.1.1**. The
 public page summary is <https://browser-use.com/browser-harness> and its raw
 data is `benchmarks/harness-bakeoff-2026-11.json` on that site.
 
+## Dataset verification (local only)
+
+The v2.1.1 `BU_Bench_V2.enc` was downloaded and decrypted **in memory only** for
+inspection (not committed, not published):
+
+- `n_tasks`: **200**
+- `revision`: `2026-09-25-reuters-playback`
+- encrypted-file SHA-256: `0c014b056192e261b06f04ed6da6dcf37f2135150cf58c87ea839bd4e150e5c3`
+- task IDs: `bu2-001` … `bu2-200` (per-task text/rubric intentionally not recorded here)
+
+This verifies the task set and its revision, not a score. The score requires the
+runner, model/judge keys and a WebRain arm as described below.
+
 ## What the upstream benchmark measures
 
 - 200 tasks, weighted findings rubric, score 0–100.
