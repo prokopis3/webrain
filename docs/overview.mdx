@@ -1,13 +1,13 @@
 ---
 title: Overview
-description: webrain is an open-source Rust MCP server for LLM-driven browser automation and web scraping, with one binary, three browser engines plus fast no-browser HTTP, 19 intent-based tools, any OS, any MCP client, and `webrain chat` on your own model key.
+description: webrain is an open-source Rust MCP server for LLM-driven browser automation and web scraping, with one binary, three browser engines, any external CDP server, plus fast no-browser HTTP, 19 intent-based tools, any OS, any MCP client, and `webrain chat` on your own model key.
 ---
 
 # What is webrain?
 
 **webrain** is an open-source (MIT) Rust **MCP server** for LLM-driven browser
 automation and web scraping. It is one static binary that drives **three
-browser engines** (Chrome, Lightpanda, Obscura) plus a fast no-browser HTTP
+browser engines** (Chrome, Lightpanda, Obscura) or any external CDP server such as Moli, plus a fast no-browser HTTP
 path, and it exposes **19 intent-based tools** over the Model Context Protocol.
 It also ships `webrain chat`, which runs the agent loop itself against your own
 model key, so you do not need a separate client at all.
@@ -64,12 +64,12 @@ it directly.
 | Entry | `webrain-cli` | Single binary — `mcp` \| `install` \| `launch` \| `login` \| … |
 
 Everything speaks **Chrome DevTools Protocol** over a raw WebSocket, so one
-backend drives Chrome, Lightpanda, and Obscura interchangeably.
+backend drives Chrome, Lightpanda, and Obscura interchangeably, and an external CDP server (Moli, for example) through `CDP_URL`.
 
 ## Prerequisites
 
 - **OS**: Windows, macOS, or Linux (x86_64 / arm64).
-- **A browser engine** — run `webrain install` once (downloads Chrome for Testing). Obscura and Lightpanda are optional extra engines.
+- **A browser engine** — run `webrain install` once (downloads Chrome for Testing). Obscura and Lightpanda are optional extra engines; an external CDP server (Moli, for example) needs no install at all — point `CDP_URL` at it.
 - **Linux**: system libraries for Chrome — see [Installation](/installation).
 - **Docker** — only to run the obscura / lightpanda engines in containers.
 - **An MCP-capable client** (VS Code + Copilot, Claude, Codex, Cursor, …) — optional; the CLI works standalone.

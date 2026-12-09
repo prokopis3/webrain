@@ -1,6 +1,6 @@
 ---
 title: "webrain — real-browser control for agentic software"
-description: "webrain is an open-source Rust MCP server that exposes a real browser over MCP: 19 intent-based tools, Chrome/obscura/lightpanda engines, persistent profiles, schema-typed extraction, local execution, and no hosted scraping API."
+description: "webrain is an open-source Rust MCP server that exposes a real browser over MCP: 19 intent-based tools, Chrome/obscura/lightpanda engines plus any external CDP server, persistent profiles, schema-typed extraction, local execution, and no hosted scraping API."
 sidebarTitle: Home
 mode: custom
 ---
@@ -44,7 +44,7 @@ main/scripts/install.sh | bash</code></div>
         </div>
         <div className="hero-meta">
           <span><b>19</b> MCP tools</span>
-          <span><b>3</b> engines + HTTP</span>
+          <span><b>3</b> engines + any CDP</span>
           <span><b>1</b> static binary</span>
           <span><b>MIT</b> licensed</span>
           <span><b>0</b> per-page fees</span>
@@ -226,7 +226,7 @@ main/scripts/install.sh | bash</code></div>
         <span className="flow-arrow" aria-hidden="true" />
         <div className="flow-step flow-core"><span className="flow-num">2</span><div><b>webrain</b><span>19 tools · one binary</span></div></div>
         <span className="flow-arrow" aria-hidden="true" />
-        <div className="flow-step"><span className="flow-num">3</span><div><b>Engine</b><span>Chrome · obscura · lightpanda · HTTP</span></div></div>
+        <div className="flow-step"><span className="flow-num">3</span><div><b>Engine</b><span>Chrome · obscura · lightpanda · external CDP · HTTP</span></div></div>
         <span className="flow-arrow" aria-hidden="true" />
         <div className="flow-step flow-out"><span className="flow-num">4</span><div><b>JSON</b><span>schema · rows · text</span></div></div>
       </div>
@@ -262,11 +262,12 @@ main/scripts/install.sh | bash</code></div>
             <li><b>Chrome</b><span>full behaviour: rendering, interactive challenges, persistent profiles</span></li>
             <li><b>Obscura</b><span>fast CDP engine for pages that need no interactive challenge</span></li>
             <li><b>Lightpanda</b><span>lightest path with a real accessibility tree, one page at a time</span></li>
+            <li><b>External CDP</b><span>bring your own server (Moli, for example) through `CDP_URL`</span></li>
             <li><b>HTTP</b><span>no browser at all, for static pages and sitemaps</span></li>
           </ul>
         </li>
       </ol>
-      <p className="proven-note">Capability follows the engine, and the reply says which one answered. Obscura and Lightpanda cannot pass an interactive challenge; that work needs Chrome with a persistent profile and a session. See <a href="/concepts/browsers">Browser Engines</a> for the choice.</p>
+      <p className="proven-note">Capability follows the engine, and the reply says which one answered. Obscura and Lightpanda cannot pass an interactive challenge, and an external CDP engine such as Moli has not been validated for one; that work needs Chrome with a persistent profile and a session. See <a href="/concepts/browsers">Browser Engines</a> for the choice.</p>
     </div>
   </div>
 
@@ -545,7 +546,7 @@ main/scripts/install.sh | bash</code></div>
               <svg className="route-path" viewBox="0 0 200 60" fill="none"><path className="route-line" d="M10 30 H150" /><path className="route-packet" d="M0 -3 a3 3 0 1 1 0 6 a3 3 0 1 1 0 -6" /></svg>
               <div className="route-node"><b>decide</b><span>LLM + rule fallback</span></div>
               <svg className="route-path" viewBox="0 0 200 60" fill="none"><path className="route-line" d="M10 30 H150" /><path className="route-packet" d="M0 -3 a3 3 0 1 1 0 6 a3 3 0 1 1 0 -6" /></svg>
-              <div className="route-node"><b>browser · extractor</b><span>three engines, one CDP</span></div>
+              <div className="route-node"><b>browser · extractor</b><span>three engines + external CDP, one CDP</span></div>
             </div>
             <div className="cap-tags"><a className="tool-chip" href="https://github.com/prokopis3/webrain/tree/main/skills/webrain">SKILL.md</a></div>
           </div>
