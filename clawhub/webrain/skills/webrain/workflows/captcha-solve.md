@@ -31,21 +31,21 @@ tile) — set ANY cloud key for accurate solving; local is the offline fallback.
   `submit`), then confirm via Step 0.
   A key is a shortcut for **v2 checkbox/grid only**. hCaptcha, Turnstile,
   drag/slider and audio are outside it — those stay on the vision flow below,
-  and a token you read off the page remains the only ground truth.
+  and a token you read off the page is the gate proof; target content confirms success.
   The call blocks while polling (up to ~2.5 min), so do not run it inside a
   batch interaction.
 
 ## The one true flow
 This generic tool flow (proven live) solves ANY challenge — there is no
 monolithic solver tool. Each step is a plain webrain tool; an LLM agent drives
-the loop, and the token is the only ground truth.
+the loop. The token is the gate proof; the target content is the success check.
 
 ## Step 0 — Ground truth token (check FIRST and after every step)
 `webrain_eval`:
 ```js
 (function(){ var t=document.querySelector('textarea[name="cf-turnstile-response"],textarea[name="g-recaptcha-response"],textarea[name="h-captcha-response"]'); return t?t.value:''; })()
 ```
-Non-empty → **solved, stop**. This field is the ONLY proof. Vision "looks
+Non-empty → the widget accepted it, but this field is not full success: confirm the target URL/title/content marker loaded before extracting; a token over a challenge shell is still blocked. Vision "looks
 done" is never proof.
 
 ## Step 1 — Open the challenge

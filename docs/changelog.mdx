@@ -1,6 +1,6 @@
 ---
 title: Changelog
-description: Version history for webrain — the 19-tool MCP surface, watch/video, bundled local vision (Qwen3-VL-2B), stealth login, and every release.
+description: Version history for webrain — the 19-tool MCP surface, watch/video, bundled local vision (Qwen3-VL-2B), real-browser sessions, and every release.
 ---
 
 # Changelog
@@ -9,6 +9,15 @@ All notable changes, in reverse chronological order. The full version lives in
 [`CHANGELOG.md`](https://github.com/prokopis3/webrain/blob/main/CHANGELOG.md).
 
 ## Unreleased
+
+### Added
+
+- **README positioning and challenge handling.** The opening now positions WebRain
+  as a Rust CLI + MCP server and keeps supported CAPTCHA/anti-bot handling
+  (Cloudflare, Turnstile, reCAPTCHA, hCaptcha) explicit, with a lifecycle table
+  and target-content verification. The “stealth login” framing is gone; a token is
+  gate evidence, not proof of success. The manual acceptance matrix lives in
+  `tests/integration/challenges/README.md`. Skill version **0.13.5**.
 
 ### Fixed
 
