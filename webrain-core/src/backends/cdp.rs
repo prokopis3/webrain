@@ -1804,7 +1804,7 @@ impl CdpBackend {
         }
         // Block trackers/analytics/fingerprinting hosts before they load.
         // ponytail: adaptive shape — lightpanda wants urlPatterns, Chrome wants urls.
-        let _ = self.set_blocked_urls(Some(&sid), BLOCKED_URLS).await;
+        self.set_blocked_urls(Some(&sid), BLOCKED_URLS).await?;
         // Stealth: mask automation markers before any page script runs.
         // The serp google flow sets no_stealth on the backend (a human's Chrome
         // runs no anti-bot script; the flow then keeps only trusted commands —

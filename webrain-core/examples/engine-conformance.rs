@@ -179,7 +179,7 @@ async fn run() -> anyhow::Result<()> {
             println!(
                 "CDP_URL is not set, so there is no endpoint to conform.\n\
                  Start one, then re-run, for example:\n  \
-                 mole serve -p 9300 --lazy --resource   (or Chrome/obscura on 9222)\n  \
+                 moli serve -p 9300 --lazy --resource   (or Chrome/obscura on 9222)\n  \
                  $env:CDP_URL='http://127.0.0.1:9300'; cargo run --example engine-conformance"
             );
             return Ok(());
@@ -805,7 +805,7 @@ async fn run() -> anyhow::Result<()> {
         );
     }
 
-    // 11. Cookie jar read (the write path is the set/reload check above).
+    // 12. Cookie jar read (the write path is the set/reload check above).
     match browser.cookies().await {
         Ok(cookies) => checks.push(Check::pass(
             "cookies read",
@@ -814,7 +814,7 @@ async fn run() -> anyhow::Result<()> {
         Err(error) => checks.push(Check::fail("cookies read", format!("{error:#}"))),
     }
 
-    // 12. Single-target probe: parallel batch tabs are a capability, not a bug.
+    // 13. Single-target probe: parallel batch tabs are a capability, not a bug.
     match browser.single_target_probe().await {
         Ok(true) => checks.push(Check::skip(
             "parallel tabs",
