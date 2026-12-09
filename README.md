@@ -639,15 +639,16 @@ are theirs, not ours, and are kept that way in
 
 ### Two different benchmarks — don’t put them on one axis
 
-Browser Use’s **Browser Harness** publishes [BU Bench V2.1](https://browser-use.com/benchmarks/harness-bakeoff-2026-11.json), an **agent-task** benchmark: 200 tasks, GPT-6.1 Terra, rubric score 0–100. Its own-loop result is **75.0**; inside Codex it is **70.5**. That measures whether an agent completes a web task, not how fast a page can be fetched and extracted.
+Browser Use’s **Browser Harness** publishes [BU Bench V2.1](https://browser-use.com/benchmarks/harness-bakeoff-2026-11.json), an **agent-task** benchmark: 200 tasks, GPT-6.1 Terra, rubric score 0–100. Its own-loop result is **75.0**; inside Codex it is **70.5**. Its [Hermes case study](https://browser-use.com/case-studies/hermes) is a different axis again: 12 tools → 1 tool and 48–66% fewer task tokens across 204 live runs. Those numbers measure agent-loop/tool-surface efficiency, not pages fetched per second.
 
-The table below measures **50-page extraction throughput** — wall time for `webrain_batch` over the same 50 recipes, with a full structured payload. A 75.0 task score and a 10.5 s 50-page wall time are different units, so this README does **not** claim “WebRain beats Browser Harness on BU Bench.” Running WebRain against BU Bench V2.1 is a separate experiment; until then the honest comparison is: Browser Harness optimizes the agent loop/tool surface, WebRain optimizes local extraction throughput, crawling, and challenge handling.
+The table below measures **50-page extraction throughput** — wall time for `webrain_batch` over the same 50 recipes, with a full structured payload. A 75.0 task score and a 10.5 s 50-page wall time are different units, so this README does **not** claim “WebRain beats Browser Harness on BU Bench.” On BU Bench V2.1, Browser Use’s published best is **76.0** and WebRain has **not run the suite**, so no WebRain score is claimed. Until we do, the honest comparison is: Browser Harness optimizes the agent loop/tool surface, WebRain optimizes local extraction throughput, crawling, and challenge handling.
 
 | Benchmark | Axis | Published result |
 |---|---|---|
 | Browser Use — BU Bench V2.1 | agent-task rubric, 200 tasks, GPT-6.1 Terra | Browser Harness 75.0 own loop / 70.5 in Codex; Browser Use 1.0.3 76.0 |
+| Browser Use — Hermes case study | tool surface / token efficiency, 204 runs | 12 tools → 1; 48–66% fewer task tokens |
 | WebRain — 50-page extraction | wall time + structured payload, 50 Akis recipes | 10.5 s obscura · 11.7 s Chrome · 36.9–37.6 s cloud |
-| WebRain on BU Bench V2.1 | agent-task rubric | **not run — no score claimed** |
+| **WebRain — BU Bench V2.1** | agent-task rubric | **not run — no score claimed** |
 
 *Headless-browser benchmarks for web scraping: pages/s, wall time, concurrency scaling and memory across local Chrome for Testing, obscura, Lightpanda Cloud (`browser=chrome` / `browser=lightpanda`), and WSL-native lightpanda 1.0.7 through DSH MCP (compact JSON-LD read, measured 2026-12-07).*
 
