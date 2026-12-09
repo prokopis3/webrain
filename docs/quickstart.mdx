@@ -36,6 +36,10 @@ This downloads Chrome for Testing into a cache dir; that build then wins
 discovery over your system Chrome. See [Installation](/installation) for other
 engines (`--engine obscura`) and OS specifics.
 
+Already running a CDP server? Point `CDP_URL` at it instead of installing one —
+for example `CDP_URL=http://127.0.0.1:9300 webrain mcp` with
+[Moli](https://github.com/lexmount/moli) started as `moli serve -p 9300`.
+
 ## 3. Start the MCP server
 
 ```bash

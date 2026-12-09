@@ -491,11 +491,139 @@ fn navigate_cap(opts: &NavOpts) -> std::time::Duration {
 /// ponytail: 60 elements + 3k text is enough for an agent step; a11y gives full structure.
 const PAGE_TEXT_CAP: usize = 3000;
 
-/// Resolve a CDP HTTP endpoint (or pass through a ws:// URL) to its browser WebSocket URL.
-fn resolve_ws(http_url: &str) -> anyhow::Result<String> {
-    if http_url.starts_with("ws://") || http_url.starts_with("wss://") {
-        return Ok(http_url.to_string());
+/// Engine family reported by a CDP endpoint. `Unknown` is an answer, not a
+/// placeholder: identity is claimed only from a discriminator the engine cannot
+/// cheaply forge (see `parse_engine_identity`). `Chrome` and `Obscura` exist in
+/// the vocabulary but are not derivable from `/json/version` alone — obscura
+/// reports a Chrome-shaped string — so the parser currently never produces them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EngineFamily {
+    Chrome,
+    Obscura,
+    Lightpanda,
+    Moli,
+    Unknown,
+}
+
+impl EngineFamily {
+    /// Wire name used by `caps()`.
+    fn as_str(&self) -> &'static str {
+        match self {
+            Self::Chrome => "chrome",
+            Self::Obscura => "obscura",
+            Self::Lightpanda => "lightpanda",
+            Self::Moli => "moli",
+            Self::Unknown => "unknown",
+        }
     }
+}
+
+/// What `/json/version` proved about the engine on this connection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EngineIdentity {
+    family: EngineFamily,
+    /// The engine's OWN version, when it reported one — not the Chrome version a
+    /// Chrome-shaped `Browser` string advertises.
+    version: Option<String>,
+}
+
+impl EngineIdentity {
+    /// No proof yet: a ws:// attach, the pipe transport, or a Chrome-shaped
+    /// `Browser` that another engine mimics.
+    fn unknown() -> Self {
+        Self {
+            family: EngineFamily::Unknown,
+            version: None,
+        }
+    }
+}
+
+/// Derive engine identity from `/json/version`'s JSON. Pure: no I/O.
+///
+/// Only provenance signals count:
+/// - `Moli-Version` → `moli`, with that field as its version;
+/// - `Browser` starting with `Lightpanda` → `lightpanda`, with the token after
+///   `/` (absent → `None`).
+///
+/// A Chrome-shaped `Browser` (`"Chrome/151.0.7922.76"`) is deliberately **not**
+/// mapped to `chrome`: obscura reports that same shape (`Chrome/145…`) and its
+/// `User-Agent` also claims `X11; Linux x86_64`, so neither distinguishes a
+/// real Chrome from a look-alike. `unknown` is the honest classification;
+/// proving chrome vs obscura needs a probe, not a guess from a forgeable string.
+fn parse_engine_identity(version_body: &Value) -> EngineIdentity {
+    if let Some(v) = version_body
+        .get("Moli-Version")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        return EngineIdentity {
+            family: EngineFamily::Moli,
+            version: Some(v.to_string()),
+        };
+    }
+    if let Some(rest) = version_body
+        .get("Browser")
+        .and_then(Value::as_str)
+        .and_then(|b| b.strip_prefix("Lightpanda"))
+    {
+        return EngineIdentity {
+            family: EngineFamily::Lightpanda,
+            version: rest
+                .strip_prefix('/')
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_string),
+        };
+    }
+    EngineIdentity::unknown()
+}
+
+/// A dotted numeric version, padded to three components (`"1.0"` → 1.0.0).
+///
+/// `None` for anything that does not parse (e.g. `"nightly.5816"`): an unknown
+/// version must never be compared as "older than X", so callers report `null`.
+fn parse_numeric_version(v: &str) -> Option<[u64; 3]> {
+    let parts: Vec<&str> = v.trim().split('.').collect();
+    // A coarse token ("1.0") cannot decide a 1.0.5/1.0.6 cut-over: treat it as
+    // unknown rather than assuming 1.0.0, which would report capabilities as
+    // absent on a build that may well have them. Lightpanda's wire format can be
+    // just "Lightpanda/1.0", so this path is real, not hypothetical.
+    if parts.len() < 3 {
+        return None;
+    }
+    let mut out = [0u64; 3];
+    for (slot, part) in out.iter_mut().zip(parts.iter()) {
+        *slot = part.parse().ok()?;
+    }
+    // Extra numeric components (Chrome-style 4-part versions) cannot change a
+    // 3-part cut-over; a non-numeric one still means "unknown".
+    for part in parts.iter().skip(3) {
+        part.parse::<u64>().ok()?;
+    }
+    Some(out)
+}
+
+/// `Some(true/false)` only when the version parsed. `None` = unknown, which
+/// `caps()` reports as JSON `null` — never `false`.
+fn version_meets(version: Option<&str>, min: [u64; 3]) -> Option<bool> {
+    Some(parse_numeric_version(version?)? >= min)
+}
+
+/// A capability claim derived ONLY from Lightpanda's published cut-overs.
+///
+/// Everything else stays `None` = not proven, including obscura render/no-render
+/// and Moli mock/lazy modes: those are build flags `/json/version` does not
+/// report, so any claim would be a guess.
+fn lightpanda_cut_over(identity: &EngineIdentity, min: [u64; 3]) -> Option<bool> {
+    match identity.family {
+        EngineFamily::Lightpanda => version_meets(identity.version.as_deref(), min),
+        _ => None,
+    }
+}
+
+/// Fetch and parse `/json/version` from a CDP HTTP endpoint.
+fn fetch_version(http_url: &str) -> anyhow::Result<Value> {
     // ponytail: 5s timeout — a half-open/filtered port must fail fast, not hang
     // every browser-dependent MCP call (seen: batch "0 results" after browser died).
     let agent = ureq::Agent::new_with_config(
@@ -508,7 +636,19 @@ fn resolve_ws(http_url: &str) -> anyhow::Result<String> {
         .call()
         .context("CDP endpoint not reachable. Is a browser running?")?;
     let s = resp.into_body().read_to_string()?;
-    let body: Value = serde_json::from_str(&s)?;
+    Ok(serde_json::from_str(&s)?)
+}
+
+/// Resolve a CDP HTTP endpoint (or pass through a ws:// URL) to its browser
+/// WebSocket URL, plus whatever identity the same `/json/version` call proved.
+fn resolve_ws(http_url: &str) -> anyhow::Result<(String, EngineIdentity)> {
+    if http_url.starts_with("ws://") || http_url.starts_with("wss://") {
+        // No HTTP endpoint to ask, so identity stays unknown here — this first
+        // version deliberately costs no extra network call to find out.
+        return Ok((http_url.to_string(), EngineIdentity::unknown()));
+    }
+    let body = fetch_version(http_url)?;
+    let identity = parse_engine_identity(&body);
     let ws = body["webSocketDebuggerUrl"]
         .as_str()
         .map(|s| s.to_string())
@@ -528,7 +668,7 @@ fn resolve_ws(http_url: &str) -> anyhow::Result<String> {
             }
         }
     }
-    Ok(out)
+    Ok((out, identity))
 }
 
 /// In-flight command replies, keyed by CDP id. Filled by the socket reader.
@@ -741,6 +881,10 @@ pub struct CdpBackend {
     /// `effective_concurrency` reads this instead of assuming the requested
     /// number was achieved.
     batch_tabs: Arc<AtomicUsize>,
+    /// What `/json/version` proved about this engine (family + its own version).
+    /// `Unknown` on a ws:// attach or the pipe transport, where there is no HTTP
+    /// endpoint to ask — no extra probe for this first version of `caps()`.
+    engine: EngineIdentity,
 }
 
 /// A single attached page target (one browser tab).
@@ -1162,6 +1306,13 @@ impl CdpBackend {
     /// Connect to a CDP browser at the given WebSocket URL.
     /// Example: `ws://127.0.0.1:9222/devtools/browser/...`
     pub async fn connect(ws_url: &str) -> anyhow::Result<Self> {
+        // A raw ws:// URL carries no `/json/version` to read, so identity is
+        // unknown on this path.
+        Self::connect_inner(ws_url, EngineIdentity::unknown()).await
+    }
+
+    /// `connect` with an identity already parsed from `/json/version`.
+    async fn connect_inner(ws_url: &str, engine: EngineIdentity) -> anyhow::Result<Self> {
         // ponytail: 5s fail-fast on the WS handshake (half-open-port guard), but
         // obscura's CDP server can finish its handshake slowly on a cold start —
         // retry once with a longer budget before giving up.
@@ -1237,6 +1388,7 @@ impl CdpBackend {
             dead: Arc::new(AtomicBool::new(false)),
             single_target: Arc::new(AtomicU8::new(0)),
             batch_tabs: Arc::new(AtomicUsize::new(0)),
+            engine,
         })
     }
 
@@ -1256,7 +1408,10 @@ impl CdpBackend {
     /// Connect with an explicit CDP URL (e.g. per-session browser routing).
     /// ponytail: same as connect_default but takes url instead of env var.
     pub async fn connect_with_url(cdp_url: &str) -> anyhow::Result<Self> {
-        Self::connect(&resolve_ws(cdp_url)?).await
+        // One `/json/version` call already happens here, so identity costs no
+        // extra round-trip.
+        let (ws, engine) = resolve_ws(cdp_url)?;
+        Self::connect_inner(&ws, engine).await
     }
 
     /// Disable stealth_js injection for THIS backend (serp google flow: a
@@ -1264,6 +1419,20 @@ impl CdpBackend {
     pub fn set_no_stealth(&self, v: bool) {
         self.no_stealth
             .store(v, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// One predicate for "inject no stealth_js on this backend", shared by the
+    /// attach path and `caps()` so a report can never claim stealth the attach
+    /// skipped. Two switches, one decision:
+    /// - the per-backend flag (serp google flow: a human's Chrome runs no
+    ///   injected JS — no Runtime.evaluate, no injected script);
+    /// - `WEBRAIN_NO_STEALTH=1`, the CLI-side fallback (set before the runtime
+    ///   starts, so reading it here is race-free).
+    fn stealth_disabled(&self) -> bool {
+        self.no_stealth.load(Ordering::Relaxed)
+            || std::env::var("WEBRAIN_NO_STEALTH")
+                .map(|v| v == "1")
+                .unwrap_or(false)
     }
 
     /// Connect to a Chrome launched with `--remote-debugging-pipe` — CDP over
@@ -1350,6 +1519,7 @@ impl CdpBackend {
             dead: Arc::new(AtomicBool::new(false)),
             single_target: Arc::new(AtomicU8::new(0)),
             batch_tabs: Arc::new(AtomicUsize::new(0)),
+            engine: EngineIdentity::unknown(),
         })
     }
 
@@ -1805,16 +1975,10 @@ impl CdpBackend {
         // Block trackers/analytics/fingerprinting hosts before they load.
         // ponytail: adaptive shape — lightpanda wants urlPatterns, Chrome wants urls.
         self.set_blocked_urls(Some(&sid), BLOCKED_URLS).await?;
-        // Stealth: mask automation markers before any page script runs.
-        // The serp google flow sets no_stealth on the backend (a human's Chrome
-        // runs no anti-bot script; the flow then keeps only trusted commands —
-        // no Runtime.evaluate, no injected JS). WEBRAIN_NO_STEALTH=1 remains a
-        // CLI-side fallback (set before the runtime starts, so it's race-free).
-        let no_stealth = self.no_stealth.load(std::sync::atomic::Ordering::Relaxed)
-            || std::env::var("WEBRAIN_NO_STEALTH")
-                .map(|v| v == "1")
-                .unwrap_or(false);
-        if no_stealth {
+        // Stealth: mask automation markers before any page script runs. The
+        // switch is `stealth_disabled()` (per-backend flag OR WEBRAIN_NO_STEALTH),
+        // shared with caps() so the report matches what the attach actually did.
+        if self.stealth_disabled() {
             tracing::debug!("stealth_js injection skipped (no_stealth)");
         } else {
             self.send_cmd_with(
@@ -1947,15 +2111,31 @@ impl CdpBackend {
     ///
     /// Reported in `navigate` and batch replies so an agent routes on evidence
     /// instead of assuming every CDP peer behaves like Chrome. `null` means "not
-    /// probed yet", which is not the same as `false` and must not be read as a
-    /// refusal: the probe costs two scratch targets, so it runs on the batch path
-    /// rather than on every navigate.
+    /// proven on this connection", which is not the same as `false` and must not
+    /// be read as a refusal: the probe costs two scratch targets, so it runs on
+    /// the batch path rather than on every navigate.
+    ///
+    /// The only statically-derived claims are Lightpanda's published version
+    /// cut-overs. Every other engine capability stays `null`, including
+    /// obscura's render/no-render builds and Moli's mock/lazy modes —
+    /// `/json/version` does not report those, so a claim would be a guess.
     pub fn caps(&self) -> serde_json::Value {
+        let lp = |min: [u64; 3]| lightpanda_cut_over(&self.engine, min);
         json!({
             "transport": BrowserBackend::backend_name(self),
             "parallel_tabs": self.batch_tabs(),
             "single_target": self.single_target_known(),
-            "stealth": !self.no_stealth.load(Ordering::Relaxed),
+            "stealth": !self.stealth_disabled(),
+            "engine": self.engine.family.as_str(),
+            "version": self.engine.version,
+            "layout": lp([1, 0, 5]),
+            "screenshots": lp([1, 0, 6]),
+            // Static cut-over; `parallel_tabs` above is the measured tab count.
+            "parallel_tabs_supported": lp([1, 0, 7]),
+            "pdf": Value::Null,
+            "a11y": Value::Null,
+            "trusted_input": Value::Null,
+            "geo_emulation": Value::Null,
         })
     }
 
@@ -2154,6 +2334,10 @@ impl CdpBackend {
                 .await
                 .map(|_| ())
             }
+            // lightpanda does not implement Network.setBlockedURLs at all
+            // (-31998 UnknownMethod); the block list is not required for a
+            // working session, so skip it instead of failing the attach.
+            Err(e) if e.to_string().contains("UnknownMethod") => Ok(()),
             Err(e) => Err(e),
         }
     }
@@ -2447,6 +2631,38 @@ impl CdpBackend {
         base64::engine::general_purpose::STANDARD
             .decode(b64)
             .context("Failed to decode screenshot base64")
+    }
+
+    /// Ask the endpoint to close itself (`Browser.close`). Used by the
+    /// conformance probe's persistence check: a graceful exit flushes cookies
+    /// and localStorage, which a SIGKILL may not.
+    pub async fn close_browser(&self) -> anyhow::Result<()> {
+        self.send_cmd_with(None, "Browser.close", json!({}))
+            .await
+            .map(|_| ())
+    }
+
+    /// Route this browser's downloads into `dir`. Tries the browser-level
+    /// command first (Chromium 111+), then the page-level one older engines
+    /// implement. An engine that supports neither returns Err; callers report
+    /// that as a capability gap, not a failure.
+    pub async fn set_download_behavior(&self, dir: &str) -> anyhow::Result<()> {
+        let browser_level = self
+            .send_cmd_with(
+                None,
+                "Browser.setDownloadBehavior",
+                json!({"behavior": "allow", "downloadPath": dir, "eventsEnabled": false}),
+            )
+            .await;
+        if browser_level.is_ok() {
+            return Ok(());
+        }
+        self.send_cmd(
+            "Page.setDownloadBehavior",
+            json!({"behavior": "allow", "downloadPath": dir}),
+        )
+        .await
+        .map(|_| ())
     }
 
     /// Close a tab by id.
@@ -4525,11 +4741,16 @@ fn css_escape(id: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::EngineFamily;
+    use super::EngineIdentity;
     use super::RetryOn;
     use super::header_map;
     use super::human_path;
+    use super::lightpanda_cut_over;
     use super::navigate_cap;
     use super::one_tab_only;
+    use super::parse_engine_identity;
+    use super::parse_numeric_version;
     use super::valid_header_name;
     use super::valid_header_value;
     use super::wait_state_js;
@@ -4804,5 +5025,154 @@ r.querySelector('#inner').addEventListener('click', () => { document.title = 'CL
         assert!((12..=22).contains(&a.len()));
         assert_eq!(a.last().map(|p| (p.0, p.1)), Some((400, 300)));
         assert!(a.iter().all(|p| (6..=18).contains(&p.2)));
+    }
+
+    /// `/json/version` may identify an engine only from a discriminator it cannot
+    /// cheaply forge. A Chrome-shaped `Browser` is what obscura reports too, so
+    /// it must stay `unknown` rather than claim Chrome.
+    #[test]
+    fn engine_identity_is_claimed_only_from_its_own_token() {
+        let lp = parse_engine_identity(&json!({
+            "Browser": "Lightpanda/1.0",
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Lightpanda/1.0"
+        }));
+        assert_eq!(lp.family, EngineFamily::Lightpanda);
+        assert_eq!(lp.version.as_deref(), Some("1.0"));
+
+        // A product token with no version is still a proven family, version None.
+        let no_version = parse_engine_identity(&json!({"Browser": "Lightpanda"}));
+        assert_eq!(no_version.family, EngineFamily::Lightpanda);
+        assert_eq!(no_version.version, None);
+        let trailing_slash = parse_engine_identity(&json!({"Browser": "Lightpanda/"}));
+        assert_eq!(trailing_slash.version, None);
+
+        let moli = parse_engine_identity(&json!({
+            "Browser": "Chrome/151.0.7922.76",
+            "Moli-Version": "1.1.29"
+        }));
+        assert_eq!(moli.family, EngineFamily::Moli);
+        assert_eq!(moli.version.as_deref(), Some("1.1.29"));
+
+        // Chrome-shaped Browser (obscura mimics it) -> unknown, not chrome. The
+        // UA says Linux like obscura's does; neither string is proof.
+        let look_alike = parse_engine_identity(&json!({
+            "Browser": "Chrome/145.0.7632.6",
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 \
+                           (KHTML, like Gecko) Chrome/145.0.7632.6 Safari/537.36"
+        }));
+        assert_eq!(look_alike, EngineIdentity::unknown());
+
+        // Empty / malformed payloads must not panic or invent an engine.
+        assert_eq!(parse_engine_identity(&json!({})), EngineIdentity::unknown());
+        assert_eq!(
+            parse_engine_identity(&json!(null)),
+            EngineIdentity::unknown()
+        );
+    }
+
+    /// Lightpanda's published cut-overs are the only statically-derived claims:
+    /// layout >= 1.0.5, screenshots >= 1.0.6, parallel tabs >= 1.0.7. A version
+    /// that does not parse (nightly) is unknown -> null, never `false`.
+    #[test]
+    fn lightpanda_cut_overs_follow_the_published_versions() {
+        let lp = |v: Option<&str>| EngineIdentity {
+            family: EngineFamily::Lightpanda,
+            version: v.map(str::to_string),
+        };
+        let (layout, shots, tabs) = ([1, 0, 5], [1, 0, 6], [1, 0, 7]);
+
+        assert_eq!(lightpanda_cut_over(&lp(Some("1.0.5")), layout), Some(true));
+        assert_eq!(lightpanda_cut_over(&lp(Some("1.0.4")), layout), Some(false));
+        assert_eq!(lightpanda_cut_over(&lp(Some("1.0.6")), shots), Some(true));
+        assert_eq!(lightpanda_cut_over(&lp(Some("1.0.5")), shots), Some(false));
+        assert_eq!(lightpanda_cut_over(&lp(Some("1.0.7")), tabs), Some(true));
+        assert_eq!(lightpanda_cut_over(&lp(Some("1.0.6")), tabs), Some(false));
+
+        // A coarse token ("1.0") is ambiguous, not 1.0.0: unknown -> null. The
+        // Lightpanda wire format can report exactly "Lightpanda/1.0", and
+        // claiming layout/screenshots absent there would be a false negative.
+        assert_eq!(parse_numeric_version("1.0"), None);
+        assert_eq!(lightpanda_cut_over(&lp(Some("1.0")), layout), None);
+
+        // Non-numeric versions are unknown, which must surface as null.
+        assert_eq!(parse_numeric_version("nightly.5816"), None);
+        assert_eq!(lightpanda_cut_over(&lp(Some("nightly.5816")), layout), None);
+        assert_eq!(lightpanda_cut_over(&lp(None), layout), None);
+
+        // Another engine's version proves nothing about Lightpanda cut-overs.
+        let moli = EngineIdentity {
+            family: EngineFamily::Moli,
+            version: Some("1.1.29".to_string()),
+        };
+        assert_eq!(lightpanda_cut_over(&moli, layout), None);
+    }
+
+    /// A backend with no socket behind it: `caps()` reads only cached probe state
+    /// and the parsed identity, so it is constructible without a browser.
+    fn caps_for(engine: EngineIdentity) -> serde_json::Value {
+        let (write, _rx) = tokio::sync::mpsc::channel(1);
+        super::CdpBackend {
+            inner: std::sync::Arc::new(tokio::sync::Mutex::new(super::CdpConnection {
+                write,
+                cmd_id: 1,
+            })),
+            pending: Default::default(),
+            tabs: Default::default(),
+            active: Default::default(),
+            next_id: Default::default(),
+            fp: Default::default(),
+            snap: Default::default(),
+            net_capture: Default::default(),
+            net_log: Default::default(),
+            init_scripts: Default::default(),
+            no_stealth: Default::default(),
+            attach: Default::default(),
+            dead: Default::default(),
+            single_target: Default::default(),
+            batch_tabs: Default::default(),
+            engine,
+        }
+        .caps()
+    }
+
+    /// caps() is additive: the pre-existing keys keep their types, and an
+    /// unproven engine reports `null`, never a guessed `false`.
+    #[test]
+    fn caps_keep_the_existing_keys_and_stay_tri_state() {
+        let caps = caps_for(EngineIdentity::unknown());
+        assert!(caps["transport"].is_string());
+        assert!(caps["parallel_tabs"].is_null() || caps["parallel_tabs"].is_u64());
+        assert!(caps["single_target"].is_null() || caps["single_target"].is_boolean());
+        assert!(caps["stealth"].is_boolean());
+        assert_eq!(caps["engine"], "unknown");
+        assert!(caps["version"].is_null());
+        for key in [
+            "layout",
+            "screenshots",
+            "pdf",
+            "a11y",
+            "trusted_input",
+            "geo_emulation",
+        ] {
+            assert!(caps[key].is_null(), "{key} must be null when unproven");
+        }
+    }
+
+    /// The parser feeds caps() end to end: a parsed Lightpanda 1.0.6 proves
+    /// layout + screenshots, disproves nothing it cannot (pdf/a11y stay null),
+    /// and does not yet support parallel tabs.
+    #[test]
+    fn caps_derive_only_lightpanda_cut_overs() {
+        let caps = caps_for(parse_engine_identity(
+            &json!({"Browser": "Lightpanda/1.0.6"}),
+        ));
+        assert_eq!(caps["engine"], "lightpanda");
+        assert_eq!(caps["version"], "1.0.6");
+        assert_eq!(caps["layout"], true);
+        assert_eq!(caps["screenshots"], true);
+        assert_eq!(caps["parallel_tabs_supported"], false);
+        for key in ["pdf", "a11y", "trusted_input", "geo_emulation"] {
+            assert!(caps[key].is_null(), "{key} is not proven by a version");
+        }
     }
 }

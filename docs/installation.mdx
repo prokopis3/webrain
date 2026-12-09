@@ -222,10 +222,13 @@ that gets missed.
 | Chrome for Testing (`webrain install`) | ✅ | ✅ | ✅ |
 | Obscura (`webrain install --engine obscura`) | ✅ x86_64 | ✅ x86_64 / arm64 | ✅ x86_64 / arm64 |
 | Lightpanda (`webrain lightpanda`, binary needed) | ⚠️ (needs a Windows build on PATH) | ✅ | ✅ |
+| External CDP (Moli: `moli serve`) | ✅ | ✅ | ✅ |
 | Docker (`docker/Dockerfile`) | via Docker Desktop | via Docker Desktop | ✅ |
 
 Binary discovery is automatic on every OS: env override → PATH → `~/.lightpanda`,
-`~/.obscura`, `~/.local/bin` → the webrain engine cache.
+`~/.obscura`, `~/.local/bin` → the webrain engine cache. An external CDP server
+needs no install: start it yourself and point `CDP_URL` at it (see
+[Browser Engines](/concepts/browsers)).
 
 ### Optional bundles
 

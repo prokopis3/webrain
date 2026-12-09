@@ -37,7 +37,7 @@ from `webrain-core/src/backends/cdp.rs` — not from memory.
 | A11y tree with element refs | `snapshot` | `webrain_observe{what:a11y}` / `webrain_snapshot` | equivalent |
 | Batch many URLs | `batch` (sequential commands in one call) | `webrain_batch` — concurrency, one URL per tab, per-URL `cdp_urls` | ours is built for this |
 | Extraction | `get text/html/attr/count`, `eval` | JSON / regex / JSON-LD / table / autoschema / BM25 — **zero LLM** | ours does more |
-| Engines | chrome, lightpanda, obscura | chrome, lightpanda, obscura, plus a no-browser HTTP tier | equivalent |
+| Engines | chrome, lightpanda, obscura, plus any external CDP server | chrome, lightpanda, obscura, plus a no-browser HTTP tier | equivalent |
 | Auth | `auth save/login`, `state save/load` | vault (AES-256-GCM) + TOTP, `launch`, `login`, cookie export/import | ours handles challenges |
 
 ## The gaps worth closing, in order

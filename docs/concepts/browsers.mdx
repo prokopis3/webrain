@@ -15,6 +15,7 @@ working click and a silent no-op.
 | **Cloudflare / Turnstile / CAPTCHA**, or need **real** rendering for interactive challenges | **real Chrome + persistent profile + session** (`webrain launch` / `webrain_session(op=login)`) | Only real Chrome passes interactive challenge JS; obscura/lightpanda V8 crash on it. |
 | JS pages **without** a challenge, high-concurrency batch scraping | **obscura** (docker, `--stealth`) | Fast, light, no Chrome overhead. Multi-tab `webrain_batch` runs parallel tabs. v0.2.0+ render builds screenshot + PDF; no interactive Material. |
 | Lightweight footprint, want a **real AX tree + semantic tree**, no rendering | **lightpanda** | Fastest, lightest, real a11y. Lightpanda 1.0.7+ accepts multiple tabs per connection; older builds are single-target and `webrain_batch` falls back to sequential single-tab reuse. |
+| JS pages on an engine you already run (external CDP) | **Moli** (`CDP_URL=http://127.0.0.1:<port>`) | Rust headless browser; DOM, text, a11y and file inputs on the default mock layout, `--lazy` for pixels/coordinates, `--resource` for images/media. External endpoint only — no managed install or launch. |
 | Pure static HTML, no JS/auth | **no browser** → `webrain_scrape` | No browser process, no render, no JS: one HTTP GET. |
 
 <Warning>
@@ -24,24 +25,32 @@ working click and a silent no-op.
 
 ## Engine capability matrix
 
-| Capability | Chrome for Testing | Obscura | Lightpanda | `scrape` |
-|---|---|---|---|---|
-| Paint / layout engine | ✅ real | ⚠️ v0.2.0+ render builds (not full Chromium parity) | ⚠️ layout-only, from v1.0.5 | ❌ |
-| Real screenshots (`observe` what=screenshot/pixel) | ✅ | ✅ v0.2.0+ render builds (PNG/JPEG/WebP, full-page) | ⚠️ real PNG from v1.0.6 (`--png-mode reader` restores the old text dump) | ❌ |
-| PDF export (`webrain_pdf` op=page) | ✅ | ✅ v0.2.0+ render builds (raster-backed) | ❌ | ❌ |
-| Interactive Material / SPA (dropdowns, calendars, segmented controls) | ✅ | ❌ | ❌ | ❌ |
-| Cloudflare / Turnstile / CAPTCHA (native login, persistent profile) | ✅ | ❌ | ❌ | ❌ |
-| a11y tree (`observe` what=a11y) | ✅ | ⚠️ no `option` role | ✅ real AX tree | ❌ |
-| Parallel batch tabs | ✅ | ✅ N tabs | ⚠️ sequential (one context) | n/a |
-| Static HTML speed | slow | fast | fast | ✅ fastest (no browser at all) |
-| Install | `webrain install` | `webrain install --engine obscura` | binary + `webrain lightpanda` | built-in |
+| Capability | Chrome for Testing | Obscura | Moli (external) | Lightpanda | `scrape` |
+|---|---|---|---|---|---|
+| Paint / layout engine | ✅ real | ⚠️ v0.2.0+ render builds (not full Chromium parity) | ⚠️ only with `--lazy`; the default mock has synthetic geometry and no paint | ⚠️ layout-only, from v1.0.5 | ❌ |
+| Real screenshots (`observe` what=screenshot/pixel) | ✅ | ✅ v0.2.0+ render builds (PNG/JPEG/WebP, full-page) | ✅ with `--lazy` (an explicit layout error without it) | ⚠️ real PNG from v1.0.6 (`--png-mode reader` restores the old text dump) | ❌ |
+| PDF export (`webrain_pdf` op=page) | ✅ | ✅ v0.2.0+ render builds (raster-backed) | ✅ with `--lazy` (manual check; the probe does not test PDF) | ❌ | ❌ |
+| Interactive Material / SPA (dropdowns, calendars, segmented controls) | ✅ | ❌ | ⚠️ data/bundle mounting works (1.1.29); interactive Material is not validated — use Chrome | ❌ | ❌ |
+| Cloudflare / Turnstile / CAPTCHA (native login, persistent profile) | ✅ | ❌ | ❌ not handled | ❌ | ❌ |
+| a11y tree (`observe` what=a11y) | ✅ | ⚠️ no `option` role | ✅ `Accessibility.getFullAXTree` | ✅ real AX tree | ❌ |
+| Parallel batch tabs | ✅ | ✅ N tabs | ✅ `Target.createTarget` tabs | ✅ N tabs from v1.0.7; older builds sequential (one context) | n/a |
+| Static HTML speed | slow | fast | fast | fast | ✅ fastest (no browser at all) |
+| Install | `webrain install` | `webrain install --engine obscura` | external `moli serve` — no managed install | binary + `webrain lightpanda` | built-in |
 
 **What still requires real Chrome:** interactive Material/Google widgets
 (dropdowns, calendars, segmented controls), interactive anti-bot challenges,
-and rendering edge cases beyond Obscura v0.2.0's parity. Obscura **render
+and rendering edge cases beyond Obscura v0.2.0's parity. Moli's data/bundle
+mounting works on 1.1.29, but interactive Material has not been validated there. Obscura **render
 builds** (default) now screenshot + PDF natively; no-render builds have no paint
 engine, and Lightpanda v1.0.6+ paints from its layout engine (older builds
 returned a text-only placeholder). `webrain_scrape` is a plain HTTP GET.
+
+`caps()` (reported by `navigate` and batch replies) states each capability as
+`true`/`false`/`null`, where **`null` means "not proven on this connection"** —
+not a refusal — so only Lightpanda's published cut-overs (layout ≥ 1.0.5,
+screenshots ≥ 1.0.6, parallel tabs ≥ 1.0.7) are derived from its reported
+version — a coarse `Lightpanda/1.0` is unknown, not 1.0.0 — and a Chrome-shaped
+`/json/version` stays `unknown` because obscura mimics it.
 
 **Authenticated / protected workflows** also need a **persistent profile +
 session** on real Chrome — see [Browser Profiles](/concepts/profiles) and
@@ -62,6 +71,7 @@ rendered (consent/challenge gate) — check `challenge` and try real Chrome.
 | Chrome for Testing | `webrain install` |
 | Obscura | `webrain install --engine obscura [--stealth] [--no-render]` then `webrain obscura` — render builds (default) screenshot + PDF; `--no-render` = legacy lightweight |
 | Lightpanda | install the binary, then `webrain lightpanda` |
+| Moli | install a release from [lexmount/moli](https://github.com/lexmount/moli/releases), then `moli serve -p <port> [--lazy] [--resource]` and point `CDP_URL` at it |
 | `fetch_http` | built-in — no install |
 
 To route a specific batch to real Chrome (e.g. for interactive SPAs), pass the
@@ -70,6 +80,85 @@ CDP endpoint directly:
 ```json
 { "op": "extract", "urls": ["..."], "cdp_urls": ["http://127.0.0.1:9222"] }
 ```
+
+## Moli (external CDP)
+
+Moli is a Rust headless browser that speaks CDP, WebDriver Classic and WebDriver
+BiDi. Webrain uses it as an **externally started CDP endpoint** — there is no
+`webrain install --engine moli` and no managed launch. Start it yourself and
+point WebRain at it:
+
+```bash
+moli serve -p 9300 --lazy --resource          # layout on demand + images/fonts/media
+CDP_URL=http://127.0.0.1:9300 webrain mcp --http 9223
+
+moli serve -p 9301                            # default: mock layout, no paint
+```
+
+Three flags decide what works, and they are easy to get wrong:
+
+- **`--lazy`** turns on on-demand layout: real geometry, screenshots and PDF.
+  Without it the layout policy is `--mock` (deterministic compatibility
+  geometry, `offsetParent` is null for every element) and
+  `Page.captureScreenshot` answers an explicit
+  `renderer layout is disabled; start Moli with --lazy or --realtime` error
+  rather than returning a blank image.
+- **`--resource`** fetches the optional resource families (images, fonts, audio,
+  video, media, text tracks). Without it an `<img>` reports `complete` with
+  `naturalWidth = 0` — it looks loaded and is not.
+- **`--layout`** is the 1.1.25-era spelling. Moli 1.1.29 still accepts it as a
+  hidden compatibility alias for `--lazy`; new commands and notes should use
+  `--lazy` (its `serve --help` lists `--mock`, `--lazy`/`MOLI_LAYOUT` and the
+  experimental `--realtime`).
+
+Verified with WebRain 0.22.0 against Moli 1.1.29 on Windows:
+
+- `file://` navigation opens (1.1.25 refused it without an explicitly granted
+  browser capability) and relative script, stylesheet and image load. Without
+  `--resource` the image is the only thing missing.
+- DuckDuckGo's results page mounts in both modes (10 results, 56 body children,
+  187 React nodes); the 1.1.25 "SPA does not paint" finding no longer applies to
+  data/bundle mounting.
+- Click, type, file input (`DOM.setFileInputFiles`), console capture, a11y tree,
+  cookies and parallel tabs all work. `Page.printToPDF` printed a PDF by hand in
+  that round, but the conformance probe does not exercise PDF. Coordinate work
+  needs `--lazy`.
+- The **default mock layout does not hit-test z-order**: a trusted click at a
+  covered element's centre lands on the element by DOM order, not the topmost
+  element. Data extraction is fine on mock; coordinate work, overlapping
+  widgets and screenshots need `--lazy`.
+- Two operational notes: `moli serve` defaults to port **9222**, the same port
+  Chrome uses for debugging, so always pass `-p`; and on Windows under a
+  restricted shell it fails with
+  `failed to create temporary browser storage directory: Access is denied`
+  unless `TEMP`/`TMP` points at a writable directory.
+
+Treat any capability error as an engine limitation, not a bug in the workflow:
+route screenshots to `--lazy`, optional resources to `--resource`, protected
+pages to real Chrome. `cargo run --release --example engine-conformance` runs
+one endpoint through a fixed local fixture and reports pass/skip/fail per
+capability, so a missing capability shows up as a skip. It covers the paths
+this integration round cares about: `wait_selector` navigation, relative
+assets, load-time console capture, layout-gated screenshots, browser downloads
+into a temp dir, trusted clicking through overlapping elements, cookie set →
+reload → page-visible, challenge detection against a deterministic gated
+fixture, timezone and locale readback, and a two-phase restart-persistence
+check (`CF_RESUME=1 CF_MARKER=<marker>` against an endpoint restarted on the
+same profile directory; phase one can pass `CF_ARM_CLOSE=1` to close the
+endpoint gracefully and flush the marker before the restart). Interactive challenge solving and proxy coherence stay
+manual rows: a fixture cannot solve a real challenge, and localhost fixtures
+bypass proxies. For proxy coherence, start the endpoint behind the proxy, set
+`WEBRAIN_TZ`/`WEBRAIN_LOCALE` to the exit IP's values, and read the timezone and
+locale rows back. Engines that run outside the host (lightpanda in WSL or
+Docker, a remote obscura) need `CF_FIXTURE_URL` pointed at a fixture server they
+can reach; engines that refuse loopback by default (obscura's SSRF guard) need
+`--allow-private-network` and, for `file://`, `--allow-file-access` — otherwise
+the affected rows come back as skips carrying the engine's own message. The rows
+are what `caps()` reports as tri-state flags — screenshots/PDF, parallel tabs,
+trusted input, geo emulation and the identity rule above — where `null` means
+"not proven on this connection". A hosted engine therefore cannot be trusted
+with a capability it never demonstrated, and an unknown engine stays unknown
+rather than failing later in a workflow.
 
 ## lightpanda vs obscura for batches
 

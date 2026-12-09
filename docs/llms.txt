@@ -1,6 +1,6 @@
 # webrain
 
-> webrain is one Rust binary that gives an AI agent a browser: it speaks MCP to any client, or runs the same 19-tool surface from a shell, and drives Chrome, Lightpanda and Obscura over CDP or plain HTTP for static pages. Local execution, no Node, Python or Docker.
+> webrain is one Rust binary that gives an AI agent a browser: it speaks MCP to any client, or runs the same 19-tool surface from a shell, and drives Chrome, Lightpanda and Obscura over CDP, any external CDP server such as Moli, or plain HTTP for static pages. Local execution, no Node, Python or Docker.
 
 Read this file to install webrain and connect it. Every command below exists in the released binary; the pages listed are the source of truth.
 

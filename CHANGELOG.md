@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   start, with `title` and body text parsed from the same GET; a JS shell still takes the render
   path, and the unit tests pin the classifier (script bodies are not "visible text", a title does
   not leak into the body).
+
 - **`dedupe_pages` now drops NEAR-duplicates, not just identical text.** A paginated or faceted
   site returns the same template with one number changed, and the exact-text hash kept every copy —
   the caller paid tokens for N pages that differed by a numeral. Pages are fingerprinted with
@@ -31,6 +32,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ~4-bit margin to unrelated text (a short page is conservative — it misses rather than merges).
   Three unit tests pin the radius: one edited word stays a duplicate, unrelated text does not, an
   empty page hashes to 0.
+
+- **`engine-conformance` example: one endpoint, pass/skip/fail per capability.**
+  `webrain-core/examples/engine-conformance.rs` reads `CDP_URL`, serves a
+  deterministic local fixture (relative script, stylesheet, 7x5 image, load-time
+  console errors) and prints a markdown table. A missing engine capability —
+  layout-disabled screenshots, a refused `file://` page, a single target — is a
+  skip rather than a failure, which is what makes the report usable as the gate
+  for adding an engine. The probe also covers trusted clicking through overlapping
+  elements, cookie set → reload → page-visible, a two-phase profile-restart check
+  (`CF_RESUME=1`), browser downloads into a temp dir, challenge detection on a
+  deterministic gated fixture, and timezone/locale readback. Interactive
+  challenge solving and proxy coherence remain explicit manual rows (local
+  fixtures bypass proxies, and no fixture can solve a real challenge).
+
+- **Moli documented as an externally started CDP engine.** No managed install or
+  launch: `moli serve -p <port> [--lazy] [--resource]` plus `CDP_URL`. The docs
+  state the flags that decide what works (`--mock` default, `--lazy` for pixels
+  and coordinates, `--layout` as a hidden alias for `--lazy`, `--resource` for
+  images/media), the 1.1.29 local-file and SPA-mount findings, the 9222 port
+  collision and the Windows TEMP requirement.
+
+- **skills: cross-origin OOPIF recipe.** `webrain_eval_in_frame` returning
+  `null` on a real iframe means an out-of-process frame with its own CDP target.
+  `pick:"largest"` selects the challenge frame directly on current builds; the
+  workflows keep the manual path — attach to that target's websocket — for older
+  builds, together with the three coordinate spaces and a scroll-staleness
+  warning from a live run.
+
+- **ADR-006: Chrome anti-detect is CDP control, not binary patching.** Records
+  why the Rust binary drives real Chrome over CDP (no chromedriver, no
+  `Runtime.enable`, no forged UA) and which anti-detect direction is worth
+  engineering. It now ends with a ranked experiment list — E1 exit reputation vs
+  fingerprint, E2 identity coherence, E3 CDP protocol leaks — so the next
+  anti-detect investment is chosen from measurements instead of guesswork.
+
+- **Engine conformance measured on Chrome, Obscura, Lightpanda and Moli.**
+  Chrome for Testing 151 is the baseline at 20 passed / 4 skipped / 0 failed with
+  timezone and locale emulation on. Obscura v0.2.7 (render+stealth,
+  `--allow-private-network --allow-file-access`) scores 18 / 6 / 0; its skips are
+  the ignored `Emulation.setTimezoneOverride`, the download row and the manual
+  rows. Lightpanda 1.0.0-nightly.5816 (WSL) scores 10 / 14 / 0 — that build is
+  single-target (1.0.7+ accepts parallel tabs), has no stylesheet cascade and no
+  page text for challenge classification, returns a placeholder screenshot
+  (1.0.6+ paints from its layout engine) and writes no download. Moli 1.1.29
+  scores 19 / 5 / 0 with `--lazy --resource` and 16 / 8 / 0 on the default
+  `--mock` layout, where the extra skips are the synthetic-geometry hit-test, the
+  image without `--resource` and the screenshot without `--lazy`. The probe
+  reaches an engine in another VM/container through `CF_FIXTURE_URL`.
 
 ### Changed
 
@@ -47,6 +96,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   all three `ok/10`, wall ≈ google alone rather than the sum; through MCP,
   `{"engines":["google","yahoo","duckduckgo"],"limit":8}` → 8 rows, `engine: "set"`, no skips, 7.5 s
   including process start.
+
 - **`auto`'s browser tier runs google and brave at the same time, each in its own tab.** They
   were rendered one after the other because `browser_search` drives the backend's single active
   tab — so the browser part cost the sum of two renders, and any attempt to overlap them failed:
@@ -62,6 +112,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   3.0 s, brave at the cap), so that delay is brave's, not the scheduler's.
   Background tabs cannot receive trusted input, so the tab path skips the human-like mouse/scroll
   and consent click that the single-engine path keeps.
+
 - **A walled `baidu`/`yandex` is retried in a browser instead of being reported skipped.**
   Both answer over plain HTTP until their IP reputation drops, then serve a JS captcha
   (SmartCaptcha / 百度安全验证) that only a real browser can clear — and `webrain_serp` had a
@@ -74,12 +125,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shows `HTTP SERP was empty or refused; retrying in a browser`. `baidu` → `source: baidu`,
   2 rows, 15.8 s. A hard wall still ends in the fallback (one measured run: yandex re-wall,
   25.5 s of browser retries, `source: duckduckgo`).
+
 - **A skipped engine now says why.** `auto`'s primary loop threw the error away (`Err(_)` →
   just the engine name) and its fill loop hard-coded `(challenged)` for every failure, so a
   DNS error or a 500 read as a captcha; `specific_engine` flattened a browser navigation
   failure to "empty" through `unwrap_or_default`, and a refused `BRAVE_API_KEY` was invisible.
   All four now carry the real reason in `skipped`, and the browser failure is prepended to the
   fallback's notes so a rescued query still explains what went wrong.
+
 - **`engine=auto` fuses its engines instead of concatenating them.** The merge was
   `merged.extend(rs)` in arrival order and `dedupe_cap` took the first `limit`, so whichever
   engine answered first filled the reply and every later engine's rows were discarded — while
@@ -91,6 +144,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cannot own the reply), and any slot the cap leaves empty is filled from the skipped rows in
   the same score order, so the reply is never shortened. Equal engine weights are deliberate —
   no per-engine quality data is measured yet.
+
 - **Result identity is canonical, so `?v=` pages stop collapsing into one row.** `dedupe_key`
   was host+path with the query dropped: `watch?v=1` and `watch?v=2` were one result, while
   `amp.example.com`, `m.example.com` and `/amp/` were three (three votes in the fusion). It now
@@ -98,7 +152,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   campaign parameters (`utm_*`, `gclid`, `fbclid`, `msclkid`, `yclid`, `igshid`, `mc_cid`,
   `mc_eid`), and keeps + sorts the remaining query. End-to-end on `engine=auto`, `limit=15`:
   11 duckduckgo + 3 bing + 15 yahoo rows fused to 15 unique results in 8.2 s.
-
 
 - **docs/skills: real-browser proxy egress guidance, plus a Lightpanda proxy path.**
   Added `skills/webrain/references/proxies.md` (and linked it from the skill router)
@@ -115,6 +168,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Also sharpened the MCP `cdp_urls` / `per_backend_concurrency` / session-proxy
   descriptions and the proxy-routing docs with affinity, health-check and
   sticky-profile rules. Skill version **0.13.4**.
+
 - **skills: the shipped agent skill is hardened against its ClawHub audit findings, and its risky
   recipes now require explicit human approval.** The safety text no longer quotes scanner trigger
   phrases (main rules 6 and 14, Security & Permissions), and the skill gained a human-in-the-loop
@@ -125,6 +179,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the consent dialog; auth-state imports name the worker session instead of the shared default
   connection. `dist/webrain.skill` was rebuilt so every referenced artifact is in the bundle.
   Skill version **0.13.2**.
+
 - **skills: the shipped skill content is market-agnostic.** `product-market-research` lost its
   Greek nutrition-label vocabulary, Greek retailer names and the single-currency example — it now
   teaches localized-label matching, per-unit value in any currency, and a shop-archetype table
@@ -132,11 +187,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   examples are anonymized to "two large e-commerce sites". `feed-and-news` and the news-research
   prompt swapped the Greek feed for DW World and a regional-topic example. The tracked `clawhub/`
   packaging mirror was resynced from `skills/webrain`. Sub-skill versions **1.0.1**.
+
 - **docs: the 50-page benchmark card now uses WSL-native Lightpanda 1.0.7 runs
   through DSH MCP with 4 and 6 CDP connections.** The 4-connection run took
   **22.2 s** and the 6-connection run **21.6 s** (50/50, 0 errors), a marginal
   gain on this CPU/origin-bound workload. The chart's Lightpanda memory row is
   still labelled as the earlier Docker reference, not the native WSL run.
+
 - **Release builds are LTO'd across crates into one codegen unit.** `[profile.release]`
   set only `strip`, so every published binary linked Cargo's defaults: 16 codegen units
   and `lto = false`, which is thin LTO *within* our crate only. Calls into `serde_json`,
@@ -151,6 +208,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   crate anyway — extraction is serde_json/regex, and the heavy work (parse, layout,
   paint) happens inside Chrome, out of process.
 
+- **core/caps: `caps()` reports engine identity and honest capability flags.**
+  `CdpBackend::caps()` keeps `transport`, `parallel_tabs`, `single_target` and
+  `stealth`, and adds `engine`, `version`, plus tri-state (`true`/`false`/`null`)
+  `layout`, `screenshots`, `parallel_tabs_supported`, `pdf`, `a11y`,
+  `trusted_input` and `geo_emulation`. Identity is parsed from the
+  `/json/version` body webrain already fetches (`Moli-Version` → moli,
+  `Browser` starting `Lightpanda` → lightpanda, version from its token); a
+  Chrome-shaped `Browser` stays `unknown` because obscura mimics it, so no
+  claim is made beyond proof. `null` means "not proven on this connection",
+  never a guessed `false`: only Lightpanda's published cut-overs (layout
+  ≥ 1.0.5, screenshots ≥ 1.0.6, parallel tabs ≥ 1.0.7) are derived statically;
+  a coarse version such as `Lightpanda/1.0` is treated as unknown, never as
+  1.0.0; obscura render/no-render and Moli mock/lazy modes remain unknown. `stealth`
+  now also accounts for the `WEBRAIN_NO_STEALTH` path the attach code honours,
+  through one shared predicate.
+
 ### Fixed
 
 - **Google ads are no longer parsed as organic results.** `div[data-hveid]` is a container the
@@ -161,9 +234,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `/pagead/` link. Covered by a fixture with an ad-only block, an ad-href block and an organic
   block that mentions "sponsored" — one result survives. Live check on the same query: 10 organic
   rows, unchanged titles, so the filter costs no real results.
+
 - **`webrain_serp`'s schema now declares `http`.** The argument was already read by
   `serp_from_args` (`http_only`: never touch a browser, no guest launch), but it was missing from
   the inputSchema — a schema-validating client could not reach it.
+
 - **Crawl: three wrong paths, all of which lost work or politeness.** (1) The deadline was
   checked AFTER `pop`, and `pop` marks the URL visited — so a crawl that ran out of wall clock
   lost one frontier URL per run, never fetched and never resumed, while the comment above it
@@ -174,6 +249,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bare `delay_ms`. (3) The browser crawl slept the politeness floor BEFORE the fetch and then
   again AFTER it when autothrottle was off, so `--delay 500` behaved like 1000 ms per request and
   halved every requested rate; the post-page sleep is gone (the pre-delay is the floor).
+
 - **`webrain_batch` no longer returns a challenge page as content.** `run_on_tab` navigated,
   extracted and built a row with `error: null` — the only `detect_antibot` call in
   `engines.rs` was the crawl path — so a Cloudflare/Turnstile/captcha interstitial came back
@@ -185,6 +261,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   quotes "403 Forbidden" and "access denied" still scrapes. Measured on two local `file://`
   pages through Chrome 158 — the interstitial row reports `errors: 1` and
   `error: "challenge: cloudflare_challenge"`, the docs row `error: null`.
+
 - **engines/docs: Lightpanda 1.0.7 parallel tabs, and the heavy-page scaling trap.**
   The docs and code comments still described every Lightpanda build as single-target
   (`TargetAlreadyLoaded`), but 1.0.7 accepts multiple tabs on one connection. Measured
@@ -194,6 +271,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CPU/origin-bound, so the sixth lane is marginal. `webrain_batch` already probes
   and reports the real capability; the claims now match it, and the docs say to use
   connections for heavy work and tabs for light work.
+
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; `set_blocked_urls` treats that answer as "engine has no block
+  list" instead of an attach failure, so session tools work against it while a
+  real transport error still propagates.
 
 ## [0.23.0] - 2026-12-05
 
@@ -223,6 +305,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `remove <id>` button, `DELETE /providers/<id>` drops the row, and the vendor's vault
   entry goes with it. Built-in rows are the catalogue and answer 404, so removal cannot
   delete a vendor the build did not add.
+
 
 ### Changed
 
