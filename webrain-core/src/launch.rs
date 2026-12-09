@@ -426,10 +426,35 @@ pub fn launch_lightpanda(port: u16) -> anyhow::Result<Launched> {
         "127.0.0.1".to_string(),
     ];
     // Launch-only capabilities — a CDP client cannot set either afterwards.
-    let extras = lightpanda_launch_flags(
+    let mut extras = lightpanda_launch_flags(
         std::env::var_os("WEBRAIN_TZ").is_some_and(|v| !v.is_empty()),
         env_on("WEBRAIN_LIGHTPANDA_OBEY_ROBOTS"),
     );
+    // Lightpanda has no per-context proxy. Its global `--http-proxy` is the
+    // only browser-level egress switch, and it must be present at launch.
+    // Read the env here (not in lightpanda_launch_flags) so the fallback for
+    // older builds can refuse to retry without a requested proxy.
+    let proxy = std::env::var("WEBRAIN_LIGHTPANDA_PROXY")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
+    let bearer = std::env::var("WEBRAIN_LIGHTPANDA_PROXY_BEARER_TOKEN")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
+    if let Some(p) = proxy.as_deref() {
+        extras.push("--http-proxy".to_string());
+        extras.push(p.to_string());
+        if let Some(t) = bearer.as_deref() {
+            extras.push("--proxy-bearer-token".to_string());
+            extras.push(t.to_string());
+        }
+    } else if bearer.is_some() {
+        anyhow::bail!(
+            "WEBRAIN_LIGHTPANDA_PROXY_BEARER_TOKEN is set but WEBRAIN_LIGHTPANDA_PROXY is empty"
+        );
+    }
+    let proxy_requested = proxy.is_some();
     let base = args.clone();
     args.extend(extras.iter().cloned());
     let cdp_url = format!("ws://127.0.0.1:{port}");
@@ -443,7 +468,9 @@ pub fn launch_lightpanda(port: u16) -> anyhow::Result<Launched> {
     ) {
         Ok(l) => Ok(l),
         // A build older than these flags exits on them; it must still run.
-        Err(e) if !extras.is_empty() => {
+        // A requested proxy is different: silently retrying without it would
+        // leak the host IP, so surface the launch failure instead.
+        Err(e) if !extras.is_empty() && !proxy_requested => {
             eprintln!("webrain: lightpanda refused {extras:?} ({e}) — retrying without them");
             spawn_and_wait(&bin, &base, port, cdp_url, PathBuf::new(), "lightpanda")
         }

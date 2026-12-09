@@ -135,16 +135,18 @@ same K rule applies to `webrain_crawl(mode=spider)` concurrency.
 ## 5. Cookie consent (v0.2.7 mounts the CMP)
 
 On v0.2.5 the consent component never mounted. On v0.2.7 it renders, and on
-consent-gated SPAs it covers the content until accepted. Accept it once per
-session/profile with a real click (React listens for trusted-ish events; a
-`button.click()` on the accept button worked here and writes
-`VersionedCookieConsent`):
+consent-gated SPAs it covers the content until answered. **Consent is a privacy
+decision, not a scraping obstacle: ask the user first.** The safe default is to
+decline optional cookies/tracking (the banner usually offers "Reject"/"Decline",
+or a "Necessary only" mode); accept optional cookies only with explicit user
+approval. Scope the click to the consent dialog so a page-wide match cannot
+trigger an unrelated agreement, and prefer the reject control:
 
 ```json
 {
   "op": "interact",
   "urls": ["https://example.com/list"],
-  "interaction": "(async () => { const b=[...document.querySelectorAll('button')].find(x=>/^(accept|agree|i agree|allow all)$/i.test((x.innerText||'').trim())); if (b) b.click(); await new Promise(r=>setTimeout(r,800)); return 'ok'; })()",
+  "interaction": "(async () => { const dlg=document.querySelector('[role=dialog], .cmp, [class*=consent]'); const root=dlg||document; const btns=[...root.querySelectorAll('button')]; const pick=(re)=>btns.find(x=>re.test((x.innerText||'').trim())); const reject=pick(/^(reject|decline|deny|necessary only|only necessary)$/i); if (!reject) return 'consent-controls-not-found'; reject.click(); await new Promise(r=>setTimeout(r,800)); return 'rejected-optional'; })()",
   "base_selector": "li.product-item",
   "fields": [{"name": "text", "selector": "", "type": "text"}]
 }
@@ -164,12 +166,23 @@ obscura stealth, so the batch runs on obscura:
 1. Start obscura **v0.2.7+ `--stealth`** with a UA that matches the minting
    Chrome, e.g.
    `obscura serve --port 9222 --stealth --user-agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"`.
+> **Sensitive state — get approval and handle it as a credential.** An exported
+> browser jar holds reusable bearer credentials (session cookies, often
+> HttpOnly). Move state only for a session the user owns and has explicitly
+> approved; keep it on this machine, never paste it into chat/logs, never route
+> it through a third-party proxy, and delete the export when done. Prefer
+> importing into the `session_id` that will run the batch; if you import into the
+> default connection (no `session_id`), anything else sharing that connection can
+> use those cookies.
+
 2. Solve the challenge in headed Chrome (`webrain launch <svc> <profile> <url> --port 9235`),
    open a session on it, and export cookies:
    `webrain_session{op:"cookies", session_id:"<chrome-session>"}`.
-3. Keep the target-domain cookies (notably `cf_clearance`) and import them into
-   the **default** connection — no `session_id`:
-   `webrain_session{op:"setcookies", cookies:[...]}`.
+3. Keep only the target-domain cookies (notably `cf_clearance`) and import them
+   into the session that will do the work — normally
+   `webrain_session{op:"setcookies", session_id:"<worker-session>", cookies:[...]}`;
+   the deliberate no-`session_id` variant writes the MCP **default** connection,
+   which is fine only when nothing else shares it.
 4. Run `webrain_batch` **without `cdp_urls`** so it uses that same connection.
 
 Measured (2026-11-25): a 20-recipe batch on obscura went

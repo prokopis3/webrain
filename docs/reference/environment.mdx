@@ -8,7 +8,7 @@ description: Every webrain environment variable — engine paths, browser cache 
 | Variable | Description | Default |
 |---|---|---|
 | `CDP_URL` | CDP endpoint to attach to | `http://127.0.0.1:9222` |
-| `WEBRAIN_PROXIES` | Proxy rotation pool — comma/newline-separated proxy URLs, round-robin in list order (first entry used first), with a walled exit resting 120 s before it is retried. Applied by **every HTTP fetch** (`webrain_serp`, `webrain_scrape`, `webrain_download`, `webrain_crawl` sitemap/validate, `webrain read`, `webrain_batch op=scrape|read`) — per request, so a batch spreads across exits — and baked into the google/brave guest-Chrome launch. Process-global — an explicit per-call `proxy` overrides it and never rotates | unset (no pool) |
+| `WEBRAIN_PROXIES` | Proxy rotation pool — comma/newline-separated proxy URLs, round-robin in list order (first entry used first), with a walled exit resting 120 s before it is retried. Applied by **every HTTP fetch** (`webrain_serp`, `webrain_scrape`, `webrain_download`, `webrain_crawl` sitemap/validate, `webrain read`, `webrain_batch op=scrape\|read`) — per request, so a batch spreads across exits — and baked into the google/brave guest-Chrome launch. It is **not** a browser-lane pool: browser tools take their exit at launch or from a Chrome session context; use `cdp_urls` for one browser per proxy. Process-global — an explicit per-call `proxy` overrides it and never rotates | unset (no pool) |
 | `WEBRAIN_HTTP_CACHE` | Set `0`/`off`/`false`/`no` to disable the HTTP revalidation cache (conditional GETs on repeat fetches) | on |
 | `WEBRAIN_HTTP_CACHE_DIR` | Dir holding the HTTP cache metadata file | platform cache dir (`%LOCALAPPDATA%\webrain`, `~/.cache/webrain`) |
 | `WEBRAIN_DOWNLOAD_MAX_BYTES` | Per-file size cap in bytes for the `webrain_download` http engine | `536870912` (512 MiB) |
@@ -20,6 +20,8 @@ description: Every webrain environment variable — engine paths, browser cache 
 | `WEBRAIN_LIGHTPANDA` / `WEBRAIN_OBSCURA` | Explicit lightpanda/obscura binary paths | auto-discovered |
 | `WEBRAIN_OBSCURA_WORKERS` | `--workers N` for `webrain obscura`: N isolated worker processes (each with its own V8 isolates). `1` (or unset) keeps a single process | `1` |
 | `WEBRAIN_OBSCURA_PROXY` | `--proxy` for `webrain obscura` — HTTP/SOCKS5 egress for the engine. CDP `proxyServer` is Chrome-only, so this is the only way to proxy obscura | — |
+| `WEBRAIN_LIGHTPANDA_PROXY` | Lightpanda's global `--http-proxy` at launch, covering all HTTP requests including `serve`. No per-context proxy | — |
+| `WEBRAIN_LIGHTPANDA_PROXY_BEARER_TOKEN` | `--proxy-bearer-token` paired with `WEBRAIN_LIGHTPANDA_PROXY`; setting it without the proxy fails the launch | — |
 | `WEBRAIN_OBSCURA_USER_AGENT` | `--user-agent` for `webrain obscura`. Required when importing a `cf_clearance` minted by a Chrome with a different UA | — |
 | `WEBRAIN_OBSCURA_STORAGE_DIR` | `--storage-dir` for `webrain obscura` — persist cookies/storage across runs | — |
 | `WEBRAIN_OBSCURA_ALLOW_PRIVATE_NETWORK` | Set `1` for `--allow-private-network`: obscura blocks loopback/RFC1918/link-local by default (SSRF guard), which also blocks local dev servers | off |

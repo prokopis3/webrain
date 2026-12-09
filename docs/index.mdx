@@ -1,6 +1,6 @@
 ---
-title: "webrain — a real browser for your AI agent"
-description: "webrain is an open-source Rust MCP server that gives any AI agent a real browser: 19 intent-based tools, four execution paths (Chrome, obscura, lightpanda, HTTP), local extraction, and no hosted scraping API. MIT, single binary, no account."
+title: "webrain — real-browser control for agentic software"
+description: "webrain is an open-source Rust MCP server that exposes a real browser over MCP: 19 intent-based tools, Chrome/obscura/lightpanda engines, persistent profiles, schema-typed extraction, local execution, and no hosted scraping API."
 sidebarTitle: Home
 mode: custom
 ---
@@ -14,8 +14,8 @@ mode: custom
     <div className="hero">
       <div>
         <span className="eyebrow"><i className="eyebrow-dot" aria-hidden="true" />Open-source Rust MCP server<a className="eyebrow-ver" href="/changelog">v0.23.0</a></span>
-        <h1>A <em>real browser</em> for your agent.</h1>
-        <p className="lede">webrain speaks MCP, so Claude Code, Cursor, Copilot, Codex — or your own loop — get a browser they can drive: navigate, read, click, extract typed JSON, crawl. Everything runs on your machine, with no hosted API in the middle.</p>
+        <h1><em>Real-browser</em> control for agentic software.</h1>
+        <p className="lede">webrain exposes a real browser over MCP. Your agent — Claude Code, Cursor, Copilot, Codex, or your own loop — gets navigation, reading, interaction, schema-typed extraction, and crawling, with persistent profiles, selectable engines, and fully local execution. No hosted API between the agent and the page.</p>
         <div className="cta-row">
           <a className="btn btn-primary" href="/quickstart">Install webrain<span className="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span></a>
           <a className="btn btn-ghost" href="https://github.com/prokopis3/webrain" rel="noreferrer">Star on GitHub<span className="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M9 7h8v8" /></svg></span></a>
@@ -929,7 +929,7 @@ webrain tool webrain_navigate url=https://example.com
         </a>
         <a className="news-item" href="/comparisons/performance">
           <span className="news-tag">measured</span>
-          <div><b>Lightpanda 1.0.7 on the 50 Akis pages</b><p>Four CDP connections finished the 50-recipe run in 30.7 s; four tabs on one connection did not help (61.6 s). The engine supports parallel tabs, but heavy pages still want separate connections.</p></div>
+          <div><b>Lightpanda 1.0.7 on the 50 Akis pages</b><p>Six CDP connections finished the 50-recipe run in 21.6 s and four in 22.2 s. The engine supports parallel tabs, but this heavy same-origin workload is CPU/origin-bound, so extra lanes are marginal.</p></div>
           <span className="news-date">6 Dec 2026</span>
         </a>
       </div>

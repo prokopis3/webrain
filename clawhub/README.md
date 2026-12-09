@@ -4,7 +4,7 @@ Two artifacts are published from here to <https://clawhub.ai>:
 
 | Artifact | Path | Command |
 |---|---|---|
-| Bundle plugin `webrain` | `clawhub/webrain/` | `clawhub package publish . --family bundle-plugin --bundle-format claude --version 1.0.0 --wait` |
+| Bundle plugin `webrain` | `clawhub/webrain/` | `clawhub package publish . --family bundle-plugin --bundle-format claude --version 1.0.2 --wait` |
 | Skill `webrain` | `clawhub/webrain/skills/webrain/` | `clawhub skill publish . --slug webrain --name "Webrain" --categories research --topics "scraping,browser-automation,mcp,anti-bot,stealth"` |
 
 The bundle is the single source of truth for the published skill payload:
@@ -21,9 +21,16 @@ plugin would need a TypeScript runtime, an `openclaw` peer dependency and built
 
 ## Regenerating
 
-`skills/webrain/` here is a curated copy of the repo skill (`SKILL.md`,
-`references/`, `workflows/`) with one addition for ClawHub — the runtime
-requirement block:
+`skills/webrain/` here is a curated copy of the repo skill: the **16-file main
+bundle** (`SKILL.md`, `references/` ×8, `workflows/` ×3, `prompts/`, `evals/`,
+`credentials/`, `scripts/`) — the same set the published skill ships. It is
+**not** the whole `skills/webrain/` tree: the sibling directories
+(`product-market-research`, `web-research`, `monitoring`, `page-tiles`,
+`pdf-extraction`, `domain-links`, `auth-media-vision`) are separate skills and
+are published separately.
+
+The mirror carries one addition for ClawHub — the runtime requirement block in
+`SKILL.md` frontmatter:
 
 ```yaml
 metadata:
@@ -32,4 +39,8 @@ metadata:
       bins: ["webrain"]
 ```
 
-Keep the two in sync when the skill changes; the repo copy is the source.
+Keep the copy in sync when the skill changes; the repo copy is the source
+(`cp -r skills/webrain/{SKILL.md,references,workflows,prompts,evals,credentials,scripts}
+clawhub/webrain/skills/webrain/`, then re-add the `openclaw:` block). Current
+published versions: bundle plugin **1.0.2**, skill **1.0.2** (skill content
+version `0.13.2`).

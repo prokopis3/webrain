@@ -13,10 +13,42 @@ All notable changes, in reverse chronological order. The full version lives in
 ### Fixed
 
 - **engines**: Lightpanda 1.0.7 accepts multiple tabs on one connection, but heavy
-  same-origin pages contend there. Measured on 50 Akis pages in Docker: 1 connection
-  61.9 s, 4 tabs on one connection 61.6 s, **4 CDP connections 30.7 s**. Use tabs for
-  light pages and separate connections for heavy pages; the docs and comments now say
-  so instead of calling every Lightpanda build single-target.
+  same-origin pages contend there. Through DSH MCP/WSL, 4 CDP connections took
+  **22.2 s** and 6 took **21.6 s** on the 50 Akis pages (50/50, 0 errors); the
+  sixth lane is marginal for this CPU/origin-bound workload. Use tabs for light
+  pages and separate connections for heavy pages; the docs and comments now say so
+  instead of calling every Lightpanda build single-target.
+
+### Changed
+
+- **docs/skills**: added real-browser proxy egress guidance. `WEBRAIN_PROXIES`
+  rotates HTTP fetches only; a browser's exit is fixed at process/context creation.
+  The new `references/proxies.md` covers one-browser-per-proxy lanes with `cdp_urls`,
+  Chrome session-context switching, domain/profile affinity, health checks and
+  anti-patterns. Added the read-only `webrain proxy-lanes` planner and Lightpanda
+  launch proxy support via `WEBRAIN_LIGHTPANDA_PROXY` (upstream `--http-proxy`),
+  with a launch failure rather than a direct-IP fallback when the flag is refused.
+  The MCP `cdp_urls` / `per_backend_concurrency` / session-proxy descriptions and
+  the proxy-routing reference were sharpened to match. Skill version **0.13.4**.
+- **skills**: the shipped agent skill is hardened against its ClawHub audit findings, and its
+  risky recipes now require explicit human approval. The safety text no longer quotes scanner
+  trigger phrases (main rules 6 and 14, Security & Permissions), and the skill gained a
+  human-in-the-loop rule (core-rules 16 plus a SKILL.md bullet) covering payments, deletions,
+  account changes, optional cookie consent, proxy routing and authenticated-state moves. Proxy,
+  cookie-consent, auth-state export/import, cloud-vision and retained-session guidance gained
+  exposure warnings; the consent recipe prefers reject/necessary-only and is scoped to the
+  consent dialog; auth-state imports name the worker session. Skill version **0.13.2**.
+- **skills**: the shipped skill content is market-agnostic. `product-market-research` dropped its
+  Greek nutrition-label vocabulary, Greek retailer names and the single-currency example in
+  favour of localized-label matching, any-currency value metrics and a shop-archetype table.
+  `web-research`'s measured examples are anonymized; `feed-and-news` and the news-research
+  prompt use DW World and a regional-topic example. The `clawhub/` packaging mirror was
+  resynced. Sub-skill versions **1.0.1**.
+- **docs**: the 50-page benchmark card now uses WSL-native Lightpanda 1.0.7 runs
+  through DSH MCP with 4 and 6 CDP connections. The 4-connection run took
+  **22.2 s** and the 6-connection run **21.6 s** (50/50, 0 errors); the extra
+  lanes were only marginal for this CPU/origin-bound workload. The Lightpanda
+  memory row remains the earlier Docker reference.
 
 ## v0.23.0 - 2026-12-05
 
@@ -107,17 +139,14 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Performance
 
-- **docs**: the benchmark card carries local lightpanda, measured on the same 50 pages. The
-  pinned `lightpanda/browser:1.0.7` image finished a compact JSON-LD read of the 50 URLs in
-  **53.4 s over four connections** (0.94 pages/s, 4.05 s/page) and **119.5 s on one**
-  (0.42 pages/s, 2.37 s/page). That payload is not the 7-field full-extraction schema used
-  by the Chrome/obscura rows, so the wall times are not directly comparable. The container
-  reported **349 MiB at four connections and 179 MiB serial**; that is Docker/WSL2 container
-  memory, not a Windows `WorkingSet64` total, and it excludes the WSL2 VM. The chart moved
-  to a 0–130 s scale so the two lightpanda bars share one axis with the other five, tags the
-  Docker rows in amber with the boundary named in the footer, and the memory panel gained
-  the 179–349 MiB row. The README carries the two table rows, the compact-read caveat, and
-  the container-memory caveat.
+- **docs**: the benchmark card carries local lightpanda, measured on the same 50 pages.
+  The card was rebenchmarked through DSH MCP/WSL with 4 and 6 CDP connections: **22.2 s
+  and 21.6 s** for the compact JSON-LD read (50/50, 0 errors; per-page means 1.61 s and
+  2.33 s). That payload is not the 7-field full-extraction schema used by the
+  Chrome/obscura rows, so the wall times are not directly comparable. The memory panel
+  keeps the earlier **179–349 MiB Docker container reference**, which excludes the WSL2
+  VM. The chart is sorted fastest to slowest on a **0–40 s** scale. The README carries
+  the two table rows and both caveats.
 - **a11y**: one snapshot stops building a path for every element on the page. `observe`
   with `what=a11y` collected css paths and xpaths for the entire DOM and then kept only the
   nodes carrying a role or a name; the strings for the rest cost O(nodes x depth) and were

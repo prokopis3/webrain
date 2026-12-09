@@ -5,7 +5,7 @@ allowed-tools: Bash Read Write
 license: MIT
 compatibility: Requires the webrain binary on the host plus an MCP-capable client (or the webrain CLI); browser engines are installed by `webrain install` and need network access on first run.
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
   argument-hint: "<question or what to extract> [from <url|site>] [how many pages?]"
 ---
 
@@ -47,10 +47,10 @@ webrain_scrape(url, max_chars=2000)   -> needs_js + truncated
 - `needs_js:false` **and** the products/text are in `text` ⇒ stay browserless, extract with `base_selector` (this fetches the whole body for you).
 - `needs_js:true` ⇒ the visible text is an app shell; go to a browser.
 
-Measured on Greek e-shops (2026-10-24): Sklavenitis 427 KB in **266 ms** and
-My Market 830 KB in **415 ms** browserlessly, versus 800–2000 ms per tab in
-Chrome. `webrain_scrape(base_selector=...)` returned all 24 tuna rows in one
-HTTP request.
+Measured on two large e-commerce sites (2026-10-24): 427 KB in **266 ms** and
+830 KB in **415 ms** browserlessly, versus 800–2000 ms per tab in Chrome.
+`webrain_scrape(base_selector=...)` returned all 24 product rows in one HTTP
+request.
 
 
 ### 2. Discover (1 navigate + 2 evals, not 20 navigates)
@@ -111,9 +111,10 @@ deliverable files. Keep it next to the data so the run is reproducible.
 ## Hard-won specifics
 
 - **`wait_selectors` is index-parallel to `urls`** — one batch can span hosts
-  that render differently. Verified: Sklavenitis (`div.product`) and My Market
-  (`article.product--teaser`) in ONE call, 2.0 s and 1.3 s. `wait_timeout_secs`
-  is still one value for the whole call, so size it for the slowest host.
+  that render differently. Verified: two shops with different card selectors
+  (`div.product` and `article.product--teaser`) in ONE call, 2.0 s and 1.3 s.
+  `wait_timeout_secs` is still one value for the whole call, so size it for the
+  slowest host.
 - **A Chrome restart invalidates the MCP's CDP socket** (`CDP write failed:
   channel closed`, ms=0). Restart the MCP server after restarting the browser;
   it does not re-dial on its own.

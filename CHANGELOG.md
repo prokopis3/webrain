@@ -7,18 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- **engines/docs: Lightpanda 1.0.7 parallel tabs, and the heavy-page scaling trap.**
-  The docs and code comments still described every Lightpanda build as single-target
-  (`TargetAlreadyLoaded`), but 1.0.7 accepts multiple tabs on one connection. Measured
-  on 8 example.com pages: 1 tab 2.15 s vs 4 tabs 0.36 s. On heavy same-origin Akis
-  pages, tabs on one connection share that connection's browser context and contend:
-  in Docker, 50 pages took 61.9 s on one connection, 61.6 s with four tabs on one
-  connection, and **30.7 s with four CDP connections** (WSL-native binary: k1 46.7 s,
-  k4 60.0 s, k6 49.1 s). `webrain_batch` already probes and reports the real
-  capability; the claims now match it, and the docs say to use connections for heavy
-  work and tabs for light work.
 ### Added
 
 - **`engine-conformance` example: one endpoint, pass/skip/fail per capability.**
@@ -27,7 +15,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   console errors) and prints a markdown table. A missing engine capability —
   layout-disabled screenshots, a refused `file://` page, a single target — is a
   skip rather than a failure, which is what makes the report usable as the gate
-  for adding an engine.
   for adding an engine. The probe also covers trusted clicking through overlapping
   elements, cookie set → reload → page-visible, a two-phase profile-restart check
   (`CF_RESUME=1`), browser downloads into a temp dir, challenge detection on a
@@ -36,10 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fixtures bypass proxies, and no fixture can solve a real challenge).
 - **Moli documented as an externally started CDP engine.** No managed install or
   launch: `moli serve -p <port> [--lazy] [--resource]` plus `CDP_URL`. The docs
-  state the three flags that decide what works (`--mock` default, `--lazy` for
-  pixels and coordinates, `--resource` for images/media), the 1.1.29 local-file
-  and SPA-mount findings, the 9222 port collision and the Windows TEMP
-  requirement.
+  state the flags that decide what works (`--mock` default, `--lazy` for pixels
+  and coordinates, `--layout` as a hidden alias for `--lazy`, `--resource` for
+  images/media), the 1.1.29 local-file and SPA-mount findings, the 9222 port
+  collision and the Windows TEMP requirement.
 - **skills: cross-origin OOPIF recipe.** `webrain_eval_in_frame` returning
   `null` on a real iframe means an out-of-process frame with its own CDP target.
   `pick:"largest"` selects the challenge frame directly on current builds; the
@@ -52,19 +39,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   engineering. It now ends with a ranked experiment list — E1 exit reputation vs
   fingerprint, E2 identity coherence, E3 CDP protocol leaks — so the next
   anti-detect investment is chosen from measurements instead of guesswork.
-- **Engine conformance measured on Obscura and Lightpanda.** Obscura v0.2.7
-  (render+stealth, `--allow-private-network --allow-file-access`) scores 18
-  passed / 6 skipped / 0 failed; Lightpanda 1.0.0-nightly.5816 (WSL) scores 10
-  passed / 14 skipped / 0 failed. The skips name the gaps: no
-  `Emulation.setTimezoneOverride` on either engine, no stylesheet cascade and no
-  page text on Lightpanda, placeholder screenshots (that build predates 1.0.6),
-  no downloads, single target (Lightpanda). The probe reaches an engine in
-  another VM/container through `CF_FIXTURE_URL`. Chrome for Testing 151 is the
-  baseline at 20 passed / 4 skipped / 0 failed with timezone and locale
-  emulation on.
+- **Engine conformance measured on Chrome, Obscura, Lightpanda and Moli.**
+  Chrome for Testing 151 is the baseline at 20 passed / 4 skipped / 0 failed with
+  timezone and locale emulation on. Obscura v0.2.7 (render+stealth,
+  `--allow-private-network --allow-file-access`) scores 18 / 6 / 0; its skips are
+  the ignored `Emulation.setTimezoneOverride`, the download row and the manual
+  rows. Lightpanda 1.0.0-nightly.5816 (WSL) scores 10 / 14 / 0 — that build is
+  single-target (1.0.7+ accepts parallel tabs), has no stylesheet cascade and no
+  page text for challenge classification, returns a placeholder screenshot
+  (1.0.6+ paints from its layout engine) and writes no download. Moli 1.1.29
+  scores 19 / 5 / 0 with `--lazy --resource` and 16 / 8 / 0 on the default
+  `--mock` layout, where the extra skips are the synthetic-geometry hit-test, the
+  image without `--resource` and the screenshot without `--lazy`. The probe
+  reaches an engine in another VM/container through `CF_FIXTURE_URL`.
 
 ### Changed
 
+- **docs/skills: real-browser proxy egress guidance, plus a Lightpanda proxy path.**
+  Added `skills/webrain/references/proxies.md` (and linked it from the skill router)
+  covering the gap `WEBRAIN_PROXIES` deliberately leaves: browser exits are fixed at
+  process/context creation, so rotate **lanes** (one browser per proxy + `cdp_urls`)
+  or Chrome session contexts, not HTTP requests. Clarified that `cdp_urls` maps
+  `url[i]` to `backend[i % n]`, duplicate endpoints add connections rather than IPs,
+  tabs on one backend share proxy/cookies, and added a read-only
+  `webrain proxy-lanes [--engine chrome|obscura|lightpanda]` planner that prints one
+  lane per `WEBRAIN_PROXIES` exit plus a ready batch payload. Lightpanda now accepts
+  `WEBRAIN_LIGHTPANDA_PROXY` (upstream `--http-proxy`) and optional
+  `WEBRAIN_LIGHTPANDA_PROXY_BEARER_TOKEN`; a requested proxy is never retried
+  without the flag, so a launch failure cannot silently expose the host IP.
+  Also sharpened the MCP `cdp_urls` / `per_backend_concurrency` / session-proxy
+  descriptions and the proxy-routing docs with affinity, health-check and
+  sticky-profile rules. Skill version **0.13.4**.
+- **skills: the shipped agent skill is hardened against its ClawHub audit findings, and its risky
+  recipes now require explicit human approval.** The safety text no longer quotes scanner trigger
+  phrases (main rules 6 and 14, Security & Permissions), and the skill gained a human-in-the-loop
+  rule (core-rules 16 plus a SKILL.md bullet) covering payments, deletions, account changes,
+  optional cookie consent, proxy routing and authenticated-state moves. The proxy,
+  cookie-consent, auth-state export/import, cloud-vision and retained-session guidance gained the
+  missing exposure warnings; the consent recipe now prefers reject/necessary-only and is scoped to
+  the consent dialog; auth-state imports name the worker session instead of the shared default
+  connection. `dist/webrain.skill` was rebuilt so every referenced artifact is in the bundle.
+  Skill version **0.13.2**.
+- **skills: the shipped skill content is market-agnostic.** `product-market-research` lost its
+  Greek nutrition-label vocabulary, Greek retailer names and the single-currency example — it now
+  teaches localized-label matching, per-unit value in any currency, and a shop-archetype table
+  (server-rendered, static, Stencil, React/Next SPA, Angular SPA). `web-research`'s measured
+  examples are anonymized to "two large e-commerce sites". `feed-and-news` and the news-research
+  prompt swapped the Greek feed for DW World and a regional-topic example. The tracked `clawhub/`
+  packaging mirror was resynced from `skills/webrain`. Sub-skill versions **1.0.1**.
+- **docs: the 50-page benchmark card now uses WSL-native Lightpanda 1.0.7 runs
+  through DSH MCP with 4 and 6 CDP connections.** The 4-connection run took
+  **22.2 s** and the 6-connection run **21.6 s** (50/50, 0 errors), a marginal
+  gain on this CPU/origin-bound workload. The chart's Lightpanda memory row is
+  still labelled as the earlier Docker reference, not the native WSL run.
 - **Release builds are LTO'd across crates into one codegen unit.** `[profile.release]`
   set only `strip`, so every published binary linked Cargo's defaults: 16 codegen units
   and `lto = false`, which is thin LTO *within* our crate only. Calls into `serde_json`,
@@ -81,9 +108,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **engines/docs: Lightpanda 1.0.7 parallel tabs, and the heavy-page scaling trap.**
+  The docs and code comments still described every Lightpanda build as single-target
+  (`TargetAlreadyLoaded`), but 1.0.7 accepts multiple tabs on one connection. Measured
+  on 8 example.com pages: 1 tab 2.15 s vs 4 tabs 0.36 s. On heavy same-origin Akis
+  pages measured through DSH MCP/WSL, 4 CDP connections took **22.2 s** and 6 took
+  **21.6 s** (50/50, 0 errors): connections help, but the heavy workload is
+  CPU/origin-bound, so the sixth lane is marginal. `webrain_batch` already probes
+  and reports the real capability; the claims now match it, and the docs say to use
+  connections for heavy work and tabs for light work.
 - **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
-  UnknownMethod`; the attach path treats the block list as best-effort instead
-  of failing, so session tools work against it.
+  UnknownMethod`; `set_blocked_urls` treats that answer as "engine has no block
+  list" instead of an attach failure, so session tools work against it while a
+  real transport error still propagates.
 
 ## [0.23.0] - 2026-12-05
 
@@ -113,6 +150,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `remove <id>` button, `DELETE /providers/<id>` drops the row, and the vendor's vault
   entry goes with it. Built-in rows are the catalogue and answer 404, so removal cannot
   delete a vendor the build did not add.
+
 
 ### Changed
 
@@ -186,16 +224,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Performance
 
 - **docs: the benchmark card carries local lightpanda, measured on the same 50 pages.**
-  The pinned `lightpanda/browser:1.0.7` image finished a compact JSON-LD read of the 50
-  URLs in **53.4 s over four connections** (0.94 pages/s, 4.05 s/page) and **119.5 s on
-  one** (0.42 pages/s, 2.37 s/page). That payload is not the 7-field full-extraction schema
-  used by the Chrome/obscura rows, so the wall times are not directly comparable. The
-  container reported **349 MiB at four connections and 179 MiB serial**; that is
-  Docker/WSL2 container memory, not a Windows `WorkingSet64` total, and it excludes the
-  WSL2 VM. The chart moved to a 0–130 s scale so the two lightpanda bars share one axis
-  with the other five, tags the Docker rows in amber with the boundary named in the footer,
-  and the memory panel gained the 179–349 MiB row. `README.md` gained the two table rows,
-  the compact-read caveat, and the container-memory caveat.
+  The card was rebenchmarked through DSH MCP/WSL with 4 and 6 CDP connections: **22.2 s
+  and 21.6 s** for the compact JSON-LD read (50/50, 0 errors; per-page means 1.61 s and
+  2.33 s). That payload is not the 7-field full-extraction schema used by the
+  Chrome/obscura rows, so the wall times are not directly comparable. The memory panel
+  keeps the earlier **179–349 MiB Docker container reference**, which excludes the WSL2
+  VM. The chart is sorted fastest to slowest on a **0–40 s** scale. `README.md` carries
+  the two table rows and both caveats.
 - **a11y: one snapshot stops building a path for every element on the page.** `observe`
   with `what=a11y` collected css paths and xpaths for the entire DOM and then kept only
   the nodes carrying a role or a name; the strings for the rest cost O(nodes x depth) and
