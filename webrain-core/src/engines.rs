@@ -2281,6 +2281,46 @@ impl SpiderEngine {
         robots.blocks_nothing() || robots.allows(&robots_path(link))
     }
 
+    /// GET with the crawl's retry policy.
+    ///
+    /// The browser crawl has always honoured a `429`/`503` + `Retry-After`; the
+    /// HTTP crawl treated it as a failed page and moved on, so a rate-limited
+    /// origin lost every URL after the first burst. A throttling answer waits
+    /// what the origin asked for (capped at 30 s, the same cap the browser path
+    /// uses) or the shared backoff when the header is absent/an HTTP-date, and
+    /// retries up to `self.retry`; transport errors retry with the same backoff.
+    async fn http_get_with_retry(&self, url: &str) -> anyhow::Result<(u16, String)> {
+        let mut attempt = 0u32;
+        loop {
+            match http_get_body(url) {
+                Ok((status, retry_after, body)) => {
+                    let throttled = matches!(status, 429 | 503);
+                    if throttled && attempt < self.retry {
+                        let wait = retry_after
+                            .map(|s| s.saturating_mul(1000).min(30_000))
+                            .unwrap_or_else(|| retry_backoff_ms(attempt));
+                        tracing::debug!(url, status, wait, "crawl http throttled — retrying");
+                        tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
+                        attempt += 1;
+                        continue;
+                    }
+                    return Ok((status, body));
+                }
+                Err(e) => {
+                    if attempt < self.retry {
+                        tokio::time::sleep(std::time::Duration::from_millis(retry_backoff_ms(
+                            attempt,
+                        )))
+                        .await;
+                        attempt += 1;
+                        continue;
+                    }
+                    return Err(e);
+                }
+            }
+        }
+    }
+
     /// Link crawl over plain HTTP, with an OPTIONAL browser for the pages that
     /// need one.
     ///
@@ -2354,21 +2394,14 @@ impl SpiderEngine {
             let start = std::time::Instant::now();
             // One HTML fetch per URL; the browser is only consulted when that
             // body is a JS shell (and only when the caller allowed a render).
-            let (title, content, links, error) = match http_get_body(&url) {
+            let (title, content, links, error) = match self.http_get_with_retry(&url).await {
                 Ok((status, body)) if (200..400).contains(&status) => {
-                    if !crate::render_need::needs_render(&body) {
-                        (
-                            Some(crate::render_need::title(&body)),
-                            Some(
-                                crate::render_need::body_text(&body)
-                                    .chars()
-                                    .take(3000)
-                                    .collect(),
-                            ),
-                            parse_links_from_html(&body, &url).unwrap_or_default(),
-                            None,
-                        )
-                    } else if let Some(b) = browser {
+                    // The render decision only applies when a browser was
+                    // supplied: a browserless crawl parses whatever HTML it got
+                    // (links at least) instead of calling a short page an error.
+                    let shell = browser.is_some() && crate::render_need::needs_render(&body);
+                    if shell {
+                        let b = browser.expect("checked above");
                         match b.navigate_opts(&url, &self.nav_opts).await {
                             Ok(st) if st.challenge.is_none() => (
                                 Some(st.title),
@@ -2389,10 +2422,15 @@ impl SpiderEngine {
                         }
                     } else {
                         (
+                            Some(crate::render_need::title(&body)),
+                            Some(
+                                crate::render_need::body_text(&body)
+                                    .chars()
+                                    .take(3000)
+                                    .collect(),
+                            ),
+                            parse_links_from_html(&body, &url).unwrap_or_default(),
                             None,
-                            None,
-                            Vec::new(),
-                            Some(format!("JS shell — needs a browser to render ({url})")),
                         )
                     }
                 }
@@ -5151,17 +5189,26 @@ pub fn fetch_links_http(url: &str) -> anyhow::Result<Vec<String>> {
 /// Links in an already-fetched HTML document — the parsing half of
 /// `fetch_links_http`, shared with the render-if-needed crawl which already has
 /// the body and must not fetch it twice.
-/// One GET with the crawl's own pooled agent — the body plus its status.
+/// One GET with the crawl's own pooled agent — status, the origin's
+/// `Retry-After` (seconds; an HTTP-date answer is not parsed, the caller falls
+/// back to the shared backoff), and the body.
 ///
 /// Deliberately NOT `serp_http_get`: that one consults the persistent HTTP cache
 /// and its retry loop, while a crawl has its own cache (`cache_dir`) and retry
 /// policy. Sharing it made a crawl able to sit in another subsystem's backoff.
-fn http_get_body(url: &str) -> anyhow::Result<(u16, String)> {
+fn http_get_body(url: &str) -> anyhow::Result<(u16, Option<u64>, String)> {
     let agent = http_agent(None)?;
     let resp = browser_req(agent.get(url)).call()?;
     let status = resp.status().as_u16();
+    // RFC 9110 §10.2.3: delta-seconds is the common form; a date is legal too and
+    // is left to the caller's backoff rather than mis-parsed as 0.
+    let retry_after = resp
+        .headers()
+        .get("retry-after")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u64>().ok());
     let body = resp.into_body().read_to_string()?;
-    Ok((status, body))
+    Ok((status, retry_after, body))
 }
 
 pub fn parse_links_from_html(body: &str, base_url: &str) -> anyhow::Result<Vec<String>> {
@@ -6354,6 +6401,95 @@ mod crawl_url_tests {
                 .contains("server rendered"),
             "static content parsed from HTTP: {:?}",
             home.page.content
+        );
+    }
+
+    /// A throttled page is retried after honouring `Retry-After`, not recorded
+    /// as a dead URL — the HTTP crawl used to treat 429 as a permanent failure.
+    #[test]
+    fn http_crawl_honours_retry_after() {
+        use std::io::{Read, Write};
+        use std::sync::{Arc, Mutex};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let hits: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let hits_srv = hits.clone();
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop_srv = stop.clone();
+        let server = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            let mut count = 0usize;
+            while !stop_srv.load(std::sync::atomic::Ordering::Relaxed)
+                && std::time::Instant::now() < deadline
+            {
+                let Ok((mut s, _)) = listener.accept() else {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    continue;
+                };
+                s.set_nonblocking(false).ok();
+                let mut buf = [0u8; 4096];
+                let n = s.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
+                hits_srv.lock().unwrap().push(path.clone());
+                // First "/" is throttled with a zero-second Retry-After, so the
+                // retry is immediate and the test stays fast.
+                let (status, extra, body) = if path == "/robots.txt" {
+                    ("200 OK", "", "User-agent: *\nAllow: /\n".to_string())
+                } else if count == 0 {
+                    count += 1;
+                    (
+                        "429 Too Many Requests",
+                        "Retry-After: 0\r\n",
+                        "slow down".to_string(),
+                    )
+                } else {
+                    (
+                        "200 OK",
+                        "",
+                        "<html><body><p>page after the throttle</p></body></html>".to_string(),
+                    )
+                };
+                let resp = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: text/html\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(resp.as_bytes());
+            }
+        });
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let engine = super::SpiderEngine::new(1, 2)
+            .with_respect_robots(true)
+            .with_delay_ms(0)
+            .with_retry(2);
+        let seed = format!("http://{addr}/");
+        let out = rt.block_on(engine.crawl_http(&seed, Vec::new(), None));
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        let _ = server.join();
+        let asked: Vec<String> = hits.lock().unwrap().clone();
+
+        let page = out.iter().find(|r| r.page.url == seed).unwrap();
+        assert!(
+            page.page.error.is_none(),
+            "a 429 must be retried, not recorded: {:?} asked={asked:?}",
+            page.page.error
+        );
+        assert!(
+            page.page
+                .content
+                .as_deref()
+                .unwrap_or("")
+                .contains("after the throttle"),
+            "content came from the retried request: {:?}",
+            page.page.content
+        );
+        assert_eq!(
+            asked.iter().filter(|p| *p == "/").count(),
+            2,
+            "the throttled URL must be requested twice: {asked:?}"
         );
     }
 }

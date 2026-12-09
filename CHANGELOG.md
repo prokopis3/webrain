@@ -227,6 +227,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A throttled crawl page is retried after `Retry-After`, not written off as dead.** The browser
+  crawl always honoured a `429`/`503` plus `Retry-After`; the HTTP crawl (`http_only`, and the
+  render-if-needed path) treated the status as a permanent failure, so a rate-limited origin lost
+  every URL after its first burst and the crawl looked like a site of dead links. It now waits what
+  the origin asked for (delta-seconds, capped at 30 s like the browser path) — or the shared
+  backoff when the header is absent or an HTTP-date — and retries up to `retry`. Transport errors
+  retry on the same backoff. Covered by a `TcpListener` fixture that answers the first request
+  `429 Retry-After: 0` and the second `200`: the URL is requested twice and the page succeeds.
+  The browserless crawl also returns `title` and body text parsed from that same GET now (it used
+  to return links only), and no longer calls a short static page a JS shell.
 - **Google ads are no longer parsed as organic results.** `div[data-hveid]` is a container the
   ad blocks share with organic rows, so a paid result could be emitted with a fabricated URL from
   its `<cite>` line and ranked like any other. Two layout-stable signals now drop a block before
