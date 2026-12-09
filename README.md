@@ -4,9 +4,11 @@
 
 # WebRain
 
-**A portable, LLM-driven browser-automation & web-scraping MCP server — one binary, three engines and any external CDP server, any OS.**
+**A Rust CLI and MCP server for browser automation, CAPTCHA/anti-bot challenge handling, and structured extraction.**
 
-WebRain exposes 19 intent-based tools over the **Model Context Protocol**. Install it on any system, point any LLM client (GitHub Copilot, Claude, Codex, Cursor, …) at it, and the model decides everything — search, crawl, scrape, navigate, interact — from a plain-language prompt. No hardcoded intent detection, no daemon, no Node.js.
+One Rust binary drives real Chrome, Lightpanda, Obscura, and external CDP engines for navigation, crawling, search, and extraction. It handles supported Cloudflare/Turnstile, reCAPTCHA, and hCaptcha challenges with persistent Chrome sessions, native widget interaction, and vision-assisted workflows — while keeping the scraping stack local: no hosted scraping API, no driver to wire up.
+
+The same binary is a **CLI** and an MCP server exposing 19 intent-based tools. Point GitHub Copilot, Claude, Codex, Cursor, or any MCP client at it, and the model decides what to search, crawl, navigate, solve, interact with, and extract from a plain-language prompt.
 
 [![Latest Release](https://badgen.net/github/release/prokopis3/webrain?icon=github)](https://github.com/prokopis3/webrain/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
@@ -15,13 +17,47 @@ WebRain exposes 19 intent-based tools over the **Model Context Protocol**. Insta
 [![GitHub Stars](https://badgen.net/github/stars/prokopis3/webrain?icon=github)](https://github.com/prokopis3/webrain/stargazers)
 [![Rust](https://img.shields.io/badge/rust-1.100+-orange.svg)](Cargo.toml)
 
-**Benchmarks:** **50 pages in 10.5 s** on a local stealth engine · **11.7 s** on local Chrome · full structured payload (~10.5 KB/page) — [see the numbers](#benchmarks).
+**Benchmarks:** **50 pages in 10.5 s** on local obscura · **11.7 s** on local Chrome · full structured payload (~10.5 KB/page) — [see the numbers](#benchmarks).
 
 <a href="#benchmarks"><img src="docs/images/bench-50-pages.svg" alt="50-page benchmark sorted fastest to slowest: local obscura 10.5 s, local Chrome 11.7 s, WSL-native Lightpanda 1.0.7 via DSH MCP 21.6 s at 6 CDP connections and 22.2 s at 4, one-tab obscura 23.9 s, Lightpanda Cloud 36.9 s, cloud Chrome 37.6 s" width="860"></a>
 
 </div>
 
 ---
+
+## CAPTCHA & anti-bot challenge handling
+
+WebRain handles supported CAPTCHA and anti-bot challenges — Cloudflare
+interstitials, Turnstile, reCAPTCHA v2, hCaptcha, and image/drag puzzles — with
+real Chrome, persistent sessions, native widget interaction, and vision-assisted
+workflows. It is explicit about what clears automatically, what needs assistance,
+and what is only detected.
+
+1. **Detect** — every `webrain_navigate` returns a `challenge` field
+   (`cloudflare_challenge`, `blocked`, `captcha`) plus a `crippled` shell signal.
+2. **Classify** — interstitial, widget, puzzle, or hard block.
+3. **Select capability** — real Chrome + persistent profile + session for gated
+   pages; obscura/Lightpanda are for fast, unchallenged rendering.
+4. **Act** — native widget claiming, token polling, native login, CAPTCHA solving,
+   or vision-assisted interaction.
+5. **Verify** — a token or a widget click is **not success**. Confirm the target
+   content loaded before extracting.
+
+| Challenge | What WebRain does | Mode |
+|---|---|---|
+| Cloudflare interstitial | waits/reloads for the gate to clear in real Chrome | automatic |
+| Turnstile managed widget | native widget claim + token polling | automatic / assisted |
+| Turnstile interactive | vision or human-in-the-loop | assisted |
+| reCAPTCHA v2 | native widget handling; optional paid solver | automatic / assisted |
+| hCaptcha | native widget + vision-assisted interaction | assisted |
+| Image/drag puzzles | vision-assisted interaction | assisted |
+| 2FA / approval | waits for the human in the headed browser | human-in-the-loop |
+| Hard WAF / IP block | detected and reported, not promised | detect-only |
+
+Automatic completion depends on the challenge type, profile, and environment.
+Unsupported or IP-blocked challenges are surfaced for verification instead of
+being reported as successful. See the full lifecycle, capability matrix, and
+verification rules in [`docs/concepts/challenges.mdx`](docs/concepts/challenges.mdx).
 
 ## Why webrain?
 
@@ -32,7 +68,7 @@ Web automation shouldn't mean wiring up a driver, a browser download, and your o
 | **Setup** | one binary + `webrain install` | runtime + driver + browser download + your own wrappers |
 | **Browsers** | Chrome + lightpanda + obscura, plus external CDP servers (e.g. Moli), through one CDP backend | one engine, usually Chromium |
 | **LLM-ready** | MCP server, 19 tools, built-in decision guide | you hand-roll tool functions |
-| **Anti-bot** | challenge detection + persistent profile + native login | manual |
+| **Challenge handling** | Cloudflare, Turnstile, reCAPTCHA and hCaptcha with real Chrome + vision assistance; hard blocks are reported | manual |
 | **Extraction** | autoschema → JSON / regex / table / spider / batch | you write selectors |
 | **Runs on** | any OS, any LLM client, or plain CLI | tied to your stack |
 
@@ -40,8 +76,8 @@ Web automation shouldn't mean wiring up a driver, a browser download, and your o
 
 - **Scrape at scale** — `webrain_batch` runs one op across many URLs in parallel tabs; `webrain_crawl` handles spider / sitemap / infinite-scroll / URL-validation, both with auto-throttle and checkpoint-resume.
 - **Structured data without hand-written selectors** — `webrain_extract` mode `autoschema` proposes the repeated container, then `schema` / `regex` / `table` / `jsonld` read it. All zero-LLM.
-- **Stealth login** — real-Chrome profiles with an encrypted local credential vault (AES-256-GCM + optional TOTP), plus cookie transfer across engines.
-- **Get past challenges** — every `webrain_navigate` reports a `challenge` field; protected sites are attempted with real Chrome + a persistent profile + native login, and whether a gate clears depends on the site. Native CAPTCHA/vision v2 (drag, `eval_in_frame`, vision ask) — no Python sidecar.
+- **Persistent login** — real-Chrome profiles with an encrypted local credential vault (AES-256-GCM + optional TOTP), plus cookie transfer across engines.
+- **Challenge lifecycle** — every `webrain_navigate` reports a `challenge` field; gated sites are attempted with real Chrome + a persistent profile + native login, then verified against the target content. Automatic, vision-assisted, and human-in-the-loop modes are explicit — never a universal bypass promise. No Python sidecar.
 - **See the page** — `webrain_observe` (state / a11y / semantic tree) plus vision tiles (screenshot → vector store) for tables and charts.
 - **Structured search** — `webrain_serp` returns typed JSON (`position`/`title`/`url`/`domain`/`snippet`), deduped and paginated, across provider tiers: free HTTP engines → Brave API key → browser render → serpapi.
 - **Read anything** — `webrain_pdf` (extract + render), JSON-LD, media, plus `webrain_scrape` for static pages over plain HTTP with no browser process at all.
@@ -208,6 +244,31 @@ webrain mcp --http 9223  #    …or HTTP on http://127.0.0.1:9223/mcp
 Register that server in your client (see *Marketplace / IDE Plugins* below), then
 just ask: **“scrape every product title and price from <url>”**.
 
+### A real MCP trace
+
+Ask the agent for an outcome, not a tool name:
+
+> “Find three current Rust browser-automation projects, open their READMEs, and return a JSON list of name, URL, and what each one does.”
+
+An abridged trace looks like this (payloads are illustrative; tool names and fields are real):
+
+```jsonc
+// 1. discover
+{"tool":"webrain_serp","arguments":{"q":"Rust browser automation GitHub","limit":5}}
+// 2. open + verify each page (real Chrome, challenge-aware)
+{"tool":"webrain_navigate","arguments":{"url":"https://github.com/lightpanda-io/browser"}}
+// → {"title":"lightpanda-io/browser","challenge":null,"crippled":false}
+// 3. extract structured data without an LLM-driven selector loop
+{"tool":"webrain_extract","arguments":{
+  "mode":"schema","base_selector":"main",
+  "fields":[{"name":"repo","selector":"h1"},{"name":"about","selector":"p"}]}}
+// → {"data":[{"repo":"lightpanda-io/browser","about":"..."}]}
+```
+
+For many URLs, hand the same idea to `webrain_batch` (or `webrain_crawl` for a
+site); the agent gets one result per URL, including per-row errors, so it can retry
+the failure instead of re-scraping the successes.
+
 Prefer the CLI? `webrain launch` gives you headed Chrome with a persistent profile,
 and every MCP tool has a command twin — see [Commands](#commands).
 
@@ -232,10 +293,10 @@ webrain eval 'document.querySelector("#email").value'
 webrain <cmd> [<sub>] --help                       # any command, any depth (install watch, vault rm)
 webrain mcp [--http <port>]                        # MCP server (stdio, or HTTP on a port)
 webrain doctor                                     # diagnose the install (engines, MCP, CDP, vault)
-webrain install [--engine chrome|obscura] [--stealth]  # download a browser engine
+webrain install [--engine chrome|obscura]             # download a browser engine
 webrain upgrade                                    # update the binary + the chat page /
                                                    # Copilot runtime already installed
-webrain launch <service> <profile> [url]           # stealth Chrome, persistent profile
+webrain launch <service> <profile> [url]            # persistent Chrome profile
 webrain login <service> <profile> [url]            # interactive login into a profile
 webrain vault set|list|user|rm                     # encrypted credential vault (AES-256-GCM + TOTP)
 webrain cookies / setcookies <file>                # export / import cookies
@@ -390,7 +451,7 @@ One CDP backend, four ways to reach a page. The engine is a per-task decision, n
 | **Size / startup** | 300 MB+, ~2 s | **~70 MB, instant** | ~10 MB, instant | none |
 | **JavaScript** | full Chromium | V8; mounts React/Vue SPAs on v0.2.7+ | partial: grid/flex on v1.0.5+, range media queries on v1.0.7+ | none |
 | **Layout & paint** | yes | yes (render build) → **screenshot + PDF** | screenshots from the layout engine on v1.0.6+ (a text dump before) | no |
-| **Stealth** | real fingerprints + persistent profile | built-in (per-session fingerprint noise, 3,520 tracker domains); `-stealth` build adds TLS impersonation | minimal | header-level only |
+| **Fingerprint handling** | real Chrome + persistent profile | per-session fingerprint noise and tracker blocking; the obscura `-stealth` build adds TLS impersonation | minimal | header-level only |
 | **Material / interactive widgets** | **yes** | no (no full layout engine) | no | no |
 | **Parallelism** | N tabs / connection | N tabs / connection (CPU-shared, K≈4 for ~1 MB pages) | **1 page / connection** → fan out over connections | HTTP concurrency |
 | **Best for** | logins, challenges, Material UI | volume, JS pages, screenshots, PDFs | a11y tree, tiny footprint | static HTML/JSON |
@@ -576,9 +637,9 @@ are theirs, not ours, and are kept that way in
 
 ## Benchmarks
 
-*Headless-browser benchmarks for web scraping: pages/s, wall time, concurrency scaling and memory across local Chrome for Testing, obscura stealth, Lightpanda Cloud (`browser=chrome` / `browser=lightpanda`), and WSL-native lightpanda 1.0.7 through DSH MCP (compact JSON-LD read, measured 2026-12-07).*
+*Headless-browser benchmarks for web scraping: pages/s, wall time, concurrency scaling and memory across local Chrome for Testing, obscura, Lightpanda Cloud (`browser=chrome` / `browser=lightpanda`), and WSL-native lightpanda 1.0.7 through DSH MCP (compact JSON-LD read, measured 2026-12-07).*
 
-> ⚡ **50 pages → 10.5 s on a local stealth engine, 11.7 s on local Chrome, 36.9–37.6 s through the cloud — with a full structured payload (~10.5 KB per page).**
+> ⚡ **50 pages → 10.5 s on local obscura, 11.7 s on local Chrome, 36.9–37.6 s through the cloud — with a full structured payload (~10.5 KB per page).**
 >
 > These are measured end-to-end runs of `webrain_batch`, not synthetic micro-benchmarks.
 > The 50-page runs use the same recipe URLs; the local lightpanda rows use a **compact

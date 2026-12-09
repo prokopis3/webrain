@@ -132,7 +132,7 @@ main/scripts/install.sh | bash</code></div>
                 </div>
                 <div className="wf-group" style={{ '--i': 1 }}>
                   <div className="term-line wf-line"><span className="term-prompt">❯</span><code>launch chrome</code></div>
-                  <div className="term-line wf-line"><span className="term-ok">✓</span><span>real chrome up · stealth, cdp 9222</span></div>
+                  <div className="term-line wf-line"><span className="term-ok">✓</span><span>real chrome up · cdp 9222</span></div>
                 </div>
                 <div className="wf-group" style={{ '--i': 2 }}>
                   <div className="term-line wf-line"><span className="term-prompt">❯</span><code>navigate auth.store.example.com</code></div>
@@ -433,7 +433,7 @@ main/scripts/install.sh | bash</code></div>
 
         <div className="shell">
           <div className="core">
-            <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="10" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg></span>Stealth login</h3>
+            <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="10" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg></span>Persistent login</h3>
             <p>Real-Chrome profiles with an encrypted local vault and optional TOTP. Cookies transfer across engines.</p>
             <div className="cap-tags"><span className="tool-chip">AES-256-GCM</span><span className="tool-chip">TOTP</span><span className="tool-chip">cookie transfer</span></div>
           </div>
@@ -441,7 +441,7 @@ main/scripts/install.sh | bash</code></div>
 
         <div className="shell">
           <div className="core">
-            <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2 4 6v6c0 5 3.4 8.4 8 10 4.6-1.6 8-5 8-10V6l-8-4Z" /><path d="m9 12 2 2 4-4" /></svg></span>Challenge handling</h3>
+            <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2 4 6v6c0 5 3.4 8.4 8 10 4.6-1.6 8-5 8-10V6l-8-4Z" /><path d="m9 12 2 2 4-4" /></svg></span>CAPTCHA & anti-bot</h3>
             <p>Every navigate reports a <code>challenge</code> field, so a gate is never mistaken for content. Real Chrome with a persistent profile and a saved login is the path for Cloudflare, Turnstile and reCAPTCHA pages; whether one clears depends on the site and the session. No Python sidecar.</p>
             <div className="cap-tags"><span className="tool-chip">cloudflare_challenge</span><span className="tool-chip">blocked</span><span className="tool-chip">captcha</span></div>
           </div>

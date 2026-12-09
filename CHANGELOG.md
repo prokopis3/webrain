@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **README positioning and challenge handling.** The opening now positions WebRain
+  as a Rust CLI + MCP server and keeps supported CAPTCHA/anti-bot handling
+  (Cloudflare, Turnstile, reCAPTCHA, hCaptcha) explicit, with a lifecycle table
+  (automatic, assisted, human-in-the-loop, detect-only) and target-content
+  verification. The “stealth login” framing is gone; a token is gate evidence,
+  not proof of success. The manual acceptance matrix lives in
+  `tests/integration/challenges/README.md`. GitHub description/topics were updated
+  to the same positioning. Skill version **0.13.5**.
 - **`engine-conformance` example: one endpoint, pass/skip/fail per capability.**
   `webrain-core/examples/engine-conformance.rs` reads `CDP_URL`, serves a
   deterministic local fixture (relative script, stylesheet, 7x5 image, load-time

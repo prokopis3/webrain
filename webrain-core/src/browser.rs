@@ -589,6 +589,30 @@ mod tests {
         assert!(detect_crippled(&None, &elements));
     }
 
+    /// Strong markers are enough on their own; a benign page is not a challenge.
+    #[test]
+    fn antibot_classifies_strong_and_benign_pages() {
+        assert_eq!(detect_antibot("", "h-captcha"), Some("captcha".to_string()));
+        assert_eq!(
+            detect_antibot("Example Domain", "This domain is for use in examples."),
+            None
+        );
+    }
+
+    /// Weak phrases need two corroborating markers; a support article mentioning
+    /// one must not be classified as a blocked page.
+    #[test]
+    fn antibot_requires_two_weak_markers() {
+        assert_eq!(detect_antibot("", "access denied"), None);
+        assert_eq!(
+            detect_antibot(
+                "Just a moment...",
+                "Checking your browser before accessing the site"
+            ),
+            Some("cloudflare_challenge".to_string())
+        );
+    }
+
     /// A challenge is a block, not a crippled shell — different signal.
     #[test]
     fn challenge_is_not_crippled() {

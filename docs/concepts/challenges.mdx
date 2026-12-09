@@ -1,48 +1,94 @@
 ---
-title: Challenges & Anti-Bot
-description: Detect and get past Cloudflare, Turnstile, and CAPTCHA gates.
+title: CAPTCHA & Anti-Bot Challenges
+description: Detect, classify, handle, and verify Cloudflare, Turnstile, reCAPTCHA, and hCaptcha gates with real Chrome.
 ---
 
-# Challenges & Anti-Bot
+# CAPTCHA & Anti-Bot Challenges
 
-Gated pages are the #1 reason scrapes fail. Webrain surfaces the gate explicitly
-and handles it with a persistent profile + real Chrome + session.
+Gated pages are a common reason a scrape fails. WebRain does not promise a
+universal challenge bypass. It gives **real Chrome** a persistent identity, a
+native challenge lifecycle, and an explicit result you can verify.
 
 ## Read `challenge` on every navigate
 
-After `webrain_navigate(url)`, check the `challenge` field in the response:
+After `webrain_navigate(url)`, check the `challenge` field:
 
-- `challenge: null` → page loaded normally → extract.
+- `challenge: null` → the page loaded normally → still verify the target content
+  before extracting.
 - `challenge: cloudflare_challenge` (title *"Just a moment…"*, `_cf_chl*`,
   `cf-turnstile`) or `challenge: blocked` (403/forbidden) → the page is gated.
 
-<Warning>
-  **obscura CANNOT pass interactive challenges** — no layout engine means the
-  challenge iframe never renders, and its V8 watchdog kills the challenge
-  script. lightpanda is in the same boat. Only real Chrome works.
-</Warning>
+`crippled: true` is a separate signal for a bot-stripped shell; it is not proof
+that a challenge is present or cleared.
 
-## The native way (persistent profile + real Chrome + session)
+## Lifecycle
 
-1. Start real Chrome on a persistent profile: `webrain launch <service> <profile>
-   <url>` or `webrain_session(op=login, service, profile, url)` — native vault +
-   TOTP login that auto-waits challenges and claims Turnstile/reCAPTCHA/hCaptcha
-   widgets. Do **not** reload-spam — that resets the proof.
-2. On a 2FA/approval gate, login returns `waiting_for_human:true` — the human
-   acts in the headed browser, then call login again.
-3. Re-attach webrain to that Chrome: `CDP_URL=http://127.0.0.1:9222` (or
-   `webrain_session(op=open, cdp_url=...)`). Same profile → session/cookies shared.
-4. `webrain_navigate` the protected URL → `challenge: null`, authenticated →
-   extract normally.
+1. **Detect** — read `challenge` and `crippled` from the navigation result.
+2. **Classify** — interstitial, managed widget, interactive puzzle, or hard
+   block.
+3. **Select capability** — real Chrome + persistent profile + session for gated
+   pages; obscura/Lightpanda are for fast, unchallenged rendering. They cannot
+   pass interactive challenges.
+4. **Act**:
+   - Cloudflare interstitial: wait/reload in real Chrome.
+   - Turnstile/reCAPTCHA/hCaptcha widget: native widget claiming and token
+     polling.
+   - Image/drag puzzle: vision-assisted interaction.
+   - 2FA/approval: the human acts in the headed browser
+     (`waiting_for_human:true`).
+5. **Verify** — a token or a widget click is **evidence**, not success. Check
+   that the challenge is gone **and** the intended destination content is
+   present before extracting.
 
-No Python sidecar. Interactive Turnstile/hCaptcha the native path can't claim
-need a human in the headed browser (2FA/approval gates return
-`waiting_for_human:true`).
+## Capability matrix
 
-Obscura with `--stealth` may pass these — always verify via the `challenge`
-field before trusting the result.
+| Challenge | What WebRain does | Mode |
+|---|---|---|
+| Cloudflare interstitial | waits/reloads for the gate to clear in Chrome | automatic |
+| Turnstile managed widget | native widget claim + token polling | automatic / assisted |
+| Turnstile interactive | native/vision interaction, or human | assisted |
+| reCAPTCHA v2 | native widget handling; optional paid solver | automatic / assisted |
+| hCaptcha | native widget + vision-assisted interaction | assisted |
+| Image/drag puzzles | vision-assisted interaction | assisted |
+| 2FA / approval | waits for the human in the headed browser | human-in-the-loop |
+| Hard WAF / IP block | detected and reported; not guaranteed to clear | detect-only |
 
-## Consent gates (Google)
+Automatic completion depends on the challenge type, profile, network, and site.
+A challenge that cannot be cleared is surfaced for human verification rather than
+reported as a successful navigation.
+
+## Verification is part of the result
+
+For a successful challenge flow, record:
+
+- the browser and version, headed/headless mode;
+- challenge provider and type;
+- whether completion was automatic, vision-assisted, or human;
+- completion time;
+- token presence (never store the token itself);
+- whether the target page's URL/title/content marker actually loaded.
+
+If a token exists but the target content is still a challenge shell, the result
+is **not solved**. Keep the `challenge` value, report the gate, and do not extract
+from the challenge page.
+
+## Native path: persistent profile + real Chrome + session
+
+1. Start real Chrome on a persistent profile:
+   `webrain launch <service> <profile> <url>` or
+   `webrain_session(op=login, service, profile, url)`.
+2. On a 2FA/approval gate, login returns `waiting_for_human:true`; the human acts
+   in the headed browser, then call login again.
+3. Re-attach WebRain to that Chrome: `CDP_URL=http://127.0.0.1:9222` (or
+   `webrain_session(op=open, cdp_url=...)`). The same profile shares
+   session/cookies.
+4. Navigate the protected URL → verify `challenge: null` **and** target content
+   before extracting.
+
+No Python sidecar is used. Interactive challenges the native path cannot claim
+need a human in the headed browser; they are not silently reported as solved.
+
+## Consent gates
 
 Set the consent cookies once, then every tab skips the dialog:
 
@@ -52,8 +98,7 @@ webrain setcookies tmp/google_consent_cookies.json --port 9222
 
 ## Cross-browser cookie transfer
 
-Log in once in **real Chrome** (Turnstile/Cloudflare auto-solve), export, and
-replay into the batch browser:
+Log in once in real Chrome, export, and replay into the batch browser:
 
 1. `webrain_session(op=cookies)` / `webrain cookies --port 9222 --out` — export
    from the live authenticated Chrome.
@@ -61,7 +106,12 @@ replay into the batch browser:
 3. `webrain_batch` **without** `cdp_urls` — set + batch must share one
    connection, because obscura isolates cookie jars per CDP connection.
 
-<Note>
-  Session cookies die on Chrome restart — export on the **live authenticated**
-  browser, before closing it.
-</Note>
+Session cookies die on Chrome restart — export on the **live authenticated**
+browser, before closing it.
+
+## Measurement status
+
+Live challenge success rates are environment- and site-specific; this page
+documents the acceptance criteria, not a universal percentage. Controlled
+fixtures and the recording protocol are in
+[`tests/integration/challenges/README.md`](../../tests/integration/challenges/README.md).
