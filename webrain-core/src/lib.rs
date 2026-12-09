@@ -23,6 +23,7 @@ pub mod launch;
 pub mod login;
 pub mod proxy;
 pub mod read;
+pub mod render_need;
 pub mod serp;
 pub mod simhash;
 pub mod skills;

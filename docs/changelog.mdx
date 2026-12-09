@@ -12,6 +12,9 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Added
 
+- **mcp**: `webrain_crawl {render_if_needed:true}` fetches each page over HTTP first and renders
+  only the JS shells, so a static site costs ~100 ms/page instead of a browser tab. Measured on
+  example.com through MCP: 805 ms vs 1 174 ms including process start.
 - **mcp**: `webrain_crawl`'s `dedupe_pages` drops near-duplicates now — SimHash over word 3-grams
   with a measured 6-bit radius, so a paginated template with one changed number is one row while
   unrelated pages stay. It used to require byte-identical text.

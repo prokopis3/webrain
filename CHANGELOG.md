@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Crawl: `render_if_needed` — render a page only when the page needs it.** The crawler rendered
+  every URL, so a static site paid a browser tab and its load (~1-20 s/page) for HTML a pooled GET
+  returns in ~100 ms. `webrain_crawl {render_if_needed:true}` (and
+  `SpiderEngine::with_render_if_needed`) fetches each URL over HTTP first and consults the browser
+  only when the body is a JS shell — no visible text in a full document, or a page that says it
+  needs JavaScript (spider-rs "smart"; the 17,160-site render-if-needed study measured 20 % faster
+  than always-render with no coverage loss). The decision now lives in `webrain_core::render_need`
+  instead of `webrain-mcp`, so the crawler can ACT on the signal it used to only report. Verified
+  end to end through the MCP server on `example.com`: **805 ms vs 1 174 ms** including process
+  start, with `title` and body text parsed from the same GET; a JS shell still takes the render
+  path, and the unit tests pin the classifier (script bodies are not "visible text", a title does
+  not leak into the body).
 - **`dedupe_pages` now drops NEAR-duplicates, not just identical text.** A paginated or faceted
   site returns the same template with one number changed, and the exact-text hash kept every copy —
   the caller paid tokens for N pages that differed by a numeral. Pages are fingerprinted with

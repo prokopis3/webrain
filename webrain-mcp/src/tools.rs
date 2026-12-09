@@ -1045,6 +1045,7 @@ pub fn list_tools() -> Vec<Value> {
                 "allowed_domains": {"type": "array", "items": {"type": "string"}},
                 "no_content": {"type": "boolean", "default": false, "description": "spider: link-only fast path"},
                 "http_only": {"type": "boolean", "default": false, "description": "spider: fetch each page over the pooled HTTP agent instead of a browser tab (no JS/no tab; ideal for link discovery on static sites)"},
+                "render_if_needed": {"type": "boolean", "default": false, "description": "spider: fetch every page over HTTP first and render ONLY the bodies that are JS shells (almost no visible text, or a page that says it needs JavaScript). A static site then costs ~100 ms/page instead of a tab and its load, while a SPA still gets rendered content. Ignored when http_only is set"},
                 "seed_from_sitemap": {"type": "boolean", "default": false, "description": "spider: seed the frontier from robots.txt/sitemap.xml before crawling; falls back to the seed URL when no sitemap exists"},
                 "respect_robots": {"type": "boolean", "default": false, "description": "spider/sitemap: honor the seed origin's robots.txt — Allow/Disallow with longest-match precedence, plus Crawl-delay / Request-rate as a politeness floor under delay_ms"},
                 "keywords": {"type": "array", "items": {"type": "string"}, "description": "spider bestfirst: relevance keywords"},
@@ -1627,64 +1628,17 @@ const ANNOTATE_JS: &str = r#"(() => {
   return items;
 })()"#;
 
-/// Crude visible-text length of raw HTML (tag-strip; no regex dep in webrain-mcp).
+/// Visible-text length of raw HTML — the render-if-needed probe lives in core so
+/// the crawler can use the same decision this tool reports.
 pub(crate) fn visible_text_len(html: &str) -> usize {
-    let mut out = 0usize;
-    let mut in_tag = false;
-    // Skip the BODIES of <script>/<style>/<noscript>: the old stripper counted
-    // them as "visible text", so a JS shell with a long inline <script> looked
-    // like it had content and was classified as needing no browser.
-    let mut skip = 0usize;
-    let mut tag = String::new();
-    for ch in html.chars() {
-        match ch {
-            '<' => {
-                in_tag = true;
-                tag.clear();
-            }
-            '>' => {
-                in_tag = false;
-                let raw = tag.trim();
-                let closing = raw.starts_with('/');
-                let name = raw
-                    .trim_start_matches('/')
-                    .split_whitespace()
-                    .next()
-                    .unwrap_or("")
-                    .to_ascii_lowercase();
-                if matches!(name.as_str(), "script" | "style" | "noscript") {
-                    if closing {
-                        skip = skip.saturating_sub(1);
-                    } else {
-                        skip += 1;
-                    }
-                }
-            }
-            _ if in_tag => tag.push(ch),
-            _ if skip == 0 => out += 1,
-            _ => {}
-        }
-    }
-    out
+    webrain_core::render_need::visible_text_len(html)
 }
 
 /// spider-rs `smart` borrow (lazy slice): is this raw HTML a JS shell the
 /// browser is needed for? True when the page says JS is required, or when
-/// there's almost no visible text AND script tags are present.
+/// there is almost no visible text in a full HTML document.
 pub(crate) fn probe_needs_js(html: &str) -> bool {
-    let l = html.to_ascii_lowercase();
-    const JS_MARKERS: &[&str] = &[
-        "enable javascript",
-        "javascript is required",
-        "javascript is disabled",
-        "enable js",
-    ];
-    if JS_MARKERS.iter().any(|m| l.contains(m)) {
-        return true;
-    }
-    // An HTML shell with almost no visible text is almost certainly JS-rendered.
-    // (script tags often sit past the 3000-char text cap, so don't require them.)
-    visible_text_len(html) < 100 && l.contains("<html")
+    webrain_core::render_need::needs_render(html)
 }
 
 /// Filter + cap an accessibility tree to what the LLM needs right now
@@ -2793,6 +2747,12 @@ async fn call_crawl(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 .with_discover_only(discover_only)
                 .with_respect_robots(respect_robots)
                 .with_http_only(http_only)
+                // Render-if-needed: HTTP first, a browser only for a JS shell.
+                .with_render_if_needed(
+                    args.get("render_if_needed")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false),
+                )
                 .with_sitemap_seed(seed_from_sitemap)
                 .with_keywords(keywords)
                 .with_filters(allow, deny)
