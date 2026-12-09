@@ -1333,6 +1333,22 @@ async fn handle_tools_call(
         _ => {}
     }
 
+    // A crawl that never touches a page (`http_only`, or a sitemap walk) must
+    // not demand a CDP endpoint. This is the pre-flight that resolves the
+    // backend for every tool, so without this short-circuit the advertised
+    // "no browser" crawl answered "Cannot connect to browser" on a machine
+    // where Chrome was not running.
+    if let Some(result) = tools::crawl_without_browser(&tool_name, &arguments).await {
+        return json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": {
+                "content": [{"type": "text", "text": serde_json::to_string(&result).unwrap_or_else(|_| "{}".into())}],
+                "isError": result.get("status").and_then(|v| v.as_str()) == Some("error")
+            }
+        });
+    }
+
     if backend.is_none() {
         match connect_for(cdp_url, &arguments).await {
             Ok(b) => *backend = Some(b),

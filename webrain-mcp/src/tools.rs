@@ -2147,6 +2147,36 @@ async fn pdf_surface(name: &str, args: &Value) -> Option<Value> {
 /// instructions. The annotation lives here (not in each arm) so every browser
 /// tool and both transports get it from one place; the reply is only touched
 /// when the heuristic fires.
+/// Which crawl tool names run with NO CDP backend, and the folded arguments to
+/// run them with. `None` = the call needs a page.
+fn browserless_crawl<'a>(name: &'a str, args: &Value) -> Option<(&'a str, Value)> {
+    let mapped = map_surface(name, args);
+    let (n, a): (&str, Value) = match mapped {
+        Some((n, a)) => (n, a),
+        None => (name, args.clone()),
+    };
+    let http_only = a
+        .get("http_only")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let browserless = n == "webrain_sitemap" || (n == "webrain_spider" && http_only);
+    if browserless { Some((n, a)) } else { None }
+}
+
+/// Run a crawl that needs no CDP backend — an `http_only` spider, or any sitemap
+/// walk — and shape the same reply `webrain_crawl` gives otherwise.
+///
+/// Returns `None` when the call would need a page, so the caller falls through
+/// to the normal browser path. `lib::handle_tools_call` uses it to skip the
+/// mandatory CDP connect for the advertised "no browser" modes, which used to
+/// refuse to run at all on a machine without Chrome.
+pub async fn crawl_without_browser(name: &str, args: &Value) -> Option<Value> {
+    let (n, a) = browserless_crawl(name, args)?;
+    let mut reply = call_crawl(None, n, &a).await;
+    webrain_core::injection::annotate(&mut reply);
+    Some(reply)
+}
+
 pub async fn call_tool(backend: &CdpBackend, name: &str, args: &Value) -> Value {
     let mut reply = call_tool_inner(backend, name, args).await;
     webrain_core::injection::annotate(&mut reply);
@@ -2198,7 +2228,7 @@ async fn call_tool_inner(backend: &CdpBackend, name: &str, args: &Value) -> Valu
         other => match family_of(other) {
             Some("page") => call_page(backend, name, args).await,
             Some("session") => call_session(backend, name, args).await,
-            Some("crawl") => call_crawl(backend, name, args).await,
+            Some("crawl") => call_crawl(Some(backend), name, args).await,
             Some("extract") => call_extract(backend, name, args).await,
             Some("interact") => call_interact(backend, name, args).await,
             Some("read") => call_read(backend, name, args).await,
@@ -2602,7 +2632,7 @@ async fn call_session(backend: &CdpBackend, name: &str, args: &Value) -> Value {
     }
 }
 
-async fn call_crawl(backend: &CdpBackend, name: &str, args: &Value) -> Value {
+async fn call_crawl(backend: Option<&CdpBackend>, name: &str, args: &Value) -> Value {
     let err = |e: anyhow::Error| json!({"status": "error", "message": e.to_string()});
     match name {
         "webrain_spider" => {
@@ -2767,7 +2797,12 @@ async fn call_crawl(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 .with_concurrency(concurrency)
                 .with_nav_opts(nav_opts(args));
             let t0 = std::time::Instant::now();
-            let (mut results, crawl_stats) = spider.crawl_with_stats(backend, seed).await;
+            let (mut results, crawl_stats) = match backend {
+                Some(b) => spider.crawl_with_stats(b, seed).await,
+                // Reached only through `crawl_without_browser` (http_only /
+                // sitemap seed): those paths never touch a page.
+                None => spider.crawl_http_only(seed).await,
+            };
             // Opt-in: a paginated or faceted site returns the same template page N
             // times and the caller pays a token for every copy. Keep the first page
             // per visible-text hash. An error page is never dropped — its text is
@@ -2844,7 +2879,10 @@ async fn call_crawl(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 Err(e) => json!({"status": "error", "message": e.to_string()}),
             }
         }
-        "webrain_snapshot" => match backend.snapshot().await {
+        "webrain_snapshot" => match match backend {
+            Some(b) => b.snapshot().await,
+            None => Err(anyhow::anyhow!("snapshot needs a browser (CDP)")),
+        } {
             Ok(s) => {
                 json!({"status": "ok", "url": s.url, "title": s.title, "text": s.text, "elements": s.elements, "links": s.links, "challenge": s.challenge, "crippled": s.crippled, "chrome_error": s.chrome_error})
             }
@@ -5144,5 +5182,35 @@ mod js_arg_tests {
         std::fs::write(&path, "document.title").unwrap();
         let arg = json!({ "js": format!("@{}", path.display()) });
         assert_eq!(js_arg(&arg, "js").unwrap(), "document.title");
+    }
+}
+
+#[cfg(test)]
+mod crawl_without_browser_tests {
+    use super::browserless_crawl;
+    use serde_json::json;
+
+    /// The advertised "no browser" crawl modes must resolve with no backend: the
+    /// MCP pre-flight keys on this to skip the mandatory CDP connect.
+    #[test]
+    fn only_the_no_browser_crawl_modes_resolve() {
+        let name = |v: serde_json::Value| browserless_crawl("webrain_crawl", &v).map(|(n, _)| n);
+        assert_eq!(
+            name(json!({"mode": "spider", "seed_url": "https://example.com", "http_only": true})),
+            Some("webrain_spider")
+        );
+        assert_eq!(
+            name(json!({"mode": "sitemap", "url": "https://example.com"})),
+            Some("webrain_sitemap")
+        );
+        assert_eq!(
+            name(json!({"mode": "spider", "seed_url": "https://example.com"})),
+            None
+        );
+        assert_eq!(
+            name(json!({"mode": "scan", "url": "https://example.com"})),
+            None
+        );
+        assert_eq!(browserless_crawl("webrain_navigate", &json!({})), None);
     }
 }

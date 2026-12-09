@@ -227,6 +227,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The browserless crawl modes no longer require a browser.** `webrain_crawl {http_only:true}` and
+  `mode:"sitemap"` are documented as "no browser" and neither touches a page, but the MCP
+  pre-flight connected to CDP for every tool before dispatch, so on a machine without Chrome they
+  answered `Cannot connect to browser: CDP endpoint not reachable` — the advertised fast path could
+  not run at all. A third browserless short-circuit (next to `webrain_fetch_http` and
+  `webrain_download`) now routes them through `SpiderEngine::crawl_http_only`, the core path that
+  already takes `browser: None`. Verified against the built server with `CDP_URL` pointed at a dead
+  port: `webrain_crawl {http_only:true}` returned the page (title + text) while `webrain_navigate`
+  still failed with the CDP error. A unit test pins the decision (spider+`http_only` and sitemap are
+  browserless; plain spider/scan/navigate are not).
 - **A throttled crawl page is retried after `Retry-After`, not written off as dead.** The browser
   crawl always honoured a `429`/`503` plus `Retry-After`; the HTTP crawl (`http_only`, and the
   render-if-needed path) treated the status as a permanent failure, so a rate-limited origin lost

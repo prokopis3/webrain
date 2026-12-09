@@ -1863,6 +1863,24 @@ impl SpiderEngine {
 
     /// Crawl the seed and return the pages plus the counter block the tool
     /// reports (`links_*`, `challenged`, `retries`).
+    /// Browserless crawl entry point: no CDP backend at all.
+    ///
+    /// `crawl_with_stats` takes a backend because the browser branches need one;
+    /// an `http_only` crawl (or a sitemap-seeded HTTP crawl) never touches a
+    /// page, so the MCP layer uses this to run the advertised "no browser" mode
+    /// on a machine where Chrome is not running at all.
+    pub async fn crawl_http_only(&self, seed_url: &str) -> (Vec<SpiderResult>, CrawlStats) {
+        let sitemap_seeds = if self.seed_from_sitemap {
+            self.sitemap_seed_urls(seed_url)
+        } else {
+            Vec::new()
+        };
+        (
+            self.crawl_http(seed_url, sitemap_seeds, None).await,
+            CrawlStats::default(),
+        )
+    }
+
     pub async fn crawl_with_stats(
         &self,
         browser: &CdpBackend,
