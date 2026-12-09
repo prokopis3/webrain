@@ -31,7 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   while unrelated content moves **>10**, so 6 catches the edits dedupe exists for while leaving a
   ~4-bit margin to unrelated text (a short page is conservative — it misses rather than merges).
   Three unit tests pin the radius: one edited word stays a duplicate, unrelated text does not, an
-  empty page hashes to 0.
+  empty page hashes to 0. The shipped skill says the same now (`skills/webrain` and its `clawhub`
+  mirror, skill version **0.13.5**).
 
 - **`engine-conformance` example: one endpoint, pass/skip/fail per capability.**
   `webrain-core/examples/engine-conformance.rs` reads `CDP_URL`, serves a
