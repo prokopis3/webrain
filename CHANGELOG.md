@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Bench recovery code path.** `webrain_pdf` extraction now marks a low-text
+  result with `ocr_needed: true` so a scanned manual is routed to `op=render` +
+  vision instead of being read as “no match”. Opt-in metadata only; no default
+  extraction behavior changes.
 - **`engine-conformance` example: one endpoint, pass/skip/fail per capability.**
   `webrain-core/examples/engine-conformance.rs` reads `CDP_URL`, serves a
   deterministic local fixture (relative script, stylesheet, 7x5 image, load-time

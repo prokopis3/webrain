@@ -2154,31 +2154,52 @@ async fn pdf_surface(name: &str, args: &Value) -> Option<Value> {
             }
         }
         "webrain_pdf_extract" => {
-            if let Some(paths) = args.get("paths").and_then(|v| v.as_array()) {
+            let mut results = if let Some(paths) = args.get("paths").and_then(|v| v.as_array()) {
                 let p: Vec<String> = paths
                     .iter()
                     .filter_map(|x| x.as_str().map(String::from))
                     .collect();
-                let results = tokio::task::spawn_blocking(move || {
-                    webrain_core::engines::pdf_extract_batch(&p)
-                })
-                .await
-                .unwrap_or_default();
-                json!({"status": "ok", "count": results.len(), "results": results})
+                tokio::task::spawn_blocking(move || webrain_core::engines::pdf_extract_batch(&p))
+                    .await
+                    .unwrap_or_default()
             } else if !path.is_empty() {
                 let path = path.to_string();
-                let results = tokio::task::spawn_blocking(move || {
+                tokio::task::spawn_blocking(move || {
                     vec![
                         webrain_core::engines::pdf_extract(&path)
                             .unwrap_or_else(|e| json!({"error": e.to_string()})),
                     ]
                 })
                 .await
-                .unwrap_or_default();
-                json!({"status": "ok", "count": results.len(), "results": results})
+                .unwrap_or_default()
             } else {
-                json!({"status":"error","message":"path or paths required"})
+                return Some(json!({"status":"error","message":"path or paths required"}));
+            };
+            // A scanned PDF can yield pages but almost no text. Flag it so the
+            // caller renders pages + uses vision instead of reading an empty
+            // extraction as "no match".
+            for result in &mut results {
+                let text = result
+                    .get("markdown")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .chars()
+                    .chain(
+                        result
+                            .get("texts")
+                            .and_then(|v| v.as_array())
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|v| v.as_str())
+                            .flat_map(str::chars),
+                    )
+                    .filter(|c| !c.is_whitespace())
+                    .count();
+                if let Some(obj) = result.as_object_mut() {
+                    obj.insert("ocr_needed".to_string(), json!(text < 40));
+                }
             }
+            json!({"status": "ok", "count": results.len(), "results": results})
         }
         _ => return None,
     })
