@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Benchmark recovery playbook.** Added
+  `skills/webrain/references/benchmark-recovery.md` for the failure modes found
+  while running BU Bench tasks: one browser session per task (navigate/network
+  race), tooltip extraction from `More info:` buttons, Chrome
+  `ERR_HTTP2_PROTOCOL_ERROR` fallback via HTTP scrape/embedded state, scanned-PDF
+  render + vision, and evidence-scoped negative findings. Skill version **0.13.6**.
 - **`engine-conformance` example: one endpoint, pass/skip/fail per capability.**
   `webrain-core/examples/engine-conformance.rs` reads `CDP_URL`, serves a
   deterministic local fixture (relative script, stylesheet, 7x5 image, load-time
