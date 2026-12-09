@@ -7,19 +7,86 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
+### Added
 
-- **engines/docs: Lightpanda 1.0.7 parallel tabs, and the heavy-page scaling trap.**
-  The docs and code comments still described every Lightpanda build as single-target
-  (`TargetAlreadyLoaded`), but 1.0.7 accepts multiple tabs on one connection. Measured
-  on 8 example.com pages: 1 tab 2.15 s vs 4 tabs 0.36 s. On heavy same-origin Akis
-  pages measured through DSH MCP/WSL, 4 CDP connections took **22.2 s** and 6 took
-  **21.6 s** (50/50, 0 errors): connections help, but the heavy workload is
-  CPU/origin-bound, so the sixth lane is marginal. `webrain_batch` already probes
-  and reports the real capability; the claims now match it, and the docs say to use
-  connections for heavy work and tabs for light work.
+- **`dedupe_pages` now drops NEAR-duplicates, not just identical text.** A paginated or faceted
+  site returns the same template with one number changed, and the exact-text hash kept every copy —
+  the caller paid tokens for N pages that differed by a numeral. Pages are fingerprinted with
+  64-bit SimHash over word 3-grams (Charikar; Manku et al., WWW 2007) and a page within
+  `DUPLICATE_RADIUS` bits of one already kept is dropped and counted in `duplicates`. The radius is
+  6, not the literature's 3: measured on a ~120-word article, one edited word moves **5** bits
+  while unrelated content moves **>10**, so 6 catches the edits dedupe exists for while leaving a
+  ~4-bit margin to unrelated text (a short page is conservative — it misses rather than merges).
+  Three unit tests pin the radius: one edited word stays a duplicate, unrelated text does not, an
+  empty page hashes to 0.
 
 ### Changed
+
+- **`serp --engines a,b,c` / `webrain_serp {"engines": [...]}`: the caller's own engine set, run at
+  the same time and fused.** `auto` is a fixed ladder; this takes a list — HTTP engines on the
+  pooled agent, browser engines each in their own tab (the per-tab API added for `auto`), merged by
+  the same RRF and capped by the same host rule. Two classification bugs had to go first: `google`
+  is a member of `HTTP_ENGINES` for the fallback chain, so the set path sent it down the HTTP branch
+  and returned **0 rows in 4.6 s** — it now goes by a `browser_engine()` predicate; and a walled
+  `yandex`/`baidu` in a set was reported skipped instead of being retried in a tab, which made a set
+  strictly worse than a single engine. Measured: `--engines google --limit 10` → 10 rows in 5.3 s
+  (was 0 rows); `--engines duckduckgo,yandex` → 10 rows in 2.6 s with **both** `ok` (yandex through
+  the tab, using the solved-captcha profile); `--engines google,yahoo,duckduckgo` → 10 rows in 5.9 s,
+  all three `ok/10`, wall ≈ google alone rather than the sum; through MCP,
+  `{"engines":["google","yahoo","duckduckgo"],"limit":8}` → 8 rows, `engine: "set"`, no skips, 7.5 s
+  including process start.
+- **`auto`'s browser tier runs google and brave at the same time, each in its own tab.** They
+  were rendered one after the other because `browser_search` drives the backend's single active
+  tab — so the browser part cost the sum of two renders, and any attempt to overlap them failed:
+  mixing one active-tab render with a tab render stalled google past the 20 s cap (`google=skipped`,
+  brave answered, 30 s total). The backend trait now has per-tab `navigate_tab`/`eval_tab`/
+  `html_tab` (defaulting to the active tab, so obscura/lightpanda keep working), `CdpBackend`
+  implements them on the target's own CDP session, and `auto` gives EVERY browser engine its own
+  tab — including google, which removes the shared-state race rather than working around it.
+  Measured on `--limit 25` with the warm profile: with brave healthy, two runs at **12.3 s /
+  13.3 s** and both engines answering (`google=ok/5`, `brave=ok/2`) where the mixed version took
+  30 s and returned `google=skipped`. When brave's PoW wall is up the tier costs brave's 20 s cap
+  instead — the debug log shows the two engines starting in the same instant (google done at
+  3.0 s, brave at the cap), so that delay is brave's, not the scheduler's.
+  Background tabs cannot receive trusted input, so the tab path skips the human-like mouse/scroll
+  and consent click that the single-engine path keeps.
+- **A walled `baidu`/`yandex` is retried in a browser instead of being reported skipped.**
+  Both answer over plain HTTP until their IP reputation drops, then serve a JS captcha
+  (SmartCaptcha / 百度安全验证) that only a real browser can clear — and `webrain_serp` had a
+  browser attached or launchable and still gave up, so `engine=yandex` came back `source:
+  duckduckgo` in 1.4 s while the user had already solved the captcha in their own Chrome. The
+  MCP path now forces `fallback: false` on the first HTTP attempt (otherwise `fallback_chain`
+  answered from DuckDuckGo and the retry never fired), and on an empty/refused result falls
+  into the same guest-browser flow google uses. Verified through the built MCP server with the
+  caller's warm profile: `engine=yandex` → `source: yandex`, 5 rows, 2.3 s, and the debug log
+  shows `HTTP SERP was empty or refused; retrying in a browser`. `baidu` → `source: baidu`,
+  2 rows, 15.8 s. A hard wall still ends in the fallback (one measured run: yandex re-wall,
+  25.5 s of browser retries, `source: duckduckgo`).
+- **A skipped engine now says why.** `auto`'s primary loop threw the error away (`Err(_)` →
+  just the engine name) and its fill loop hard-coded `(challenged)` for every failure, so a
+  DNS error or a 500 read as a captcha; `specific_engine` flattened a browser navigation
+  failure to "empty" through `unwrap_or_default`, and a refused `BRAVE_API_KEY` was invisible.
+  All four now carry the real reason in `skipped`, and the browser failure is prepended to the
+  fallback's notes so a rescued query still explains what went wrong.
+- **`engine=auto` fuses its engines instead of concatenating them.** The merge was
+  `merged.extend(rs)` in arrival order and `dedupe_cap` took the first `limit`, so whichever
+  engine answered first filled the reply and every later engine's rows were discarded — while
+  `per_engine` still reported them as delivered. `auto` now keeps each engine's list and fuses
+  them with Reciprocal Rank Fusion (`Σ 1/(60 + rank)`, Cormack et al., SIGIR 2009): agreement
+  across engines outranks any single engine's favourite, the surviving row is the best-ranked
+  copy (title included), and ties break on rank then first appearance so the order is
+  deterministic. One host may take at most two rows before other hosts get the slot (a farm
+  cannot own the reply), and any slot the cap leaves empty is filled from the skipped rows in
+  the same score order, so the reply is never shortened. Equal engine weights are deliberate —
+  no per-engine quality data is measured yet.
+- **Result identity is canonical, so `?v=` pages stop collapsing into one row.** `dedupe_key`
+  was host+path with the query dropped: `watch?v=1` and `watch?v=2` were one result, while
+  `amp.example.com`, `m.example.com` and `/amp/` were three (three votes in the fusion). It now
+  folds host/path case, `www.`/`amp.`/`m.`, a trailing `/` and `/amp`, drops `?amp=1`, strips
+  campaign parameters (`utm_*`, `gclid`, `fbclid`, `msclkid`, `yclid`, `igshid`, `mc_cid`,
+  `mc_eid`), and keeps + sorts the remaining query. End-to-end on `engine=auto`, `limit=15`:
+  11 duckduckgo + 3 bing + 15 yahoo rows fused to 15 unique results in 8.2 s.
+
 
 - **docs/skills: real-browser proxy egress guidance, plus a Lightpanda proxy path.**
   Added `skills/webrain/references/proxies.md` (and linked it from the skill router)
@@ -71,6 +138,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`RUSTFLAGS="-C target-cpu=native"`). There is nothing hand-vectorisable in the
   crate anyway — extraction is serde_json/regex, and the heavy work (parse, layout,
   paint) happens inside Chrome, out of process.
+
+### Fixed
+
+- **Google ads are no longer parsed as organic results.** `div[data-hveid]` is a container the
+  ad blocks share with organic rows, so a paid result could be emitted with a fabricated URL from
+  its `<cite>` line and ranked like any other. Two layout-stable signals now drop a block before
+  extraction: the "Sponsored" badge as the block's first text (windowed to 24 chars, so an organic
+  snippet that merely mentions the word survives) and an `/aclk` / `googleadservices.com` /
+  `/pagead/` link. Covered by a fixture with an ad-only block, an ad-href block and an organic
+  block that mentions "sponsored" — one result survives. Live check on the same query: 10 organic
+  rows, unchanged titles, so the filter costs no real results.
+- **`webrain_serp`'s schema now declares `http`.** The argument was already read by
+  `serp_from_args` (`http_only`: never touch a browser, no guest launch), but it was missing from
+  the inputSchema — a schema-validating client could not reach it.
+- **Crawl: three wrong paths, all of which lost work or politeness.** (1) The deadline was
+  checked AFTER `pop`, and `pop` marks the URL visited — so a crawl that ran out of wall clock
+  lost one frontier URL per run, never fetched and never resumed, while the comment above it
+  claimed the opposite; the check now runs before the pop. (2) `crawl_http` (`http_only`) fetched
+  ONE robots.txt — the seed's — and applied it to every URL, so a `--no-same-domain` crawl obeyed
+  the wrong host's rules and never read the origin it was actually fetching; the policy is now
+  per-origin at claim time, with that origin's `Crawl-delay` as the politeness floor instead of a
+  bare `delay_ms`. (3) The browser crawl slept the politeness floor BEFORE the fetch and then
+  again AFTER it when autothrottle was off, so `--delay 500` behaved like 1000 ms per request and
+  halved every requested rate; the post-page sleep is gone (the pre-delay is the floor).
+- **`webrain_batch` no longer returns a challenge page as content.** `run_on_tab` navigated,
+  extracted and built a row with `error: null` — the only `detect_antibot` call in
+  `engines.rs` was the crawl path — so a Cloudflare/Turnstile/captcha interstitial came back
+  as a successful row whose text read like a page, and every downstream consumer (an LLM
+  included) trusted it. The batch path classifies title+text with the same detector and fails
+  the attempt instead, which routes it through `retry`/`retry_on` and lands as
+  `error: "challenge: cloudflare_challenge"` (AGENTS.md rule 4). The verdict uses the new
+  strong-marker-only `detect_antibot_strong`, because it fails a whole ROW: a docs page that
+  quotes "403 Forbidden" and "access denied" still scrapes. Measured on two local `file://`
+  pages through Chrome 158 — the interstitial row reports `errors: 1` and
+  `error: "challenge: cloudflare_challenge"`, the docs row `error: null`.
+- **engines/docs: Lightpanda 1.0.7 parallel tabs, and the heavy-page scaling trap.**
+  The docs and code comments still described every Lightpanda build as single-target
+  (`TargetAlreadyLoaded`), but 1.0.7 accepts multiple tabs on one connection. Measured
+  on 8 example.com pages: 1 tab 2.15 s vs 4 tabs 0.36 s. On heavy same-origin Akis
+  pages measured through DSH MCP/WSL, 4 CDP connections took **22.2 s** and 6 took
+  **21.6 s** (50/50, 0 errors): connections help, but the heavy workload is
+  CPU/origin-bound, so the sixth lane is marginal. `webrain_batch` already probes
+  and reports the real capability; the claims now match it, and the docs say to use
+  connections for heavy work and tabs for light work.
 
 ## [0.23.0] - 2026-12-05
 

@@ -492,6 +492,26 @@ fn bing_target(href: &str) -> Option<String> {
     None
 }
 
+/// A paid result's link: Google routes ad clicks through `/aclk` and the ad
+/// network's own hosts. Organic rows never do, so this is the precise test —
+/// a title that merely begins with "Sponsored" is caught by the block badge,
+/// and a block carrying neither stays organic.
+fn is_ad_href(href: &str) -> bool {
+    let h = href.to_ascii_lowercase();
+    h.contains("/aclk?")
+        || h.contains("googleadservices.com")
+        || h.contains("/pagead/aclk")
+        || h.starts_with("/pagead/")
+}
+
+/// The "Sponsored" badge, which Google renders as the block's first text.
+/// Windowed to the first 24 chars so an organic snippet that merely mentions
+/// the word still parses.
+fn is_sponsored_block(block_text: &str) -> bool {
+    let head: String = block_text.trim_start().chars().take(24).collect();
+    head.to_ascii_lowercase().starts_with("sponsored")
+}
+
 fn parse_google(html: &str, limit: usize) -> Vec<SerpResult> {
     let doc = scraper::Html::parse_document(html);
     // Containers: #search .g (classic), div.MjjYud (current), div.g and the
@@ -525,6 +545,15 @@ fn parse_google(html: &str, limit: usize) -> Vec<SerpResult> {
         if out.len() >= limit {
             break;
         }
+        // Ads share these containers, so they are skipped by their own signals
+        // rather than ranked in: Google badges them "Sponsored" as the block's
+        // first text and routes their click through /aclk (ad-network hosts).
+        // Organic rows carry neither — a title that merely STARTS with the word
+        // is still caught by the href check, which is the precise one.
+        let block_text = clean(&el.text().collect::<Vec<_>>().join(" "));
+        if is_sponsored_block(&block_text) {
+            continue;
+        }
         // The organic-result link is the first external <a> whose child h3 holds
         // the title (ad/related links point at google.com internals). Title is
         // the h3 ONLY — never the anchor's full text, which can include an
@@ -535,6 +564,9 @@ fn parse_google(html: &str, limit: usize) -> Vec<SerpResult> {
             let Some(href) = a.value().attr("href") else {
                 continue;
             };
+            if is_ad_href(href) {
+                continue;
+            }
             let Some(t) = a
                 .select(&h3_sel)
                 .next()
@@ -588,8 +620,7 @@ fn parse_google(html: &str, limit: usize) -> Vec<SerpResult> {
     out
 }
 
-/// Resolve a Google result href to an absolute https:// URL.
-/// Google organic links are `/url?q=<urlencoded target>` redirects (decode the
+/// Resolve a Google result href to an absolute https:// URL./// Google organic links are `/url?q=<urlencoded target>` redirects (decode the
 /// real URL) or relative `/...` (prefix the google origin); plain absolute
 /// http(s) links pass through via normalize_url.
 fn google_href(href: &str) -> String {
@@ -1000,17 +1031,156 @@ fn domain(url: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Dedupe key: lowercase host + path (query/fragment ignored — same page).
+/// Campaign/referral parameters that never identify a document. Dropped before
+/// clustering, so `?utm_source=x` and the bare URL are one result.
+const TRACKING_PARAMS: &[&str] = &[
+    "utm_source",
+    "utm_medium",
+    "utm_campaign",
+    "utm_term",
+    "utm_content",
+    "gclid",
+    "fbclid",
+    "msclkid",
+    "yclid",
+    "igshid",
+    "mc_cid",
+    "mc_eid",
+];
+
+/// Dedupe/cluster key: canonical host + path + the query that DEFINES the page.
+///
+/// Host and path are folded (case, `www.`, trailing `/`, `/amp`, and the
+/// `amp.`/`m.` twins) and tracking parameters are stripped — but a remaining
+/// query is kept and sorted. Dropping it entirely (the previous behaviour)
+/// over-merged `?v=`/`?id=`/`?p=` pages into one row, while `amp.example.com`,
+/// `m.example.com` and `/amp/` under-merged and double-voted in the fusion.
 fn dedupe_key(url: &str) -> String {
-    match Url::parse(url) {
-        Ok(u) => {
-            let host = u.host_str().unwrap_or("").to_lowercase();
-            let host = host.strip_prefix("www.").unwrap_or(&host).to_string();
-            let path = u.path().trim_end_matches('/').to_string();
-            format!("{host}{path}")
+    let Ok(u) = Url::parse(url) else {
+        return url.trim_end_matches('/').to_lowercase();
+    };
+    let mut host = u.host_str().unwrap_or("").to_ascii_lowercase();
+    // One prefix only: `m.www.example.com` is not a real mobile twin.
+    for p in ["www.", "amp.", "m."] {
+        if let Some(rest) = host.strip_prefix(p) {
+            host = rest.to_string();
+            break;
         }
-        Err(_) => url.to_lowercase(),
     }
+    let mut path = u.path().trim_end_matches('/').to_string();
+    for suffix in ["/amp", "/amp.html"] {
+        if let Some(p) = path.strip_suffix(suffix) {
+            path = p.to_string();
+        }
+    }
+    let mut qs: Vec<String> = u
+        .query_pairs()
+        .filter(|(k, v)| {
+            let k = k.to_ascii_lowercase();
+            !TRACKING_PARAMS.contains(&k.as_str()) && !(k == "amp" && v == "1")
+        })
+        .map(|(k, v)| format!("{}={v}", k.to_ascii_lowercase()))
+        .collect();
+    qs.sort();
+    let mut key = format!("{host}{path}");
+    if !qs.is_empty() {
+        key.push('?');
+        key.push_str(&qs.join("&"));
+    }
+    key
+}
+
+/// Reciprocal Rank Fusion constant (Cormack et al., SIGIR 2009 use 60).
+const RRF_K: f64 = 60.0;
+
+/// How many rows one host may take before the rest of the reply is filled from
+/// other hosts. Two is the smallest number that still lets a same-site pair
+/// (a docs page plus its reference) through; a lone SEO farm loses the reply.
+const MAX_PER_HOST: usize = 2;
+
+/// Fuse per-engine result lists with Reciprocal Rank Fusion —
+/// `score(d) = Σ_e 1 / (60 + rank_e(d))`, ranks 1-based within each engine.
+///
+/// Rank-only on purpose: an engine that returns 100 rows cannot outvote one
+/// that returned 10, and a page several engines agree on outranks any single
+/// engine's favourite. The reply keeps the BEST-RANKED copy of a cluster (a
+/// rank-9 title must not stand in for the page ranked 1 elsewhere); ties break
+/// on that rank, then on first appearance, so the output is deterministic.
+///
+/// Engine weights are deliberately absent: no per-engine quality data is
+/// measured yet, and equal weights are the honest default — add w_e only with
+/// evidence.
+fn fuse_rrf(per_engine: Vec<(String, Vec<SerpResult>)>, limit: usize) -> Vec<SerpResult> {
+    struct Cluster {
+        score: f64,
+        best_rank: usize,
+        first_seen: usize,
+        row: SerpResult,
+    }
+    let mut order: Vec<String> = Vec::new();
+    let mut map: std::collections::HashMap<String, Cluster> = Default::default();
+    for (_engine, rows) in &per_engine {
+        for (i, r) in rows.iter().enumerate() {
+            let rank = i + 1;
+            let key = dedupe_key(&r.url);
+            let score = 1.0 / (RRF_K + rank as f64);
+            match map.get_mut(&key) {
+                Some(c) => {
+                    c.score += score;
+                    if rank < c.best_rank {
+                        c.best_rank = rank;
+                        c.row = r.clone();
+                    }
+                }
+                None => {
+                    order.push(key.clone());
+                    map.insert(
+                        key,
+                        Cluster {
+                            score,
+                            best_rank: rank,
+                            first_seen: order.len() - 1,
+                            row: r.clone(),
+                        },
+                    );
+                }
+            }
+        }
+    }
+    let mut clusters: Vec<Cluster> = order.into_iter().filter_map(|k| map.remove(&k)).collect();
+    clusters.sort_by(|a, b| {
+        b.score
+            .total_cmp(&a.score)
+            .then(a.best_rank.cmp(&b.best_rank))
+            .then(a.first_seen.cmp(&b.first_seen))
+    });
+    // Host diversity, then top up: one SEO farm's five pages must not own the
+    // reply, but a query that legitimately has five answers on one host (docs,
+    // a repo) must still return them — so the cap decides the ORDER of the
+    // selection, and any slot it leaves empty is filled from the skipped rows in
+    // the same score order.
+    let mut picked: Vec<SerpResult> = Vec::new();
+    let mut hosts: std::collections::HashMap<String, usize> = Default::default();
+    let mut overflow: Vec<SerpResult> = Vec::new();
+    for c in clusters {
+        // An unparseable URL has no host; key it by itself so a few malformed
+        // rows cannot share one bucket and cap each other.
+        let host = match domain(&c.row.url) {
+            h if h.is_empty() => c.row.url.clone(),
+            h => h,
+        };
+        let seen = hosts.entry(host).or_insert(0);
+        if *seen < MAX_PER_HOST {
+            *seen += 1;
+            picked.push(c.row);
+        } else {
+            overflow.push(c.row);
+        }
+    }
+    picked.extend(overflow);
+    picked.truncate(limit);
+    renumber(&mut picked);
+    picked
 }
 
 /// Renumber positions 1..N in place. Every path that filters or merges results
@@ -1216,6 +1386,21 @@ async fn http_search_page(
 /// clean IPs). Stops the moment a page adds zero new unique results — engines
 /// on a GeoIP-locked IP often serve the same page every time, so this never
 /// burns requests on repeats. Positions are renumbered 1-based after the merge.
+/// Where the next HTTP page starts.
+///
+/// Most engines take a RESULT offset (`ddg s`, bing `first`, baidu `pn`), so the
+/// honest stride is what the page delivered — 7 rows means the next page starts
+/// at 7. yandex is the exception: its `p` is a 0-based PAGE index, so advancing
+/// to 7 re-serves page 0, then 14 jumps into page 1 — the same rows twice, and
+/// the page's tail skipped. It advances to the page boundary instead.
+fn next_offset(engine: &str, offset: usize, delivered: usize) -> usize {
+    if engine == "yandex" {
+        (offset / 10 + 1) * 10
+    } else {
+        offset + delivered
+    }
+}
+
 async fn http_search(engine: &str, opts: &SerpOpts) -> anyhow::Result<Vec<SerpResult>> {
     let mut all: Vec<SerpResult> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
@@ -1260,7 +1445,7 @@ async fn http_search(engine: &str, opts: &SerpOpts) -> anyhow::Result<Vec<SerpRe
         }
         // Advance by what the page actually gave us: engines serve 10-30/page,
         // so a guessed stride either skips results or re-reads the same page.
-        offset += delivered;
+        offset = next_offset(engine, offset, delivered);
         if all.len() >= opts.limit {
             break;
         }
@@ -1482,6 +1667,61 @@ async fn browser_search<B: BrowserBackend>(
     ))
 }
 
+/// `browser_search` in its OWN tab — the parallel-engine path.
+///
+/// A background tab cannot receive trusted mouse/scroll input, so this skips the
+/// human-like pre-interaction; it targets engines whose SERP is server-rendered
+/// (brave, baidu, yandex). Google deliberately stays on the active-tab path:
+/// it walls simultaneous /search requests from one browser (measured 12 vs 30
+/// rows). Same pagination, parse, dedupe and relevance gate as the active-tab
+/// path, so a parallel row is not a different kind of row.
+async fn browser_search_on_tab<B: BrowserBackend>(
+    backend: &B,
+    engine: &str,
+    opts: &SerpOpts,
+) -> anyhow::Result<Vec<SerpResult>> {
+    let tab = backend.open_tab("about:blank").await?;
+    let out = async {
+        let mut all: Vec<SerpResult> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        for page in opts.page..opts.page + browser_pages(engine, opts.limit) {
+            let off = if engine == "brave" { page } else { page * 10 };
+            let url = engine_url(
+                engine,
+                &opts.query,
+                off,
+                opts.safe,
+                opts.region.as_deref(),
+                opts.limit,
+            )?;
+            backend.navigate_tab(&tab, &url).await?;
+            wait_for_results_on(backend, &tab, engine).await?;
+            let html = backend.html_tab(&tab).await?;
+            let rs = filter_relevant(
+                dedupe_cap(parse_results(engine, &html, opts.limit), opts.limit),
+                &opts.query,
+            );
+            let mut fresh = 0usize;
+            for r in rs {
+                if seen.insert(dedupe_key(&r.url)) {
+                    all.push(r);
+                    fresh += 1;
+                }
+            }
+            tracing::debug!(engine, page, fresh, total = all.len(), "serp tab page");
+            if all.len() >= opts.limit || fresh == 0 {
+                break;
+            }
+        }
+        renumber(&mut all);
+        all.truncate(opts.limit);
+        Ok::<_, anyhow::Error>(all)
+    }
+    .await;
+    let _ = backend.close_tab(&tab).await;
+    out
+}
+
 /// Wait (bounded) for an engine's results container to render before parsing,
 /// so we never parse a consent wall / JS shell / still-loading page. Times out
 /// quietly — the caller parses whatever rendered (often 0 results → fallback).
@@ -1496,14 +1736,8 @@ async fn wait_for_results<B: BrowserBackend>(backend: &B, engine: &str) -> anyho
         tokio::time::sleep(Duration::from_millis(1200)).await;
         return Ok(());
     }
-    let sel = match engine {
-        "duckduckgo" => ".result",
-        "bing" => "li.b_algo",
-        "brave" => ".snippet",
-        "baidu" => "#content_left div.result",
-        "yahoo" => "div.dd.algo",
-        "yandex" => "li.serp-item, .serp-item",
-        _ => return Ok(()),
+    let Some(sel) = results_selector(engine) else {
+        return Ok(());
     };
     let js = format!(
         "(document.querySelectorAll({sel}).length > 0)",
@@ -1519,6 +1753,49 @@ async fn wait_for_results<B: BrowserBackend>(backend: &B, engine: &str) -> anyho
         if let Ok(v) = backend.evaluate(&js).await {
             let ok = v.as_bool().unwrap_or(false) || v.as_str() == Some("true");
             if ok {
+                return Ok(());
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    Ok(())
+}
+
+/// The results selector whose appearance means "this SERP rendered", or `None`
+/// for google (fixed beat, no page-JS). Shared by the active-tab wait and the
+/// per-tab one so the two paths cannot drift.
+fn results_selector(engine: &str) -> Option<&'static str> {
+    match engine {
+        "duckduckgo" => Some(".result"),
+        "bing" => Some("li.b_algo"),
+        "brave" => Some(".snippet"),
+        "baidu" => Some("#content_left div.result"),
+        "yahoo" => Some("div.dd.algo"),
+        "yandex" => Some("li.serp-item, .serp-item"),
+        _ => None,
+    }
+}
+
+/// `wait_for_results` in a specific tab (the parallel path).
+async fn wait_for_results_on<B: BrowserBackend>(
+    backend: &B,
+    tab: &str,
+    engine: &str,
+) -> anyhow::Result<()> {
+    if engine == "google" {
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        return Ok(());
+    }
+    let Some(sel) = results_selector(engine) else {
+        return Ok(());
+    };
+    let js = format!(
+        "(document.querySelectorAll({sel}).length > 0)",
+        sel = serde_json::to_string(sel)?
+    );
+    for _ in 0..70 {
+        if let Ok(v) = backend.eval_tab(tab, &js).await {
+            if v.as_bool().unwrap_or(false) || v.as_str() == Some("true") {
                 return Ok(());
             }
         }
@@ -1554,7 +1831,10 @@ fn serpapi_params(engine: &str, opts: &SerpOpts) -> Option<Vec<(&'static str, St
     let region = opts.region.as_deref().unwrap_or("us-en");
     let (cc, lang) = region.split_once('-').unwrap_or(("us", "en"));
     let limit = opts.limit.clamp(1, 100);
-    let off = opts.page * limit;
+    // `--page N` skips N pages' worth of results, and this API reports pages of
+    // ~10 regardless of `num` — the old `page * limit` asked for page 1 at
+    // limit=25 as offset 25, which skipped 15 rows the caller never saw.
+    let off = opts.page * 10;
     let mut p: Vec<(&'static str, String)> = Vec::new();
     match engine {
         "google" => {
@@ -2028,12 +2308,12 @@ async fn specific_engine<B: BrowserBackend>(
     // reply can say why instead of looking like "this engine had nothing".
     let serpapi = serpapi_ready(engine, opts);
     let serpapi_first = serpapi && opts.limit > 10;
-    let mut serpapi_note: Vec<String> = Vec::new();
+    let mut notes: Vec<String> = Vec::new();
     if serpapi_first {
         match serpapi_search(engine, opts).await {
             Ok(rs) if !rs.is_empty() => return Ok((rs, Vec::new(), engine.to_string())),
             Ok(_) => {}
-            Err(err) => serpapi_note.push(format!("{engine} (serpapi: {err})")),
+            Err(err) => notes.push(format!("{engine} (serpapi: {err})")),
         }
     }
     // Google is JS-gated over plain HTTP (consent/JS shell → zero results), so
@@ -2056,6 +2336,11 @@ async fn specific_engine<B: BrowserBackend>(
         // attempts (minutes) re-fetching the same empty page.
         let wall_js = "location.href.indexOf('/sorry') >= 0 || /unusual traffic|not a robot|captcha|not a bot|did not match any documents|reset search tools/i.test(location.href + ' ' + (document.body ? document.body.innerText : ''))";
         let mut walls = 0u32;
+        // A navigation failure (tab crashed, target detached, timeout) used to be
+        // flattened to "empty" by `unwrap_or_default`, so a broken browser read as
+        // "google has nothing for this query". Keep the reason and let the reply
+        // name it.
+        let mut browser_err: Option<String> = None;
         // bing: ONE browser attempt. An empty bing page usually means "no
         // results for this query/IP", not a transient wall (the HTTP fallback
         // retries those) — so don't burn the 4×~25s google/brave wall-clearing
@@ -2071,9 +2356,16 @@ async fn specific_engine<B: BrowserBackend>(
                     let _ = b.activate_tab(&id).await;
                 }
             }
-            let rs = browser_search(b, engine, opts).await.unwrap_or_default();
-            if !rs.is_empty() {
-                return Ok((rs, Vec::new(), engine.to_string()));
+            match browser_search(b, engine, opts).await {
+                Ok(rs) => {
+                    if !rs.is_empty() {
+                        return Ok((rs, Vec::new(), engine.to_string()));
+                    }
+                }
+                Err(err) => {
+                    tracing::debug!(engine, %err, "browser search failed");
+                    browser_err = Some(err.to_string());
+                }
             }
             let walled = b
                 .evaluate(wall_js)
@@ -2090,6 +2382,12 @@ async fn specific_engine<B: BrowserBackend>(
                 tokio::time::sleep(Duration::from_secs(if attempt == 0 { 10 } else { 3 })).await;
             }
         }
+        // The browser is the only path that can answer google/brave, so a failure
+        // here is the reason the reply has no rows — name it in `skipped` instead
+        // of leaving a bare "empty" (the chain below may still rescue the query).
+        if let Some(e) = browser_err {
+            notes.push(format!("{engine} (browser: {e})"));
+        }
     }
     // serpapi as a post-browser fallback (only when it wasn't tried first AND
     // fallback is enabled — an explicit --no-fallback must not silently get
@@ -2099,13 +2397,13 @@ async fn specific_engine<B: BrowserBackend>(
         match serpapi_search(engine, opts).await {
             Ok(rs) if !rs.is_empty() => return Ok((rs, Vec::new(), engine.to_string())),
             Ok(_) => {}
-            Err(err) => serpapi_note.push(format!("{engine} (serpapi: {err})")),
+            Err(err) => notes.push(format!("{engine} (serpapi: {err})")),
         }
     }
     // Attach any provider refusal to whatever the chain ends up reporting, so
     // "0 results" never hides a rejected key.
     let with_note = |(rs, mut sk, src): (Vec<SerpResult>, Vec<String>, String)| {
-        sk.splice(0..0, serpapi_note.iter().cloned());
+        sk.splice(0..0, notes.iter().cloned());
         (rs, sk, src)
     };
     // Engines that answer over plain HTTP but are NOT browser-first (yahoo,
@@ -2213,11 +2511,13 @@ pub async fn serp_search<B: BrowserBackend>(
 
     let (results, skipped, per_engine, source) = match engine.as_str() {
         // auto: fire the no-browser engines (duckduckgo, bing) concurrently over
-        // HTTP, then merge + relevance-filter + dedupe + cap. When a CDP backend
-        // is attached, google/brave ALSO render in the browser (sequentially —
-        // one active tab, and Google walls simultaneous /search requests) and
-        // join the merge; without one they're reported skipped, never
-        // HTTP-polled pointlessly.
+        // HTTP, then fuse every engine's list with Reciprocal Rank Fusion and cap
+        // (see `fuse_rrf` — arrival order used to decide, so whichever engine
+        // answered first filled the limit and the rest were discarded). When a
+        // CDP backend is attached, google/brave ALSO render in the browser
+        // (sequentially — one active tab, and Google walls simultaneous /search
+        // requests) and join the fusion; without one they're reported skipped,
+        // never HTTP-polled pointlessly.
         "auto" => {
             let mut per_engine: Vec<SerpEngineReport> = Vec::new();
             let mut skipped: Vec<String> = Vec::new();
@@ -2225,20 +2525,29 @@ pub async fn serp_search<B: BrowserBackend>(
                 AUTO_HTTP_ENGINES.iter().map(|e| http_search(e, opts)),
             )
             .await;
-            let mut merged: Vec<SerpResult> = Vec::new();
+            // Rows are kept PER ENGINE and fused at the end, so the ordering is
+            // RRF over all of them rather than "whichever engine answered first
+            // fills the cap" (which discarded every later engine's rows).
+            let mut got = 0usize;
+            let mut ranked: Vec<(String, Vec<SerpResult>)> = Vec::new();
             for (e, o) in AUTO_HTTP_ENGINES.iter().zip(http_outcomes) {
                 match o {
                     Ok(rs) => {
                         let count = rs.len();
-                        merged.extend(rs);
+                        got += count;
+                        if count > 0 {
+                            ranked.push(((*e).to_string(), rs));
+                        }
                         per_engine.push(SerpEngineReport {
                             engine: (*e).to_string(),
                             status: if count > 0 { "ok" } else { "empty" }.to_string(),
                             count,
                         });
                     }
-                    Err(_) => {
-                        skipped.push((*e).to_string());
+                    Err(err) => {
+                        // Say WHY (challenge? DNS? flush?) — a bare engine name in
+                        // `skipped` reads as "this engine had nothing".
+                        skipped.push(format!("{e} ({err})"));
                         per_engine.push(SerpEngineReport {
                             engine: (*e).to_string(),
                             status: "skipped".to_string(),
@@ -2251,12 +2560,13 @@ pub async fn serp_search<B: BrowserBackend>(
             // the only way to reach a deep limit without a browser. Gated like
             // serpapi (deep requests only) and inert without BRAVE_API_KEY.
             let mut brave_api_used = false;
-            if opts.limit > 20 && merged.len() < opts.limit {
+            if opts.limit > 20 && got < opts.limit {
                 let rs = brave_api_search(opts).await.unwrap_or_default();
                 if !rs.is_empty() {
                     brave_api_used = true;
                     let count = rs.len();
-                    merged.extend(rs);
+                    got += count;
+                    ranked.push(("brave".to_string(), rs));
                     per_engine.push(SerpEngineReport {
                         engine: "brave".to_string(),
                         status: "ok".to_string(),
@@ -2270,10 +2580,10 @@ pub async fn serp_search<B: BrowserBackend>(
             // browser join is capped at one page per engine and serpapi needs a
             // key, so a 50-result ask silently came back at 25.
             for e in AUTO_FILL_ENGINES {
-                if merged.len() >= opts.limit {
+                if got >= opts.limit {
                     break;
                 }
-                let need = opts.limit - merged.len();
+                let need = opts.limit - got;
                 // baidu and yandex get ONE page (10): baidu's SERP is 1.1 MB per
                 // page and starts challenging after a few requests, and yandex is
                 // walled outright on datacenter IPs — paging either is wasted
@@ -2294,7 +2604,10 @@ pub async fn serp_search<B: BrowserBackend>(
                 match http_search(e, &sub).await {
                     Ok(rs) => {
                         let count = rs.len();
-                        merged.extend(rs);
+                        got += count;
+                        if count > 0 {
+                            ranked.push((e.to_string(), rs));
+                        }
                         per_engine.push(SerpEngineReport {
                             engine: e.to_string(),
                             status: if count > 0 { "ok" } else { "empty" }.to_string(),
@@ -2304,7 +2617,10 @@ pub async fn serp_search<B: BrowserBackend>(
                     Err(err) => {
                         // A wall, not an empty engine — keep the reason visible.
                         tracing::debug!(engine = e, %err, "auto fill skipped");
-                        skipped.push(format!("{e} (challenged)"));
+                        // Not always a challenge: a connect timeout or a 500 read
+                        // as "challenged" here before, which sent the reader looking
+                        // for the wrong cause.
+                        skipped.push(format!("{e} ({err})"));
                         per_engine.push(SerpEngineReport {
                             engine: e.to_string(),
                             status: "skipped".to_string(),
@@ -2316,32 +2632,71 @@ pub async fn serp_search<B: BrowserBackend>(
             // Browser renders cost ~20s each and are only worth paying for while
             // the reply is still SHORT — an unconditional join burned ~40s
             // rendering results a default (limit=10) search already had.
-            let short = merged.len() < opts.limit;
+            let short = got < opts.limit;
             if let Some(b) = backend.filter(|_| !opts.http_only) {
-                // SEQUENTIAL, not concurrent: browser_search drives the ONE
-                // active tab/session of the shared CDP backend, and Google walls
-                // simultaneous /search requests from one browser (the codebase
-                // measured fewer results with parallel tabs). Two interleaved
-                // browser flows would race the same tab. The HTTP engines above
-                // stay in parallel — only the browser join is serialized.
-                for e in AUTO_BROWSER_ENGINES {
-                    // Re-checked per engine rather than once before the loop: a
-                    // google render that already filled the limit still paid for
-                    // the brave render behind it (~20 s each). The count is
-                    // pre-dedupe, so this can only skip work, never truncate.
-                    if merged.len() >= opts.limit || (brave_api_used && e == "brave") {
-                        continue;
+                // Both engines at ONCE, each in its own tab. Google included: it
+                // used to stay on the active tab, but mixing one active-tab render
+                // with a tab render on the same backend stalled google past the
+                // 20 s cap (measured: `google=skipped`, brave fine, 30 s). No
+                // active-tab use in this tier means no shared-state race.
+                //
+                // A backend that cannot open a second tab (obscura/lightpanda
+                // single-target builds) keeps the OLD sequential active-tab loop —
+                // racing two engines on the one tab would be worse than slow.
+                let top_up = SerpOpts {
+                    limit: opts.limit.min(SERP_AUTO_PAGE),
+                    ..opts.clone()
+                };
+                let eligible: Vec<&str> = AUTO_BROWSER_ENGINES
+                    .iter()
+                    .copied()
+                    .filter(|e| !(brave_api_used && *e == "brave"))
+                    .collect();
+                let multi = b.multi_tab();
+                let results = if multi {
+                    let runs = eligible.iter().map(|e| {
+                        let top = top_up.clone();
+                        let e = *e;
+                        async move {
+                            let t0 = std::time::Instant::now();
+                            let r = tokio::time::timeout(
+                                SERP_BROWSER_CAP,
+                                browser_search_on_tab(b, e, &top),
+                            )
+                            .await;
+                            tracing::debug!(
+                                engine = e,
+                                ms = t0.elapsed().as_millis(),
+                                "serp browser engine (tab)"
+                            );
+                            (e, r)
+                        }
+                    });
+                    futures_util::future::join_all(runs).await
+                } else {
+                    let mut out = Vec::new();
+                    for e in eligible {
+                        let t0 = std::time::Instant::now();
+                        let r =
+                            tokio::time::timeout(SERP_BROWSER_CAP, browser_search(b, e, &top_up))
+                                .await;
+                        tracing::debug!(
+                            engine = e,
+                            ms = t0.elapsed().as_millis(),
+                            "serp browser engine (active tab)"
+                        );
+                        out.push((e, r));
                     }
-                    let top_up = SerpOpts {
-                        limit: opts.limit.min(SERP_AUTO_PAGE),
-                        ..opts.clone()
-                    };
-                    match tokio::time::timeout(SERP_BROWSER_CAP, browser_search(b, e, &top_up))
-                        .await
-                    {
+                    out
+                };
+                for (e, r) in results {
+                    match r {
                         Ok(Ok(rs)) => {
                             let count = rs.len();
-                            merged.extend(rs);
+                            got += count;
+                            if count > 0 {
+                                ranked.push((e.to_string(), rs));
+                            }
                             per_engine.push(SerpEngineReport {
                                 engine: e.to_string(),
                                 status: if count > 0 { "ok" } else { "empty" }.to_string(),
@@ -2391,14 +2746,14 @@ pub async fn serp_search<B: BrowserBackend>(
                 .unwrap_or(false);
             if serpapi_keyed {
                 for e in SERPAPI_AUTO_FILL {
-                    if merged.len() >= opts.limit {
+                    if got >= opts.limit {
                         break;
                     }
                     if !serpapi_ready(e, opts) {
                         continue;
                     }
                     // Ask only for what is still missing.
-                    let need = (opts.limit - merged.len()).max(10);
+                    let need = (opts.limit - got).max(10);
                     let part = SerpOpts {
                         limit: need,
                         ..opts.clone()
@@ -2406,7 +2761,8 @@ pub async fn serp_search<B: BrowserBackend>(
                     match serpapi_search(e, &part).await {
                         Ok(rs) if !rs.is_empty() => {
                             let count = rs.len();
-                            merged.extend(rs);
+                            got += count;
+                            ranked.push((e.to_string(), rs));
                             per_engine.push(SerpEngineReport {
                                 engine: e.to_string(),
                                 status: "ok".to_string(),
@@ -2440,19 +2796,30 @@ pub async fn serp_search<B: BrowserBackend>(
             }
             // Every provider already relevance-filtered its own results
             // (http_search per page, brave_api_search, browser_search), so the
-            // merge only needs dedupe + cap — filtering again parsed every URL
-            // twice for nothing.
+            // fusion only has to cluster + rank + cap — filtering again parsed
+            // every URL twice for nothing.
             (
-                dedupe_cap(merged, opts.limit),
+                fuse_rrf(ranked, opts.limit),
                 skipped,
                 per_engine,
-                String::new(), // auto = merged aggregate, no single source
+                String::new(), // auto = fused aggregate, no single source
             )
         }
         "brave" => {
             // Keyed API first — it needs NO browser (only the HTML path does) and
             // returns typed JSON, so a BRAVE_API_KEY makes brave work headless.
-            let mut rs = brave_api_search(opts).await.unwrap_or_default();
+            // A refused key / exhausted quota is remembered: it used to look
+            // exactly like "brave returned nothing".
+            let mut brave_note: Option<String> = None;
+            let mut rs = match brave_api_search(opts).await {
+                Ok(rs) => rs,
+                Err(err) => {
+                    if std::env::var("BRAVE_API_KEY").is_ok_and(|k| !k.trim().is_empty()) {
+                        brave_note = Some(format!("brave (api: {err})"));
+                    }
+                    Vec::new()
+                }
+            };
             if rs.is_empty() {
                 match backend {
                     Some(b) => rs = browser_search(b, "brave", opts).await?,
@@ -2477,11 +2844,14 @@ pub async fn serp_search<B: BrowserBackend>(
             // `backend` is withheld on purpose: brave's own browser render just
             // failed, and the chain's last step is exactly that render again (the
             // 22 s walled attempt in the log was followed by another one).
-            let (rs, skipped, source) = if rs.is_empty() && opts.fallback {
+            let (rs, mut skipped, source) = if rs.is_empty() && opts.fallback {
                 fallback_chain::<B>("brave", opts, None).await
             } else {
                 (rs, Vec::new(), "brave".to_string())
             };
+            if let Some(n) = brave_note {
+                skipped.insert(0, n);
+            }
             let count = rs.len();
             let mut per_engine = vec![SerpEngineReport {
                 engine: if count > 0 {
@@ -2556,6 +2926,209 @@ pub async fn serp_search<B: BrowserBackend>(
         skipped,
         per_engine,
         source,
+    })
+}
+
+/// Does this engine need a rendered page rather than a plain HTTP fetch?
+///
+/// `google` sits in `HTTP_ENGINES` for the FALLBACK chain (it is a valid http
+/// target there, it just answers a JS shell), so the set path cannot use list
+/// membership to decide — a `--engines google` that went down the HTTP branch
+/// returned zero rows in 4.6 s.
+fn browser_engine(engine: &str) -> bool {
+    matches!(engine, "google" | "brave")
+}
+
+/// One query across an explicit SET of engines, at the same time, fused with RRF.
+///
+/// `auto` is a fixed ladder (its HTTP pair, then top-ups, then a browser join);
+/// this runs the caller's own list — `["google","brave","yahoo"]` hits all three
+/// now. HTTP engines share the pooled agent and run concurrently; browser engines
+/// each get their own tab when the backend can address one, and run concurrently
+/// with the HTTP set. The answers are merged by the same `fuse_rrf` the ladder
+/// uses, so a page two engines agree on outranks either one's favourite.
+///
+/// A listed engine that cannot run (no backend for google, a captcha wall) lands
+/// in `skipped` with its reason — never silently missing from the reply.
+pub async fn serp_search_set<B: BrowserBackend>(
+    opts: &SerpOpts,
+    backend: Option<&B>,
+    engines: &[String],
+) -> anyhow::Result<SerpResponse> {
+    let start = Instant::now();
+    let request_id = request_id();
+    let mut per_engine: Vec<SerpEngineReport> = Vec::new();
+    let mut skipped: Vec<String> = Vec::new();
+    let mut ranked: Vec<(String, Vec<SerpResult>)> = Vec::new();
+
+    // Caller order, no duplicates — it is also the reporting order.
+    let mut wanted: Vec<String> = Vec::new();
+    for e in engines {
+        let e = e.trim().to_ascii_lowercase();
+        if !e.is_empty() && !wanted.contains(&e) {
+            wanted.push(e);
+        }
+    }
+    let (http_engines, browser_engines): (Vec<String>, Vec<String>) =
+        wanted.into_iter().partition(|e| !browser_engine(e));
+
+    // HTTP engines: one pooled request each, all at once.
+    let runs = http_engines.iter().map(|e| {
+        let e = e.clone();
+        async move {
+            let r = http_search(&e, opts).await;
+            (e, r)
+        }
+    });
+    for (e, r) in futures_util::future::join_all(runs).await {
+        match r {
+            Ok(rs) => {
+                let count = rs.len();
+                if count > 0 {
+                    ranked.push((e.clone(), rs));
+                }
+                per_engine.push(SerpEngineReport {
+                    engine: e,
+                    status: if count > 0 { "ok" } else { "empty" }.to_string(),
+                    count,
+                });
+            }
+            Err(err) => {
+                // yandex/baidu answer over HTTP until their IP is flagged, then
+                // serve a JS captcha that only a real tab clears (the caller's
+                // solved-cookie profile). Retry there before reporting a wall —
+                // the same rule the single-engine path follows.
+                let retried = if matches!(e.as_str(), "yandex" | "baidu") {
+                    match backend.filter(|_| !opts.http_only) {
+                        Some(b) if b.multi_tab() => {
+                            match tokio::time::timeout(
+                                SERP_BROWSER_CAP,
+                                browser_search_on_tab(b, &e, opts),
+                            )
+                            .await
+                            {
+                                Ok(Ok(rs)) if !rs.is_empty() => Some(rs),
+                                _ => None,
+                            }
+                        }
+                        Some(b) => match browser_search(b, &e, opts).await {
+                            Ok(rs) if !rs.is_empty() => Some(rs),
+                            _ => None,
+                        },
+                        None => None,
+                    }
+                } else {
+                    None
+                };
+                match retried {
+                    Some(rs) => {
+                        let count = rs.len();
+                        ranked.push((e.clone(), rs));
+                        per_engine.push(SerpEngineReport {
+                            engine: e,
+                            status: "ok".to_string(),
+                            count,
+                        });
+                    }
+                    None => {
+                        skipped.push(format!("{e} ({err})"));
+                        per_engine.push(SerpEngineReport {
+                            engine: e,
+                            status: "skipped".to_string(),
+                            count: 0,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    // Browser engines: their own tab when the backend can, else the one active
+    // tab in turn (a single-target backend cannot do better, and racing on it
+    // would be worse than slow).
+    if !browser_engines.is_empty() {
+        match backend.filter(|_| !opts.http_only) {
+            None => {
+                for e in browser_engines {
+                    skipped.push(if opts.http_only {
+                        format!("{e} (http only)")
+                    } else {
+                        format!("{e} (no browser attached)")
+                    });
+                    per_engine.push(SerpEngineReport {
+                        engine: e,
+                        status: "skipped".to_string(),
+                        count: 0,
+                    });
+                }
+            }
+            Some(b) => {
+                let multi = b.multi_tab();
+                let runs = browser_engines.iter().map(|e| {
+                    let e = e.clone();
+                    async move {
+                        let t0 = Instant::now();
+                        let r = if multi {
+                            tokio::time::timeout(
+                                SERP_BROWSER_CAP,
+                                browser_search_on_tab(b, &e, opts),
+                            )
+                            .await
+                        } else {
+                            Ok(browser_search(b, &e, opts).await)
+                        };
+                        tracing::debug!(
+                            engine = %e,
+                            ms = t0.elapsed().as_millis(),
+                            "serp set engine"
+                        );
+                        (e, r)
+                    }
+                });
+                for (e, r) in futures_util::future::join_all(runs).await {
+                    match r {
+                        Ok(Ok(rs)) => {
+                            let count = rs.len();
+                            if count > 0 {
+                                ranked.push((e.clone(), rs));
+                            }
+                            per_engine.push(SerpEngineReport {
+                                engine: e,
+                                status: if count > 0 { "ok" } else { "empty" }.to_string(),
+                                count,
+                            });
+                        }
+                        Ok(Err(err)) => {
+                            skipped.push(format!("{e} ({err})"));
+                            per_engine.push(SerpEngineReport {
+                                engine: e,
+                                status: "skipped".to_string(),
+                                count: 0,
+                            });
+                        }
+                        Err(_) => {
+                            skipped.push(format!("{e} (browser timed out)"));
+                            per_engine.push(SerpEngineReport {
+                                engine: e,
+                                status: "skipped".to_string(),
+                                count: 0,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(SerpResponse {
+        query: opts.query.clone(),
+        engine: "set".to_string(),
+        results: fuse_rrf(ranked, opts.limit),
+        request_id,
+        ms: start.elapsed().as_millis() as u64,
+        skipped,
+        per_engine,
+        source: String::new(),
     })
 }
 
@@ -2873,6 +3446,70 @@ mod tests {
         assert_eq!(google_href(""), "");
     }
 
+    /// An ad block shares the `div[data-hveid]` container with organic rows; it
+    /// must be skipped by its own markers (Sponsored badge, /aclk or pagead
+    /// link), never emitted as a result. Both layouts are covered: the badge
+    /// alone, and the ad href alone.
+    #[test]
+    fn google_ads_are_not_organic_results() {
+        let html = r#"
+        <div id="search">
+          <div data-hveid="CAI" class="g">
+            <span>Sponsored</span>
+            <a href="/aclk?sa=l&ai=x"><h3>Cheap hosting deal</h3></a>
+            <cite>ads.example.com</cite>
+          </div>
+          <div data-hveid="CAE" class="g">
+            <a href="https://example.com/real"><h3>Real result</h3></a>
+            <cite>example.com</cite>
+            <div class="VwiC3b">An organic description that mentions sponsored posts.</div>
+          </div>
+          <div data-hveid="CAM" class="g">
+            <a href="https://www.googleadservices.com/pagead/aclk?x=1"><h3>Another ad</h3></a>
+            <cite>shop.example.com</cite>
+          </div>
+        </div>"#;
+        let rs = parse_google(html, 10);
+        assert_eq!(rs.len(), 1, "only the organic row survives: {rs:?}");
+        assert_eq!(rs[0].url, "https://example.com/real");
+        assert_eq!(rs[0].title, "Real result");
+        // A snippet may CONTAIN the word — only the leading badge counts.
+        assert!(rs[0].snippet.contains("sponsored"));
+    }
+
+    /// yandex pages by PAGE INDEX, so a short page must not become the next
+    /// offset; the result-offset engines must use exactly what was delivered.
+    #[test]
+    fn next_offset_respects_the_engine_page_grid() {
+        assert_eq!(
+            next_offset("yandex", 0, 7),
+            10,
+            "short page: next page, not 7"
+        );
+        assert_eq!(next_offset("yandex", 10, 3), 20);
+        assert_eq!(next_offset("duckduckgo", 0, 7), 7);
+        assert_eq!(next_offset("bing", 10, 10), 20);
+    }
+
+    /// `--page N` must skip ten results per page whatever `limit` is; the old
+    /// `page * limit` dropped rows on a deep page.
+    #[test]
+    fn serpapi_page_skips_ten_per_page() {
+        let opts = SerpOpts {
+            query: "x".into(),
+            engine: "google".into(),
+            limit: 25,
+            page: 1,
+            ..Default::default()
+        };
+        let p = serpapi_params("google", &opts).expect("google is a serpapi engine");
+        let start = p
+            .iter()
+            .find(|(k, _)| *k == "start")
+            .map(|(_, v)| v.as_str());
+        assert_eq!(start, Some("10"), "page 1 at limit 25 starts at 10, not 25");
+    }
+
     #[test]
     fn normalize_decodes_uddg_and_protocol_relative() {
         assert_eq!(
@@ -2892,38 +3529,102 @@ mod tests {
     }
 
     #[test]
-    fn dedupe_by_host_path() {
+    fn dedupe_keeps_the_document_query_and_drops_tracking() {
+        let mk = |url: &str| SerpResult {
+            position: 1,
+            title: url.to_string(),
+            url: url.into(),
+            domain: String::new(),
+            snippet: String::new(),
+        };
         let rs = vec![
-            SerpResult {
-                position: 1,
-                title: "a".into(),
-                url: "https://x.com/page?utm=1".into(),
-                domain: "x.com".into(),
-                snippet: String::new(),
-            },
-            SerpResult {
-                position: 1,
-                title: "b".into(),
-                url: "https://X.com/page/".into(),
-                domain: "x.com".into(),
-                snippet: String::new(),
-            },
-            SerpResult {
-                position: 1,
-                title: "c".into(),
-                url: "https://x.com/other".into(),
-                domain: "x.com".into(),
-                snippet: String::new(),
-            },
+            mk("https://x.com/page?utm_source=t"),
+            mk("https://X.com/page/"),
+            mk("https://x.com/other"),
+            // The over-merge this fixed: two different videos were one row.
+            mk("https://x.com/watch?v=1"),
+            mk("https://x.com/watch?v=2"),
+            // …and the under-merge: AMP/mobile twins were two rows (and two votes).
+            mk("https://amp.x.com/story"),
+            mk("https://m.x.com/story"),
+            mk("https://x.com/story/amp"),
         ];
         let deduped = dedupe_cap(rs, 10);
+        let urls: Vec<&str> = deduped.iter().map(|r| r.url.as_str()).collect();
         assert_eq!(
             deduped.len(),
-            2,
-            "same host+path dedupes regardless of query/slash"
+            5,
+            "tracking folds, twins fold, ?v= stays distinct: {urls:?}"
         );
         assert_eq!(deduped[0].position, 1);
-        assert_eq!(deduped[1].position, 2);
+        assert_eq!(deduped[4].position, 5);
+    }
+
+    /// RRF: agreement beats a single engine's favourite, and the surviving row is
+    /// the BEST-RANKED copy (title included) — not whichever engine merged first.
+    #[test]
+    fn rrf_prefers_agreement_and_keeps_the_best_copy() {
+        let mk = |title: &str, url: &str| SerpResult {
+            position: 0,
+            title: title.into(),
+            url: url.into(),
+            domain: String::new(),
+            snippet: String::new(),
+        };
+        let a = vec![
+            mk("A-first", "https://a.example/1"),
+            mk("shared-from-a", "https://s.example/x"),
+        ];
+        let b = vec![
+            mk("shared-from-b", "https://s.example/x?utm_source=z"),
+            mk("B-second", "https://b.example/2"),
+        ];
+        let out = fuse_rrf(vec![("a".into(), a), ("b".into(), b)], 10);
+        assert_eq!(out[0].title, "shared-from-b", "the rank-1 copy wins");
+        assert_eq!(out[0].position, 1, "positions are renumbered after fusion");
+        assert_eq!(out[1].title, "A-first");
+        assert_eq!(out[2].title, "B-second");
+        // The cap still applies, and `limit` truncates the fused order.
+        let capped = fuse_rrf(
+            vec![(
+                "a".into(),
+                vec![
+                    mk("x", "https://a.example/1"),
+                    mk("y", "https://a.example/2"),
+                ],
+            )],
+            1,
+        );
+        assert_eq!(capped.len(), 1);
+        assert_eq!(capped[0].position, 1);
+    }
+
+    /// One host cannot own the reply, but a full reply is never left short: the
+    /// cap changes the order, then the overflow fills whatever slots remain.
+    #[test]
+    fn a_single_host_is_capped_and_the_rest_tops_up() {
+        let mk = |title: &str, url: &str| SerpResult {
+            position: 0,
+            title: title.into(),
+            url: url.into(),
+            domain: String::new(),
+            snippet: String::new(),
+        };
+        let rows = vec![
+            mk("x1", "https://farm.example/1"),
+            mk("x2", "https://farm.example/2"),
+            mk("x3", "https://farm.example/3"),
+            mk("y1", "https://good.example/1"),
+            mk("x4", "https://farm.example/4"),
+        ];
+        let out = fuse_rrf(vec![("a".into(), rows)], 4);
+        let titles: Vec<&str> = out.iter().map(|r| r.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            vec!["x1", "x2", "y1", "x3"],
+            "the third farm row yields to another host, then tops up"
+        );
+        assert_eq!(out[3].position, 4);
     }
 
     #[test]
@@ -3122,6 +3823,8 @@ mod tests {
         let has =
             |p: &[(String, String)], k: &str, v: &str| p.iter().any(|(pk, pv)| pk == k && pv == v);
 
+        // Page 1 skips ONE page (10 results) whatever `limit` is — the old
+        // `page * limit` asked for offset 12 here and dropped two rows.
         let opts = o("rust tokio", 12, 1, false, Some("us-en"));
         assert_eq!(serpapi_params("brave", &opts), None, "no brave engine");
         assert_eq!(serpapi_params("auto", &opts), None, "auto is a merge");
@@ -3129,18 +3832,18 @@ mod tests {
         // google: q/num/start(0-based)/hl/gl/safe
         let g = get("google", &opts);
         assert!(has(&g, "q", "rust tokio") && has(&g, "num", "12"));
-        assert!(has(&g, "start", "12") && has(&g, "hl", "en") && has(&g, "gl", "us"));
+        assert!(has(&g, "start", "10") && has(&g, "hl", "en") && has(&g, "gl", "us"));
         assert!(has(&g, "safe", "off"));
 
         // duckduckgo: `m` is the size knob, `kl` the region, `start` 0-based.
         let d = get("duckduckgo", &opts);
         assert!(has(&d, "q", "rust tokio") && has(&d, "m", "12"));
-        assert!(has(&d, "start", "12") && has(&d, "kl", "us-en"));
+        assert!(has(&d, "start", "10") && has(&d, "kl", "us-en"));
         assert!(!has(&d, "hl", "en"), "google's hl is not a ddg parameter");
 
         // yahoo: query is `p`, offset `b` is 1-based, no size knob (pz is gone).
         let y = get("yahoo", &opts);
-        assert!(has(&y, "p", "rust tokio") && has(&y, "b", "13"));
+        assert!(has(&y, "p", "rust tokio") && has(&y, "b", "11"));
         assert!(has(&y, "vc", "us") && has(&y, "vl", "lang_en"));
         assert!(!y.iter().any(|(k, _)| k == "pz" || k == "q"));
 
@@ -3151,13 +3854,13 @@ mod tests {
 
         // bing: `first` 1-based, market + country, no size knob.
         let b = get("bing", &opts);
-        assert!(has(&b, "q", "rust tokio") && has(&b, "first", "13"));
+        assert!(has(&b, "q", "rust tokio") && has(&b, "first", "11"));
         assert!(has(&b, "cc", "us") && has(&b, "mkt", "en-US"));
 
         // baidu: `rn` 10..50 clamped, `pn` offset.
         let ba = get("baidu", &opts);
         assert!(has(&ba, "q", "rust tokio") && has(&ba, "rn", "12"));
-        assert!(has(&ba, "pn", "12"));
+        assert!(has(&ba, "pn", "10"));
         let small = get("baidu", &o("x", 3, 0, false, None));
         assert!(has(&small, "rn", "10"), "rn is clamped to its 10..50 range");
 

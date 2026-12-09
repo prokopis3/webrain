@@ -24,6 +24,7 @@ pub mod login;
 pub mod proxy;
 pub mod read;
 pub mod serp;
+pub mod simhash;
 pub mod skills;
 pub mod vault;
 pub mod vendor_search;

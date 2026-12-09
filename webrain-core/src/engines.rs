@@ -1967,19 +1967,22 @@ impl SpiderEngine {
         let mut stats = CrawlStats::default();
 
         loop {
-            // Budget/deadline checked BEFORE popping so an early stop never drops
-            // the frontier item — a resume continues exactly where it left off.
+            // Budget AND deadline checked BEFORE popping, so an early stop never
+            // drops the frontier item — a resume continues exactly where it left
+            // off. The deadline used to be checked after the pop, and `pop` marks
+            // the URL visited, so a crawl that ran out of wall clock lost one URL
+            // on every run (never fetched, never resumed).
             if results.len() >= self.max_pages {
                 break;
             }
-            let Some((url, depth)) = self.pop(&mut queue) else {
-                break;
-            };
             if let Some(deadline) = crawl_deadline {
                 if std::time::Instant::now() >= deadline {
                     break; // wall-clock cap (spider-rs crawl_timeout) — stop the crawl.
                 }
             }
+            let Some((url, depth)) = self.pop(&mut queue) else {
+                break;
+            };
 
             let start = std::time::Instant::now();
 
@@ -2197,9 +2200,10 @@ impl SpiderEngine {
                     start.elapsed().as_millis() as u64,
                     !blocked,
                 );
-            } else if polite_ms > 0 {
-                tokio::time::sleep(std::time::Duration::from_millis(polite_ms)).await;
             }
+            // No post-page sleep: the politeness floor already ran BEFORE this
+            // fetch (pre_delay above), so sleeping again here halved every
+            // requested rate — `--delay 500` behaved like 1000 ms per request.
 
             // Checkpoint: persist {queue, seen, results} every N NEW pages so a
             // long crawl survives interruption and resumes (crawldir).
@@ -2265,10 +2269,10 @@ impl SpiderEngine {
             .ok()
             .and_then(|u| u.host_str().map(String::from))
             .unwrap_or_default();
-        let seed_origin = seed_url.split('/').take(3).collect::<Vec<_>>().join("/");
-        let robots = self
-            .robots_for_origin(&seed_origin, &RobotsCache::default())
-            .await;
+        // Per-URL policy, fetched lazily and cached. The seed's rules do not apply
+        // to another host, and `--no-same-domain` visits those — the old code
+        // fetched ONE robots.txt (the seed's) and applied it to every URL.
+        let robots_cache = RobotsCache::default();
 
         let mut visited: HashSet<String> = HashSet::new();
         let mut queue: VecDeque<(String, usize)> = VecDeque::new();
@@ -2299,8 +2303,21 @@ impl SpiderEngine {
             let Some((url, depth)) = queue.pop_front() else {
                 break;
             };
-            if self.delay_ms > 0 {
-                tokio::time::sleep(std::time::Duration::from_millis(self.delay_ms)).await;
+            // robots for THIS url's origin, at claim time — same rule the
+            // browser crawl follows.
+            let mut origin_floor_ms = 0u64;
+            if self.respect_robots {
+                let rules = self
+                    .robots_for_origin(&origin_of(&url), &robots_cache)
+                    .await;
+                if !self.robots_ok(&rules, &url) {
+                    continue;
+                }
+                origin_floor_ms = rules.delay_floor_ms();
+            }
+            let wait = polite_delay_ms(self.delay_ms, self.delay_ms, origin_floor_ms);
+            if wait > 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
             }
             let start = std::time::Instant::now();
             let (links, error) = match fetch_links_http(&url) {
@@ -2324,7 +2341,6 @@ impl SpiderEngine {
                     if !visited.contains(&link)
                         && self.domain_ok(&link, &seed_host)
                         && self.url_ok(&link)
-                        && self.robots_ok(&robots, &link)
                     {
                         visited.insert(link.clone());
                         self.push_link(&mut queue, link, depth + 1);
@@ -3555,6 +3571,19 @@ where
                     .ok()
                     .and_then(|v| v.as_str().map(str::to_string))
                     .unwrap_or_default();
+            }
+            // A gated page is not a row (AGENTS.md rule 4). The crawl path already
+            // fails its attempt on a challenge; the batch path used to hand the
+            // interstitial back as `error: null` content, which is the worst shape —
+            // the text reads like a page and every downstream consumer trusts it.
+            //
+            // Strong markers only: this verdict fails a whole ROW, so a docs page
+            // that quotes "403 Forbidden / access denied" must still scrape. Bailing
+            // (rather than returning a row) routes it through `retry`/`retry_on`, so
+            // a transient interstitial can clear on a warm re-navigation and
+            // `retry_on: "timeout"` still will not re-run a hard challenge.
+            if let Some(kind) = crate::browser::detect_antibot_strong(&title, &text) {
+                anyhow::bail!("challenge: {kind}");
             }
             Ok::<_, anyhow::Error>(BatchResult {
                 url: url.clone(),
@@ -6121,6 +6150,65 @@ mod crawl_url_tests {
         assert_eq!(
             links,
             vec![format!("http://{addr}/a"), "https://x.test/b".to_string()]
+        );
+    }
+
+    /// `crawl_http` must read robots.txt for the origin it is actually fetching
+    /// and never fetch a disallowed URL. The old code applied the SEED's rules to
+    /// every link, so a disallowed path was fetched as long as it was same-host.
+    #[test]
+    fn http_crawl_obeys_robots_for_the_fetched_origin() {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            // robots.txt, "/", "/ok" — three requests, in any order.
+            for _ in 0..3 {
+                let Ok((mut s, _)) = listener.accept() else {
+                    return;
+                };
+                let mut buf = [0u8; 4096];
+                let n = s.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
+                let (ctype, body) = match path.as_str() {
+                    "/robots.txt" => ("text/plain", "User-agent: *\nDisallow: /blocked\n".to_string()),
+                    "/" => (
+                        "text/html",
+                        "<html><body><a href=\"/ok\">ok</a><a href=\"/blocked\">no</a></body></html>"
+                            .to_string(),
+                    ),
+                    _ => ("text/html", "<html><body>plain page</body></html>".to_string()),
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(resp.as_bytes());
+            }
+        });
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let engine = super::SpiderEngine::new(2, 5)
+            .with_respect_robots(true)
+            .with_delay_ms(0);
+        let seed = format!("http://{addr}/");
+        let out = rt.block_on(engine.crawl_http(&seed, Vec::new()));
+        let _ = server.join();
+
+        let urls: Vec<&str> = out.iter().map(|r| r.page.url.as_str()).collect();
+        assert!(
+            urls.iter().any(|u| *u == seed),
+            "the seed was crawled: {urls:?}"
+        );
+        assert!(
+            urls.iter().any(|u| u.ends_with("/ok")),
+            "an allowed link was crawled: {urls:?}"
+        );
+        assert!(
+            !urls.iter().any(|u| u.contains("/blocked")),
+            "a robots-disallowed URL must never be fetched: {urls:?}"
         );
     }
 }

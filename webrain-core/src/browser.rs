@@ -36,22 +36,10 @@ pub struct PageState {
 /// crawl4ai `antibot_detector`, trimmed to the markers we actually hit. No HTML/network.
 /// ponytail: tiny marker list; add structural HTML markers if sites evade it.
 pub fn detect_antibot(title: &str, text: &str) -> Option<String> {
-    let hay = format!("{title}\n{text}").to_ascii_lowercase();
-    // Strong technical markers — near-certain challenge signals (a legit page
-    // doesn't contain "__cf_chl" / "challenge-platform" / a captcha id in its
-    // visible text). Single match is enough.
-    const STRONG: &[(&str, &str)] = &[
-        ("cloudflare_challenge", "__cf_chl"),
-        ("cloudflare_challenge", "challenge-platform"),
-        ("blocked", "cf-error-code"),
-        ("captcha", "h-captcha"),
-        ("captcha", "g-recaptcha"),
-    ];
-    for (kind, m) in STRONG {
-        if hay.contains(m) {
-            return Some(kind.to_string());
-        }
+    if let Some(kind) = detect_antibot_strong(title, text) {
+        return Some(kind);
     }
+    let hay = format!("{title}\n{text}").to_ascii_lowercase();
     // Generic phrases that can appear in legitimate prose ("forbidden",
     // "access denied", "just a moment") — require TWO corroborating markers
     // before declaring a challenge, so a support article that merely mentions
@@ -74,6 +62,37 @@ pub fn detect_antibot(title: &str, text: &str) -> Option<String> {
             return Some("cloudflare_challenge".to_string());
         }
         return Some(hits[0].to_string());
+    }
+    None
+}
+
+/// Strong technical markers only: no prose heuristic.
+///
+/// The batch path fails a whole ROW on this verdict, so it must not fire on a
+/// documentation page whose body merely quotes "403 Forbidden" or lists
+/// `ERR_NAME_NOT_RESOLVED`. Callers that want the full (prose-aware) read still
+/// use `detect_antibot`.
+pub fn detect_antibot_strong(title: &str, text: &str) -> Option<String> {
+    let hay = format!("{title}\n{text}").to_ascii_lowercase();
+    // Near-certain challenge signals. The three Cloudflare phrases join the
+    // technical markers here because a CF interstitial states them verbatim and
+    // nothing else does; "forbidden"/"access denied" stay OUT of this list —
+    // they appear in ordinary prose (a 403 status-code article) and that is the
+    // false positive the batch path cannot afford.
+    const STRONG: &[(&str, &str)] = &[
+        ("cloudflare_challenge", "__cf_chl"),
+        ("cloudflare_challenge", "challenge-platform"),
+        ("cloudflare_challenge", "checking your browser"),
+        ("cloudflare_challenge", "just a moment"),
+        ("cloudflare_challenge", "verify you are human"),
+        ("blocked", "cf-error-code"),
+        ("captcha", "h-captcha"),
+        ("captcha", "g-recaptcha"),
+    ];
+    for (kind, m) in STRONG {
+        if hay.contains(m) {
+            return Some(kind.to_string());
+        }
     }
     None
 }
@@ -403,6 +422,30 @@ pub trait BrowserBackend: Send + Sync {
     async fn close_tab(&self, _id: &str) -> anyhow::Result<()> {
         anyhow::bail!("close_tab not supported by this backend")
     }
+
+    /// Navigate a SPECIFIC tab (id from `open_tab`), leaving the active tab alone.
+    ///
+    /// The default falls back to the active-tab call, so a backend without
+    /// per-tab addressing still works — its "parallel" callers simply serialize.
+    /// `CdpBackend` overrides this with a real session, which is what makes
+    /// several engine SERPs run at once on one Chrome.
+    async fn navigate_tab(&self, _tab: &str, url: &str) -> anyhow::Result<()> {
+        self.navigate(url).await.map(|_| ())
+    }
+    /// Can this backend drive more than one tab at a time? Callers that would
+    /// otherwise probe with `open_tab` ask this instead (a probe tab changes the
+    /// browser's focus state and costs a round trip). False by default.
+    fn multi_tab(&self) -> bool {
+        false
+    }
+    /// Evaluate JS in a specific tab (default: the active tab).
+    async fn eval_tab(&self, _tab: &str, js: &str) -> anyhow::Result<serde_json::Value> {
+        self.evaluate(js).await
+    }
+    /// HTML of a specific tab (default: the active tab).
+    async fn html_tab(&self, _tab: &str) -> anyhow::Result<String> {
+        self.get_html().await
+    }
     /// List open tabs: [{id, url, active}].
     async fn list_tabs(&self) -> anyhow::Result<serde_json::Value> {
         anyhow::bail!("list_tabs not supported by this backend")
@@ -597,5 +640,39 @@ mod tests {
             &Some("cloudflare_challenge".to_string()),
             &elements
         ));
+    }
+
+    /// The batch path's verdict: it fails a whole row, so it takes the strong
+    /// markers only — and the Cloudflare interstitial still trips on one phrase.
+    #[test]
+    fn a_cloudflare_interstitial_is_a_strong_gate() {
+        assert_eq!(
+            detect_antibot_strong("Just a moment...", ""),
+            Some("cloudflare_challenge".to_string())
+        );
+        assert_eq!(
+            detect_antibot_strong("", "Checking your browser before accessing"),
+            Some("cloudflare_challenge".to_string())
+        );
+        assert_eq!(
+            detect_antibot_strong("x", "… /cdn-cgi/challenge-platform/…"),
+            Some("cloudflare_challenge".to_string())
+        );
+    }
+
+    /// The regression the batch path must never have: a documentation page that
+    /// QUOTES the words is not a gate. The loose detector may still call it
+    /// blocked (it wants two prose markers); the strong one must not.
+    #[test]
+    fn a_docs_page_quoting_forbidden_is_not_a_strong_gate() {
+        let title = "403 Forbidden - HTTP | MDN";
+        let body = "The 403 Forbidden response status code indicates that the server \
+                    refuses access denied requests: it understood the request but will \
+                    not fulfil it.";
+        assert_eq!(detect_antibot_strong(title, body), None);
+        assert!(
+            detect_antibot(title, body).is_some(),
+            "the loose read still sees two"
+        );
     }
 }
