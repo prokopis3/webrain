@@ -106,7 +106,7 @@ change its behaviour, and the ones worth setting deliberately on a real site.
 | `respect_robots` | `false` | Fetches **each origin's** `robots.txt` (cached per origin) and honours `Allow` / `Disallow` (longest match, `Allow` wins ties, `*` and `$` patterns) plus `Crawl-delay` / `Request-rate` as a **floor** under `delay_ms`. A slow host is never crawled at the seed's speed. |
 | `seed_from_sitemap` | `false` | Seeds the frontier from the site's own sitemap. Robots rules still apply to the discovered URLs. |
 | `retry` | `0` (max 5) | Re-fetches a page that failed **or returned an anti-bot challenge**: 500 ms, 1 s, 2 s, 4 s, capped at 30 s and raised to the origin's `Retry-After` when it sends one. A page still blocked is recorded as `challenge: <kind>` and counted in `stats.challenged`. |
-| `concurrency` | `4` | Worker tabs. Multi-target engines only (Chrome, obscura); lightpanda serialises. |
+| `concurrency` | `4` | Worker tabs. Multi-target engines only (Chrome, obscura, an external Moli endpoint); lightpanda serialises. |
 | `concurrency_per_domain` | `0` (no cap) | Max in-flight requests to one host while the global workers stay wide. A capped URL waits in the frontier: skipped, never dropped. |
 | `cache_dir` + `cache_ttl_secs` | off / never expires | Replays successful pages from disk instead of fetching them, which is what makes selector iteration cheap. Failures are never cached; a TTL expires and deletes stale entries. |
 | `crawldir` + `checkpoint_every` | off / `10` | Atomic `{queue, seen, results}` checkpoint. A resume with the same directory returns prior plus new results without re-fetching. `max_pages` counts the whole directory, so raise it on resume. |

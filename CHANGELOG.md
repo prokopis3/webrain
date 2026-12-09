@@ -7,17 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
+### Added
 
-- **engines/docs: Lightpanda 1.0.7 parallel tabs, and the heavy-page scaling trap.**
-  The docs and code comments still described every Lightpanda build as single-target
-  (`TargetAlreadyLoaded`), but 1.0.7 accepts multiple tabs on one connection. Measured
-  on 8 example.com pages: 1 tab 2.15 s vs 4 tabs 0.36 s. On heavy same-origin Akis
-  pages measured through DSH MCP/WSL, 4 CDP connections took **22.2 s** and 6 took
-  **21.6 s** (50/50, 0 errors): connections help, but the heavy workload is
-  CPU/origin-bound, so the sixth lane is marginal. `webrain_batch` already probes
-  and reports the real capability; the claims now match it, and the docs say to use
-  connections for heavy work and tabs for light work.
+- **`engine-conformance` example: one endpoint, pass/skip/fail per capability.**
+  `webrain-core/examples/engine-conformance.rs` reads `CDP_URL`, serves a
+  deterministic local fixture (relative script, stylesheet, 7x5 image, load-time
+  console errors) and prints a markdown table. A missing engine capability —
+  layout-disabled screenshots, a refused `file://` page, a single target — is a
+  skip rather than a failure, which is what makes the report usable as the gate
+  for adding an engine. The probe also covers trusted clicking through overlapping
+  elements, cookie set → reload → page-visible, a two-phase profile-restart check
+  (`CF_RESUME=1`), browser downloads into a temp dir, challenge detection on a
+  deterministic gated fixture, and timezone/locale readback. Interactive
+  challenge solving and proxy coherence remain explicit manual rows (local
+  fixtures bypass proxies, and no fixture can solve a real challenge).
+- **Moli documented as an externally started CDP engine.** No managed install or
+  launch: `moli serve -p <port> [--lazy] [--resource]` plus `CDP_URL`. The docs
+  state the flags that decide what works (`--mock` default, `--lazy` for pixels
+  and coordinates, `--layout` as a hidden alias for `--lazy`, `--resource` for
+  images/media), the 1.1.29 local-file and SPA-mount findings, the 9222 port
+  collision and the Windows TEMP requirement.
+- **skills: cross-origin OOPIF recipe.** `webrain_eval_in_frame` returning
+  `null` on a real iframe means an out-of-process frame with its own CDP target.
+  `pick:"largest"` selects the challenge frame directly on current builds; the
+  workflows keep the manual path — attach to that target's websocket — for older
+  builds, together with the three coordinate spaces and a scroll-staleness
+  warning from a live run.
+- **ADR-006: Chrome anti-detect is CDP control, not binary patching.** Records
+  why the Rust binary drives real Chrome over CDP (no chromedriver, no
+  `Runtime.enable`, no forged UA) and which anti-detect direction is worth
+  engineering. It now ends with a ranked experiment list — E1 exit reputation vs
+  fingerprint, E2 identity coherence, E3 CDP protocol leaks — so the next
+  anti-detect investment is chosen from measurements instead of guesswork.
+- **Engine conformance measured on Chrome, Obscura, Lightpanda and Moli.**
+  Chrome for Testing 151 is the baseline at 20 passed / 4 skipped / 0 failed with
+  timezone and locale emulation on. Obscura v0.2.7 (render+stealth,
+  `--allow-private-network --allow-file-access`) scores 18 / 6 / 0; its skips are
+  the ignored `Emulation.setTimezoneOverride`, the download row and the manual
+  rows. Lightpanda 1.0.0-nightly.5816 (WSL) scores 10 / 14 / 0 — that build is
+  single-target (1.0.7+ accepts parallel tabs), has no stylesheet cascade and no
+  page text for challenge classification, returns a placeholder screenshot
+  (1.0.6+ paints from its layout engine) and writes no download. Moli 1.1.29
+  scores 19 / 5 / 0 with `--lazy --resource` and 16 / 8 / 0 on the default
+  `--mock` layout, where the extra skips are the synthetic-geometry hit-test, the
+  image without `--resource` and the screenshot without `--lazy`. The probe
+  reaches an engine in another VM/container through `CF_FIXTURE_URL`.
 
 ### Changed
 
@@ -72,6 +106,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   crate anyway — extraction is serde_json/regex, and the heavy work (parse, layout,
   paint) happens inside Chrome, out of process.
 
+### Fixed
+
+- **engines/docs: Lightpanda 1.0.7 parallel tabs, and the heavy-page scaling trap.**
+  The docs and code comments still described every Lightpanda build as single-target
+  (`TargetAlreadyLoaded`), but 1.0.7 accepts multiple tabs on one connection. Measured
+  on 8 example.com pages: 1 tab 2.15 s vs 4 tabs 0.36 s. On heavy same-origin Akis
+  pages measured through DSH MCP/WSL, 4 CDP connections took **22.2 s** and 6 took
+  **21.6 s** (50/50, 0 errors): connections help, but the heavy workload is
+  CPU/origin-bound, so the sixth lane is marginal. `webrain_batch` already probes
+  and reports the real capability; the claims now match it, and the docs say to use
+  connections for heavy work and tabs for light work.
+- **`Network.setBlockedURLs` is now optional.** Lightpanda answers `-31998
+  UnknownMethod`; `set_blocked_urls` treats that answer as "engine has no block
+  list" instead of an attach failure, so session tools work against it while a
+  real transport error still propagates.
+
 ## [0.23.0] - 2026-12-05
 
 ### Added
@@ -100,6 +150,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `remove <id>` button, `DELETE /providers/<id>` drops the row, and the vendor's vault
   entry goes with it. Built-in rows are the catalogue and answer 404, so removal cannot
   delete a vendor the build did not add.
+
 
 ### Changed
 

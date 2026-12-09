@@ -2154,6 +2154,10 @@ impl CdpBackend {
                 .await
                 .map(|_| ())
             }
+            // lightpanda does not implement Network.setBlockedURLs at all
+            // (-31998 UnknownMethod); the block list is not required for a
+            // working session, so skip it instead of failing the attach.
+            Err(e) if e.to_string().contains("UnknownMethod") => Ok(()),
             Err(e) => Err(e),
         }
     }
@@ -2447,6 +2451,38 @@ impl CdpBackend {
         base64::engine::general_purpose::STANDARD
             .decode(b64)
             .context("Failed to decode screenshot base64")
+    }
+
+    /// Ask the endpoint to close itself (`Browser.close`). Used by the
+    /// conformance probe's persistence check: a graceful exit flushes cookies
+    /// and localStorage, which a SIGKILL may not.
+    pub async fn close_browser(&self) -> anyhow::Result<()> {
+        self.send_cmd_with(None, "Browser.close", json!({}))
+            .await
+            .map(|_| ())
+    }
+
+    /// Route this browser's downloads into `dir`. Tries the browser-level
+    /// command first (Chromium 111+), then the page-level one older engines
+    /// implement. An engine that supports neither returns Err; callers report
+    /// that as a capability gap, not a failure.
+    pub async fn set_download_behavior(&self, dir: &str) -> anyhow::Result<()> {
+        let browser_level = self
+            .send_cmd_with(
+                None,
+                "Browser.setDownloadBehavior",
+                json!({"behavior": "allow", "downloadPath": dir, "eventsEnabled": false}),
+            )
+            .await;
+        if browser_level.is_ok() {
+            return Ok(());
+        }
+        self.send_cmd(
+            "Page.setDownloadBehavior",
+            json!({"behavior": "allow", "downloadPath": dir}),
+        )
+        .await
+        .map(|_| ())
     }
 
     /// Close a tab by id.

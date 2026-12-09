@@ -4,7 +4,7 @@
 
 # WebRain
 
-**A portable, LLM-driven browser-automation & web-scraping MCP server — one binary, three engines, any OS.**
+**A portable, LLM-driven browser-automation & web-scraping MCP server — one binary, three engines and any external CDP server, any OS.**
 
 WebRain exposes 19 intent-based tools over the **Model Context Protocol**. Install it on any system, point any LLM client (GitHub Copilot, Claude, Codex, Cursor, …) at it, and the model decides everything — search, crawl, scrape, navigate, interact — from a plain-language prompt. No hardcoded intent detection, no daemon, no Node.js.
 
@@ -30,7 +30,7 @@ Web automation shouldn't mean wiring up a driver, a browser download, and your o
 | | **webrain** | Raw Playwright / Puppeteer |
 |---|---|---|
 | **Setup** | one binary + `webrain install` | runtime + driver + browser download + your own wrappers |
-| **Browsers** | Chrome + lightpanda + obscura through one CDP backend | one engine, usually Chromium |
+| **Browsers** | Chrome + lightpanda + obscura, plus external CDP servers (e.g. Moli), through one CDP backend | one engine, usually Chromium |
 | **LLM-ready** | MCP server, 19 tools, built-in decision guide | you hand-roll tool functions |
 | **Anti-bot** | challenge detection + persistent profile + native login | manual |
 | **Extraction** | autoschema → JSON / regex / table / spider / batch | you write selectors |
@@ -50,7 +50,7 @@ Web automation shouldn't mean wiring up a driver, a browser download, and your o
 ## Key Features
 
 ### Browser automation with durable session state
-- **Three engines, one CDP contract.** Chrome, obscura, and Lightpanda are driven through the same backend; `cdp_urls` fans out across endpoints, and `webrain_batch` reports the concurrency it actually obtained.
+- **Three engines, one CDP contract.** Chrome, obscura, and Lightpanda — plus any external CDP server (Moli, for example) — are driven through the same backend; `cdp_urls` fans out across endpoints, and `webrain_batch` reports the concurrency it actually obtained.
 - **Sessions are state, not a fresh browser.** `webrain_session` keeps profiles, cookies, storage state, and authenticated tabs; profiles live on disk per service/account.
 - **Protected-site workflow.** Persistent Chrome profiles plus an encrypted vault (AES-256-GCM, optional TOTP) for native login; every navigation returns a `challenge`/`crippled` classification.
 - **Network observability.** `webrain_network` captures the page's own requests and response bodies; `webrain_stats` separates host pressure from page latency.
