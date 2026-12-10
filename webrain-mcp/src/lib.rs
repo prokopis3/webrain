@@ -574,9 +574,22 @@ async fn handle_tools_call(
             .unwrap_or(false);
         // brave stops being browser-only once BRAVE_API_KEY is set (its
         // keyed API needs no CDP engine).
+        // `engines: [...]` (the parallel set) needs the same launch decision:
+        // google in the list is as browser-bound as `engine: "google"`.
+        let set_engines: Vec<String> = arguments
+            .get("engines")
+            .and_then(|v| v.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(|s| s.trim().to_ascii_lowercase()))
+                    .collect()
+            })
+            .unwrap_or_default();
         let needs_browser = engine == "google"
             || (engine == "brave" && !webrain_core::serp::brave_api_ready())
-            || (engine == "bing" && wants_browser);
+            || (engine == "bing" && wants_browser)
+            || set_engines.iter().any(|e| e == "google")
+            || (set_engines.iter().any(|e| e == "brave") && !webrain_core::serp::brave_api_ready());
         if !needs_browser {
             // `auto` also runs HTTP-only, but when a backend is already
             // attached it joins google/brave into the merge (the core's
@@ -590,7 +603,18 @@ async fn handle_tools_call(
             if let Some(b) = backend_ref {
                 b.set_no_stealth(true);
             }
-            let result = crate::tools::serp_from_args(&arguments, backend_ref).await;
+            // yandex/baidu: the first attempt must NOT consume the fallback, or
+            // `fallback_chain` quietly answers from duckduckgo (measured: a
+            // `engine=yandex` call came back `source: duckduckgo` in 1.4 s, so the
+            // browser retry below never fired). Force `fallback: false` for THIS
+            // attempt only; the browser retry re-reads the caller's own arguments.
+            let mut first_args = arguments.clone();
+            if matches!(engine, "yandex" | "baidu") {
+                if let Some(o) = first_args.as_object_mut() {
+                    o.insert("fallback".into(), serde_json::json!(false));
+                }
+            }
+            let result = crate::tools::serp_from_args(&first_args, backend_ref).await;
             // Scoped no-stealth: clear the flag after the serp call so a
             // later navigate/batch/scrape in this session isn't silently
             // run without stealth_js (the google/auto serp arms set it).
@@ -598,13 +622,43 @@ async fn handle_tools_call(
                 b.set_no_stealth(false);
             }
             let is_err = result.get("status").and_then(|v| v.as_str()) == Some("error");
-            return json!({
-                "jsonrpc": "2.0", "id": id,
-                "result": {
-                    "content": [{"type": "text", "text": serde_json::to_string(&result).unwrap_or_else(|_| "{}".into())}],
-                    "isError": is_err
-                }
-            });
+            // yandex/baidu are HTTP-first — but on a flagged IP their SERP is a
+            // JS wall (SmartCaptcha / "security verification") that only a real
+            // browser can clear, and they used to be reported `skipped` with a
+            // browser sitting right there. Cheap attempt first, then fall through
+            // to the browser path below, exactly like google.
+            let empty = result
+                .get("results")
+                .and_then(|v| v.as_array())
+                .map(|a| a.is_empty())
+                .unwrap_or(true);
+            // A set `["yandex", …]` is the same story one level up: the core
+            // retries a walled engine in a tab, but it needs a backend to do it,
+            // so without one the whole set must fall through to the launch/attach
+            // path rather than report the engine skipped.
+            let walled_in_set = set_engines.iter().any(|e| e == "yandex" || e == "baidu")
+                && result
+                    .get("skipped")
+                    .and_then(|v| v.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|x| x.as_str())
+                            .any(|s| s.starts_with("yandex") || s.starts_with("baidu"))
+                    })
+                    .unwrap_or(false);
+            if !((matches!(engine, "yandex" | "baidu") && (is_err || empty)) || walled_in_set) {
+                return json!({
+                    "jsonrpc": "2.0", "id": id,
+                    "result": {
+                        "content": [{"type": "text", "text": serde_json::to_string(&result).unwrap_or_else(|_| "{}".into())}],
+                        "isError": is_err
+                    }
+                });
+            }
+            tracing::debug!(
+                engine,
+                "HTTP SERP was empty or refused; retrying in a browser"
+            );
         }
         // google|brave → guest-browser flow (mirrors the CLI). google
         // disables the stealth_js injection on ITS backend
@@ -640,12 +694,12 @@ async fn handle_tools_call(
                         }
                         None => 9222,
                     };
-                    let base = if engine == "google" {
-                        "google"
-                    } else if engine == "bing" {
-                        "bing"
-                    } else {
-                        "brave"
+                    let base = match engine {
+                        "google" => "google",
+                        "bing" => "bing",
+                        "yandex" => "yandex",
+                        "baidu" => "baidu",
+                        _ => "brave",
                     };
                     // Chrome hands a second launch off to whichever
                     // instance already owns the user-data-dir and exits 0,
@@ -697,7 +751,7 @@ async fn handle_tools_call(
                         // hard-error (serp_from_args with None is never
                         // reached from the needs_browser branch otherwise).
                         // google/brave NEED a browser, so they error out.
-                        Err(e) if engine == "bing" => {
+                        Err(e) if matches!(engine, "bing" | "yandex" | "baidu") => {
                             tracing::debug!(
                                 "no Chrome for bing browser path ({e}); running pure HTTP"
                             );
@@ -1282,6 +1336,22 @@ async fn handle_tools_call(
             return json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":text}],"isError":false}});
         }
         _ => {}
+    }
+
+    // A crawl that never touches a page (`http_only`, or a sitemap walk) must
+    // not demand a CDP endpoint. This is the pre-flight that resolves the
+    // backend for every tool, so without this short-circuit the advertised
+    // "no browser" crawl answered "Cannot connect to browser" on a machine
+    // where Chrome was not running.
+    if let Some(result) = tools::crawl_without_browser(&tool_name, &arguments).await {
+        return json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": {
+                "content": [{"type": "text", "text": serde_json::to_string(&result).unwrap_or_else(|_| "{}".into())}],
+                "isError": result.get("status").and_then(|v| v.as_str()) == Some("error")
+            }
+        });
     }
 
     if backend.is_none() {
