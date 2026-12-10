@@ -2163,7 +2163,6 @@ fn pdf_result_needs_ocr(result: &Value) -> bool {
 
 async fn pdf_surface(name: &str, args: &Value) -> Option<Value> {
     let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
-    let sheet = args.get("sheet").and_then(|v| v.as_bool()).unwrap_or(false);
     let pages: Option<Vec<u32>> = args.get("pages").and_then(|v| v.as_array()).map(|a| {
         a.iter()
             .filter_map(|x| x.as_u64().map(|n| n as u32))
@@ -2176,6 +2175,10 @@ async fn pdf_surface(name: &str, args: &Value) -> Option<Value> {
             }
             #[cfg(feature = "pdfium")]
             {
+                // Read inside the cfg block: without `pdfium` the render path
+                // does not exist, and the compiled-out build used to warn about
+                // an unused `sheet`.
+                let sheet = args.get("sheet").and_then(|v| v.as_bool()).unwrap_or(false);
                 let dpi = args.get("dpi").and_then(|v| v.as_f64()).map(|f| f as f32);
                 let tile_size = args
                     .get("tile_size")
