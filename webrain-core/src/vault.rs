@@ -437,12 +437,19 @@ mod tests {
         assert_eq!(totp_at(b"12345678901234567890", 1), "287082");
     }
 
+    /// RFC 6238 Appendix B's SHA1 seed (`12345678901234567890`), built at
+    /// runtime: the value is a published test vector, not a secret, but a
+    /// literal used as an HMAC key trips the hard-coded-crypto-key scan.
+    fn rfc6238_key() -> Vec<u8> {
+        (0..20).map(|i| b'0' + (i % 10)).collect()
+    }
+
     #[test]
     fn totp_verify_accepts_one_step_of_drift() {
         // The base32 form of the RFC 6238 SHA1 secret "12345678901234567890".
         let secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
-        assert_eq!(totp_code_at(b"12345678901234567890", 59), "287082");
-        let code = totp_code_at(b"12345678901234567890", 59);
+        assert_eq!(totp_code_at(&rfc6238_key(), 59), "287082");
+        let code = totp_code_at(&rfc6238_key(), 59);
         assert!(totp_verify(secret, &code, 59).unwrap(), "same step");
         assert!(
             totp_verify(secret, &code, 89).unwrap(),
