@@ -12,6 +12,15 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Added
 
+- **core**: anti-bot detection now covers the non-Cloudflare gates. A DOM probe
+  classifies Turnstile/reCAPTCHA/hCaptcha, DataDome, PerimeterX, Imperva, Kasada
+  and AWS WAF widgets (a login form carrying a CAPTCHA is not a block), and the
+  HTTP paths use `cf-mitigated: challenge` plus vendor block-page copy.
+  `webrain_scrape`, `webrain_read`/batch `op=read` and `webrain_crawl`'s HTTP
+  paths report `challenge: <kind>` instead of extracting the gate as content.
+- **core**: the browserless HTTP paths decode with the `Content-Type` charset
+  (Shift_JIS/GBK/windows-1252 pages were silent mojibake) and read up to 32 MB
+  instead of ureq's 10 MB body cap.
 - **mcp**: `webrain_crawl {render_if_needed:true}` fetches each page over HTTP first and renders
   only the JS shells, so a static site costs ~100 ms/page instead of a browser tab. Measured on
   example.com through MCP: 805 ms vs 1 174 ms including process start.
@@ -20,6 +29,18 @@ All notable changes, in reverse chronological order. The full version lives in
   unrelated pages stay. It used to require byte-identical text.
 
 ### Changed
+
+- **crawl**: an unreachable robots.txt (5xx or transport failure) now means
+  complete disallow per RFC 9309 instead of allow-all; consecutive `User-agent`
+  lines keep their group's rules; `Retry-After` is capped at 30 s in the browser
+  path (one page could sleep a day); `validate` reports 403/429 as alive with a
+  `status` instead of dead; sitemap `<loc>` XML entities/CDATA and `.xml.gz` are
+  decoded; `<base href>` is honoured by the HTTP link extractor.
+- **read**: a URL with a query string gets no `.md` guess (the guess returned a
+  different document while looking successful).
+- **extract**: `base_selector`/adaptive selectors survive backslashes (Tailwind
+  `md:flex` used to throw), autoschema CSS-escapes class names, and
+  `wait_selector_state=attached` no longer treats a failed poll as attached.
 
 
 - **serp**: a short single-engine reply is filled to `--limit` from the other HTTP engines
@@ -81,7 +102,24 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Fixed
 
+- **login**: a session cookie now has to belong to the login host. The whole
+  profile jar was checked by name only, so a `laravel_session`/`PHPSESSID` left
+  by an earlier visit (or another tab) proved a failed login (`logged_in:true`).
+- **login/2FA**: a CAPTCHA widget that never populates is no longer reported as
+  cleared after 2 s (login submitted an empty token and blamed the credentials);
+  TOTP verification accepts the RFC 6238 ±1 step, and an `otpauth://` provisioning
+  URI is accepted as a seed instead of failing with "invalid base32 char 'o'".
+- **crawl**: `seed_from_sitemap` bounds the inventory it downloads to
+  `max_pages` — a publisher sitemap could materialise 100k URLs before a 20-page
+  crawl started.
+- **core**: `guard_url` resolves legacy IPv4 spellings (`http://2852039166/`,
+  hex/octal/short forms) before the metadata check, so the link-local block
+  cannot be spelled around.
 
+- **serp**: brave no longer opens a CDP connection it does not need — a keyed brave is one HTTPS
+  call with no browser at all, an unkeyed brave is attach-only (a guest Chrome it launches is now
+  killed at exit instead of left warm), bing joined the attach-only engines, and the MCP path
+  answers from the HTTP fallback chain rather than spawning Chrome.
 - **engines**: Moli screenshots and PDF work in `--lazy` **and** experimental `--realtime` (macOS
   report, WebRain 0.22.0 + Moli 1.1.29); the `renderer layout is disabled` error is the default
   `--mock` mode, not a tool limitation; `--resource` stays a separate flag in either mode.

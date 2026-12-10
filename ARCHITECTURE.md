@@ -90,7 +90,7 @@ Svelte front end. The chat runtime is optional: static/musl builds can omit it.
 `call_tool` is one dispatcher; `map_surface` folds legacy one-action names onto the
 consolidated arms, so old callers keep working without duplicated logic. A
 capability folded into a selector is not a separate entry: an agent reaches it as
-`observe(what=a11y)`, `crawl(mode=spider)`, `extract(mode=json)` or
+`observe(what=a11y)`, `crawl(mode=spider)`, `extract(mode=schema)` or
 `session(op=cookies)`.
 
 ## Per-call flow

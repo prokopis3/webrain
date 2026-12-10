@@ -12,14 +12,29 @@ and handles it with a persistent profile + real Chrome + session.
 
 After `webrain_navigate(url)`, check the `challenge` field in the response:
 
-- `challenge: null` → page loaded normally → extract.
-- `challenge: cloudflare_challenge` (title *"Just a moment…"*, `_cf_chl*`,
-  `cf-turnstile`) or `challenge: blocked` (403/forbidden) → the page is gated.
+- `challenge: null` → not a recognised gate → extract.
+- `challenge: cloudflare_challenge` → a Cloudflare interstitial/managed
+  challenge: the `Just a moment…` title with a Ray ID / security-verification
+  body, `#challenge-form`, or a `cf-mitigated: challenge` response.
+- `challenge: captcha` → a challenge widget: Turnstile, reCAPTCHA, hCaptcha,
+  DataDome, PerimeterX/HUMAN, Imperva, Kasada or AWS WAF. A login form that
+  merely carries a CAPTCHA widget is **not** classified as a block.
+- `challenge: blocked` → a vendor block page: Cloudflare WAF (1020/1015/1029),
+  Akamai "Pardon Our Interruption", Imperva incident ID, AWS "Request blocked",
+  Google `/sorry` unusual-traffic.
+
+The browserless paths classify too: `webrain_scrape`, `webrain_read` (and batch
+`op=read`), and `webrain_crawl`'s `http_only`/`render_if_needed` paths report a
+gate as `challenge: <kind>` instead of returning the block page as content. That
+is **detection, not bypass** — passing a gate still needs real Chrome + a
+persistent profile + a session (below).
 
 <Warning>
-  **obscura CANNOT pass interactive challenges** — no layout engine means the
-  challenge iframe never renders, and its V8 watchdog kills the challenge
-  script. lightpanda is in the same boat. Only real Chrome works.
+  **obscura CANNOT pass interactive challenges.** Its stealth TLS is a fixed
+  `Chrome145` profile while the UA claims Chrome/143, `canvas.getContext('webgl')`
+  is null, and the challenge JS hangs (issue #389). lightpanda is in the same
+  boat. Only real Chrome works. (The render build does paint — the failure is
+  the challenge VM, not the layout engine.)
 </Warning>
 
 ## The native way (persistent profile + real Chrome + session)
@@ -38,9 +53,6 @@ After `webrain_navigate(url)`, check the `challenge` field in the response:
 No Python sidecar. Interactive Turnstile/hCaptcha the native path can't claim
 need a human in the headed browser (2FA/approval gates return
 `waiting_for_human:true`).
-
-Obscura with `--stealth` may pass these — always verify via the `challenge`
-field before trusting the result.
 
 ## Consent gates (Google)
 

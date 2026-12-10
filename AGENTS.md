@@ -206,7 +206,7 @@ grocery search list, `concurrency: 6`: `visible` + 30 s = **159 s** (810 s of
   timeout — keep it short.
 
 ### Extraction
-Prefer `webrain_extract` (`mode=json` with a schema discovered by
+Prefer `webrain_extract` (`mode=schema` with a schema discovered by
 `mode=autoschema` plus `webrain_eval`), `webrain_batch` for pagination 1..N,
 `webrain_crawl` (`mode=spider`) for whole sites. Never guess selectors from
 memory — discover them.
@@ -219,14 +219,18 @@ point the MCP at the batch browser (`CDP_URL=...9224` obscura), then
 `webrain_batch` **without** `cdp_urls` — obscura isolates
 cookie jars per CDP connection, so set + batch must share one connection.
 Session cookies die on Chrome restart — export on the live authenticated
-browser. Full procedure: `skills/webrain/SKILL.md` → "Auth-gated pages".
+browser. Full procedure: `skills/webrain/SKILL.md` → "Protected sites & sessions".
 
-**Cloudflare clearance CAN be transferred to obscura stealth (verified
-2026-11-25).** The old "cf_clearance never transfers" rule
-is too absolute: with the obscura **v0.2.7 stealth build** (BoringSSL TLS
+**Cloudflare clearance import is best-effort (measured 2026-11-25).** The
+canonical rule is in `skills/webrain/references/profiles.md`: clearance import is
+a best-effort transfer for the non-interactive case (obscura v0.2.7 stealth,
+matching UA + egress IP); an interactive challenge still needs real Chrome +
+persistent profile; verify the `challenge` field afterwards. This block is the
+evidence for it — the old "never transfers" and a blanket "it transfers" are
+both too absolute. With the **obscura v0.2.7 stealth build** (BoringSSL TLS
 impersonation) started with a **UA matching the Chrome that minted the cookie**
-(`--user-agent`), and the same egress IP, Cloudflare accepts an imported
-`cf_clearance` and serves the origin page to obscura. Procedure:
+(`--user-agent`) and the same egress IP, Cloudflare accepted an imported
+`cf_clearance` and served the origin page. Procedure:
 
 1. Headed Chrome solves the challenge (headless Chrome and obscura are both
    detected: `crippled: true` / "Just a moment…").
@@ -250,4 +254,4 @@ not match the obscura process: relaunch obscura with that exact `--user-agent`
 and the same exit, re-export, repeat once — otherwise keep the batch on Chrome,
 which is the supported path.
 
-Full detail: `docs/guides/agent-decision-guide.mdx`.
+Rule: `skills/webrain/references/profiles.md`; full recipe: `skills/webrain/references/obscura-batch.md` §5b.

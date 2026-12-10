@@ -156,7 +156,8 @@ Feed the URLs into `webrain_batch` for a full crawl.
 
 ## Validation & filtering
 
-- `webrain_crawl` (mode: `validate`) — HEAD-then-GET check; filters 404s/5xx
-  before a batch
+- `webrain_crawl` (mode: `validate`) — HEAD-then-GET check; 404/5xx are dead,
+  while 401/403/429 stay `alive:true` with their `status` (blocked or throttled
+  is not gone), so a validate pass cannot delete real pages behind a rate limiter
 - `webrain_extract` (mode: `bm25`) — keep only top-k relevant items after
   extraction

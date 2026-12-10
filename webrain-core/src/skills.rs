@@ -88,8 +88,20 @@ pub const BUNDLED: &[(&str, &str)] = &[
         include_str!("../../skills/webrain/references/extraction.md"),
     ),
     (
+        "webrain/references/obscura-batch.md",
+        include_str!("../../skills/webrain/references/obscura-batch.md"),
+    ),
+    (
+        "webrain/references/oopif-websocket.md",
+        include_str!("../../skills/webrain/references/oopif-websocket.md"),
+    ),
+    (
         "webrain/references/profiles.md",
         include_str!("../../skills/webrain/references/profiles.md"),
+    ),
+    (
+        "webrain/references/proxies.md",
+        include_str!("../../skills/webrain/references/proxies.md"),
     ),
     (
         "webrain/web-research/SKILL.md",

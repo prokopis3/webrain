@@ -82,15 +82,21 @@ they are, when to create vs reuse, and how they carry authentication.
    not the navigating session's (measured: `cookies_restored: 86`, navigating
    session still 403). Use `op=setcookies` with `session_id` instead.
 
-⚠️ **A vendor clearance does not transfer.** An anti-bot token (`cf_clearance`,
-DataDome, `_abck`) is bound to the minting browser's TLS/JA4 fingerprint + UA + IP.
-Importing it into another engine fails even with a byte-identical UA — verified
-2026-11-01 on a large marketplace: lightpanda (jar preloaded via `--cookie`, `--user-agent`
-set to Chrome's) and obscura (`--user-agent` set, 4/4 cookies incl. `cf_clearance`,
-46 s wait) both still got `Just a moment...` on every HTML page, while the same
-Chrome that minted the cookie returned 200. So: transfer cookies for **login
-state**, and batch Cloudflare-gated pages on the Chrome that owns the clearance
-(`cdp_urls:["http://127.0.0.1:9222"]`). Do not diagnose this as a cookie bug.
+⚠️ **Clearance import is a best-effort transfer.** An anti-bot token
+(`cf_clearance`, DataDome, `_abck`) is bound to the minting browser's TLS/JA4
+fingerprint + UA + IP, so cookie transfer moves **login state** reliably and a
+clearance only sometimes. The one canonical statement of the boundary: clearance
+import is a best-effort transfer for the non-interactive case (obscura v0.2.7
+stealth, matching UA + egress IP); an interactive challenge still needs real
+Chrome + persistent profile; verify the `challenge` field afterwards.
+
+Evidence (2026-11-01, skroutz.gr): lightpanda (jar preloaded via `--cookie`,
+`--user-agent` set to Chrome's) and obscura (`--user-agent` set, 4/4 cookies
+incl. `cf_clearance`, 46 s wait) both still got `Just a moment...`, while the
+same Chrome that minted the cookie returned 200. Evidence for the transfer
+working (2026-11-25) and the export → `setcookies` → batch-on-one-connection
+procedure: `obscura-batch.md` §5b, with the measured numbers. Do not diagnose a
+failed import as a cookie bug, and do not call it an impossible one either.
 
 ## Engine identity — obscura / lightpanda profiles
 
@@ -116,7 +122,7 @@ binary flags:
 - obscura's `/json/version` still advertises its built-in UA even with
   `--user-agent` — trust `navigator.userAgent` after a navigate, not the discovery doc.
 
-### Why obscura can never pass a Turnstile/Cloudflare challenge
+### Why obscura cannot pass an interactive Turnstile/Cloudflare challenge
 
 Upstream states the boundary itself (`docs/Configure-stealth-and-proxies.md`):
 *"What stealth does not handle: Cloudflare interactive challenges. Datadome and
@@ -125,9 +131,10 @@ detection that checks TLS fingerprint or User-Agent"*. Four hard reasons:
 
 1. **TLS is a fixed profile.** Stealth swaps in wreq/BoringSSL with
    `Profile::Chrome145`, while `navigator.userAgent` reports Chrome/143 out of the
-   box. Pointing `--user-agent` at another version (e.g. Chrome/156, to match a
-   Chrome-minted `cf_clearance`) only *widens* that disagreement — upstream's own
-   comment calls a TLS layer and JS layer that disagree "a bot signal".
+   box. A `--user-agent` that does not match the minting Chrome only *widens* that
+   disagreement — upstream's own comment calls a TLS layer and JS layer that
+   disagree "a bot signal" — which is why even a clearance import is best-effort
+   (rule above), not a fix for an interactive gate.
 2. **No GPU.** `canvas.getContext('webgl')` returns `null` (verified). A browser
    claiming Windows Chrome with no WebGL context cannot be trusted; no flag fixes it.
 3. **The challenge VM doesn't run.** Turnstile's orchestrate VM broke on a stubbed
@@ -137,10 +144,11 @@ detection that checks TLS fingerprint or User-Agent"*. Four hard reasons:
 4. **Packet-level identity is the kernel's.** `tcp_options`/window/`ip_id` come from
    the host OS, and the docs say Obscura "cannot override these kernel defaults".
 
-Consequence: obscura cannot mint its own clearance, and a clearance minted by any
-other browser is unusable to it (reason 1). Profiles do not change this — an
-obscura "profile" (`OBSCURA_PROFILE`, timezone, geolocation) only makes its own
-fingerprint surfaces *self-consistent*; `--storage-dir` only persists cookies.
+Consequence: obscura cannot mint its own clearance, and a clearance minted by
+another browser transfers only in the narrow non-interactive case above — never
+for an interactive challenge. Profiles do not change this — an obscura "profile"
+(`OBSCURA_PROFILE`, timezone, geolocation) only makes its own fingerprint
+surfaces *self-consistent*; `--storage-dir` only persists cookies.
 `SECURITY.md` additionally declares detection-evasion out of scope, so this is a
 design boundary, not a bug that will close.
 

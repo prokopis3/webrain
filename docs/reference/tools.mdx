@@ -463,7 +463,10 @@ Auto-scroll the page to trigger infinite-scroll / load-more content. Returns `{s
 </Accordion>
 
 <Accordion title="webrain_validate_urls">
-Validate a list of URLs — alive vs dead. Filters 404s/5xx/errors. HEAD first, GET fallback. Use before batch extraction.
+Validate a list of URLs — alive vs dead. HEAD first, GET fallback. Each row is
+`{url, alive, status}`: 404/5xx/transport failures are dead, while 401/403/429 stay
+`alive:true` with their status (auth-gated, blocked or throttled is not gone), so a
+rate limiter cannot make a validate pass delete real pages.
 </Accordion>
 
 <Accordion title="webrain_fetch_http">

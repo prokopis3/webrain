@@ -33,8 +33,10 @@ persistent profile → real Chrome → persistent session → navigate
 
 ## Capability (runtime-dependent)
 
-- obscura / lightpanda cannot pass interactive challenges (the challenge JS crashes).
-  Non-interactive Turnstile may pass (verified).
+- obscura / lightpanda cannot pass interactive challenges (fixed TLS profile, no
+  WebGL, the challenge JS hangs). A clearance import helps only the non-interactive
+  case, best-effort, with a matching UA + egress IP — verify the `challenge` field
+  afterwards.
 - Real Chrome + profile: native login with vault + TOTP. Challenge handling is an
   internal webrain capability and continues to grow inside the runtime (detect →
   classify → execute → verify); it is not delegated to an external sidecar.
