@@ -293,6 +293,12 @@ Read the reply's `stats` before re-running: `challenged`, `retries`, and the
 `links_*` counters say **why** pages were skipped, which is usually the answer to
 "why only N pages?".
 
+`http_only` and `render_if_needed` run the HTTP crawler, which does not implement
+`crawldir`, `cache_dir` or `autothrottle` — those combinations are refused, so
+omit them or run the browser crawl. The crawl reply is bounded: at most 3 000
+chars of text per page (`content_truncated_pages`) and `WEBRAIN_RESPONSE_BUDGET`
+overall (`rows_truncated`, `bytes_returned`); dedupe runs on the full text first.
+
 ## Proxies (egress)
 
 Three places a proxy can be set. Picking the wrong one is the usual bug.

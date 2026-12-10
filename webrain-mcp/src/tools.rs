@@ -775,6 +775,61 @@ fn apply_response_budget(payload: &mut Value) -> (usize, usize) {
     (bytes, truncated)
 }
 
+/// Per-page text cap on a crawl reply. The crawler keeps the WHOLE page text
+/// until after `dedupe_pages` (SimHash on a 3000-char prefix merged distinct
+/// pages that shared a header); the reply applies the cap here instead.
+const CRAWL_CONTENT_CAP: usize = 3000;
+
+/// Cap each crawl row's text, counting what was cut. Runs after dedupe so the
+/// fingerprint saw the full page.
+fn cap_crawl_content(results: &mut [webrain_core::engines::SpiderResult]) -> usize {
+    let mut truncated = 0usize;
+    for r in results.iter_mut() {
+        if let Some(content) = r.page.content.as_mut()
+            && content.chars().count() > CRAWL_CONTENT_CAP
+        {
+            *content = content.chars().take(CRAWL_CONTENT_CAP).collect();
+            truncated += 1;
+        }
+    }
+    truncated
+}
+
+/// Blank `page.content`/`links` on crawl rows past the budget, keeping
+/// url/title/error so the caller sees that the row ran. The batch budget could
+/// not see the crawl row shape, so a large crawl had no backpressure at all.
+fn apply_crawl_budget_with(payload: &mut Value, budget: usize) -> (usize, usize) {
+    let Some(rows) = payload.get_mut("results").and_then(|v| v.as_array_mut()) else {
+        return (0, 0);
+    };
+    let (mut bytes, mut truncated) = (0usize, 0usize);
+    for row in rows.iter_mut() {
+        let content_len = row
+            .get("page")
+            .and_then(|p| p.get("content"))
+            .and_then(|v| v.as_str())
+            .map(str::len)
+            .unwrap_or(0);
+        let links_len = row.get("links").map(|v| v.to_string().len()).unwrap_or(0);
+        if bytes + content_len + links_len > budget {
+            if let Some(page) = row.get_mut("page").and_then(|p| p.as_object_mut()) {
+                page.insert("content".to_string(), json!(""));
+            }
+            if let Some(obj) = row.as_object_mut() {
+                obj.insert("links".to_string(), json!([]));
+            }
+            truncated += 1;
+        } else {
+            bytes += content_len + links_len;
+        }
+    }
+    (bytes, truncated)
+}
+
+fn apply_crawl_budget(payload: &mut Value) -> (usize, usize) {
+    apply_crawl_budget_with(payload, response_budget())
+}
+
 /// Concurrency a batch really had: the tabs it measured, never the number it
 /// asked for. 0 when every row failed — `effective_concurrency: 4` next to
 /// `ok: 0` was the contradiction the guest-mode Chrome exposed.
@@ -2775,6 +2830,49 @@ fn crawl_limits(args: &Value) -> (usize, usize) {
     (depth, pages)
 }
 
+/// `http_only`/`render_if_needed` run the HTTP crawler, which does not implement
+/// `crawldir`, `cache_dir` or `autothrottle`. Silently ignoring them broke the
+/// documented resume/cache contract, so the combination is refused instead of
+/// pretending those knobs worked.
+fn http_only_knob_error(args: &Value) -> Option<String> {
+    let http_path = args
+        .get("http_only")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+        || args
+            .get("render_if_needed")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+    if !http_path {
+        return None;
+    }
+    let mut unsupported = Vec::new();
+    for key in ["crawldir", "cache_dir"] {
+        if args
+            .get(key)
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| !s.is_empty())
+        {
+            unsupported.push(key);
+        }
+    }
+    if args
+        .get("autothrottle")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+    {
+        unsupported.push("autothrottle");
+    }
+    if unsupported.is_empty() {
+        None
+    } else {
+        Some(format!(
+            "{} not supported with http_only/render_if_needed - the HTTP crawler does not implement it; omit it or run the browser crawl",
+            unsupported.join(", ")
+        ))
+    }
+}
+
 async fn call_crawl(backend: Option<&CdpBackend>, name: &str, args: &Value) -> Value {
     let err = |e: anyhow::Error| json!({"status": "error", "message": e.to_string()});
     match name {
@@ -2782,6 +2880,9 @@ async fn call_crawl(backend: Option<&CdpBackend>, name: &str, args: &Value) -> V
             let seed = args.get("seed_url").and_then(|v| v.as_str()).unwrap_or("");
             if seed.is_empty() {
                 return json!({"status": "error", "message": "seed_url required"});
+            }
+            if let Some(message) = http_only_knob_error(args) {
+                return json!({"status": "error", "message": message});
             }
             let (depth, pages) = crawl_limits(args);
             let strategy = match args
@@ -2979,6 +3080,8 @@ async fn call_crawl(backend: Option<&CdpBackend>, name: &str, args: &Value) -> V
                 });
                 duplicates = before - results.len();
             }
+            // Dedupe saw the full text; the reply is capped afterwards.
+            let content_truncated_pages = cap_crawl_content(&mut results);
             // ponytail: spider stats — consistent with the batch stats block; the
             // LLM sees elapsed + ok/err at a glance for a long crawl.
             let total_ms = t0.elapsed().as_millis() as u64;
@@ -3000,11 +3103,16 @@ async fn call_crawl(backend: Option<&CdpBackend>, name: &str, args: &Value) -> V
                     dst.insert(k, v);
                 }
             }
-            json!({
+            let mut reply = json!({
                 "status": "ok", "pages": results.len(), "results": results,
                 "duplicates": duplicates,
                 "stats": stats
-            })
+            });
+            let (bytes_returned, rows_truncated) = apply_crawl_budget(&mut reply);
+            reply["content_truncated_pages"] = json!(content_truncated_pages);
+            reply["rows_truncated"] = json!(rows_truncated);
+            reply["bytes_returned"] = json!(bytes_returned);
+            reply
         }
         "webrain_sitemap" => {
             let url = args.get("url").and_then(|v| v.as_str()).unwrap_or("");
@@ -5506,5 +5614,96 @@ mod screenshot_quality_tests {
         assert_eq!(screenshot_quality(&json!({"quality": 256})), 100);
         assert_eq!(screenshot_quality(&json!({"quality": 0})), 1);
         assert_eq!(screenshot_quality(&json!({"quality": 55})), 55);
+    }
+}
+
+#[cfg(test)]
+mod crawl_reply_budget_tests {
+    use super::{CRAWL_CONTENT_CAP, apply_crawl_budget_with, cap_crawl_content};
+    use serde_json::json;
+    use webrain_core::browser::PageResult;
+    use webrain_core::engines::SpiderResult;
+
+    fn row(content: &str) -> serde_json::Value {
+        json!({
+            "page": {
+                "url": "https://x/", "title": null, "content": content,
+                "error": null, "duration_ms": 0
+            },
+            "depth": 0,
+            "links": []
+        })
+    }
+
+    /// Rows past the budget lose their payload but keep identity, so the caller
+    /// still sees that the page ran (the crawl reply used to have no bound at all).
+    #[test]
+    fn crawl_rows_past_the_budget_keep_identity_but_lose_payload() {
+        // Each row costs content (4) + serialized links ("[]", 2) = 6 bytes.
+        let mut payload = json!({"results": [row("aaaa"), row("bbbb"), row("cccc")]});
+        let (bytes, truncated) = apply_crawl_budget_with(&mut payload, 12);
+        assert_eq!(truncated, 1);
+        assert_eq!(bytes, 12);
+        assert_eq!(payload["results"][0]["page"]["content"], "aaaa");
+        assert_eq!(payload["results"][1]["page"]["content"], "bbbb");
+        assert_eq!(payload["results"][2]["page"]["content"], "");
+        assert_eq!(payload["results"][2]["page"]["url"], "https://x/");
+    }
+
+    /// The reply cap runs after dedupe, so it must not change what SimHash saw;
+    /// it only bounds the returned text.
+    #[test]
+    fn crawl_content_is_capped_only_in_the_reply() {
+        let long = "a".repeat(CRAWL_CONTENT_CAP + 500);
+        let mut results = vec![
+            SpiderResult {
+                page: PageResult {
+                    url: "https://x/long".into(),
+                    title: None,
+                    content: Some(long),
+                    error: None,
+                    duration_ms: 0,
+                },
+                depth: 0,
+                links: vec![],
+            },
+            SpiderResult {
+                page: PageResult {
+                    url: "https://x/short".into(),
+                    title: None,
+                    content: Some("short".into()),
+                    error: None,
+                    duration_ms: 0,
+                },
+                depth: 0,
+                links: vec![],
+            },
+        ];
+        assert_eq!(cap_crawl_content(&mut results), 1);
+        assert_eq!(
+            results[0].page.content.as_ref().unwrap().chars().count(),
+            CRAWL_CONTENT_CAP
+        );
+        assert_eq!(results[1].page.content.as_deref(), Some("short"));
+    }
+}
+
+#[cfg(test)]
+mod crawl_knob_tests {
+    use super::http_only_knob_error;
+    use serde_json::json;
+
+    /// The HTTP crawler does not implement these knobs; refusing the combination
+    /// is honest, while silently ignoring it broke the documented contract.
+    #[test]
+    fn http_path_refuses_knobs_it_does_not_implement() {
+        assert!(http_only_knob_error(&json!({"http_only": true, "crawldir": "c"})).is_some());
+        assert!(
+            http_only_knob_error(&json!({"render_if_needed": true, "cache_dir": "c"})).is_some()
+        );
+        assert!(http_only_knob_error(&json!({"http_only": true, "autothrottle": true})).is_some());
+        assert!(http_only_knob_error(&json!({"http_only": true})).is_none());
+        // The browser crawl still accepts them.
+        assert!(http_only_knob_error(&json!({"crawldir": "c", "autothrottle": true})).is_none());
     }
 }

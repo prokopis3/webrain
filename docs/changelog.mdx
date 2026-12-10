@@ -102,6 +102,19 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Fixed
 
+- **navigation**: `webrain_navigate` reports the committed URL (a redirect is
+  visible instead of the requested URL) and fails a navigation that did not
+  commit — a download/204/aborted navigation used to return the previous page's
+  content under the new URL. A redirect or click to a link-local/metadata target
+  is refused before content is returned.
+- **crawl**: page text is kept whole until `dedupe_pages` (fingerprinting a 3 KB
+  prefix merged distinct pages under a shared header), then capped at 3 000 chars
+  in the reply; the reply honours `WEBRAIN_RESPONSE_BUDGET` and reports
+  `rows_truncated`/`bytes_returned`/`content_truncated_pages`.
+  `http_only`/`render_if_needed` refuse `crawldir`/`cache_dir`/`autothrottle`
+  instead of silently ignoring them.
+- **batch**: `op=interact` returns a structured JS result in `data` instead of
+  replacing it with the page's innerText.
 - **login**: a session cookie now has to belong to the login host. The whole
   profile jar was checked by name only, so a `laravel_session`/`PHPSESSID` left
   by an earlier visit (or another tab) proved a failed login (`logged_in:true`).

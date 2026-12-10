@@ -286,6 +286,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`webrain_navigate` reports the document that committed, and fails a
+  navigation that did not.** The URL was copied from the request, so a redirect
+  hid where the caller landed, and a download/204/aborted navigation returned the
+  PREVIOUS page's text under the new URL. The CDP reply's `errorText`/`loaderId`
+  now decide commit/failure, `location.href` is the reported URL, and a redirect
+  or page-authored click to a link-local/metadata target is refused before any
+  content is returned.
+- **Crawl text is kept whole for dedupe and bounded in the reply.** The parallel
+  and HTTP crawls truncated each page to 3 000 chars at collection time, so
+  `dedupe_pages` fingerprinted a prefix and merged distinct pages that shared a
+  header; the cap now runs after dedupe, the reply honours
+  `WEBRAIN_RESPONSE_BUDGET` (`rows_truncated`/`bytes_returned`), and
+  `content_truncated_pages` says how many pages were cut. `http_only`/
+  `render_if_needed` refuse `crawldir`/`cache_dir`/`autothrottle` instead of
+  silently ignoring them.
+- **`webrain_batch op=interact` returns a structured JS result in `data`.**
+  An array/object return was read as a string, seen as empty, and replaced by the
+  whole page innerText — the list an interaction collected was thrown away.
 - **`login` proves the session on the login host, not on some other site.** The
   session check read the whole profile jar and matched cookie names only, so a
   `laravel_session`/`PHPSESSID` left by an earlier visit (or another tab) made a

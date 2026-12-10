@@ -290,6 +290,26 @@ mod tests {
 
     // ponytail: one check for the tile grid + local crop — the whole point of
     // capturing once is that these rects land on the same pixels as N clips.
+    /// A structured interaction return must reach `data`, not be replaced by the
+    /// whole page innerText (the batch twin of `batch_eval`'s shape handling).
+    #[test]
+    fn batch_interact_structured_returns_are_data() {
+        let (text, data) = super::interaction_payload(&serde_json::json!([{"a": 1}]));
+        assert!(text.is_empty());
+        assert_eq!(data.unwrap()[0]["a"], 1);
+        let (text, data) = super::interaction_payload(&serde_json::json!({"count": 3}));
+        assert!(text.is_empty());
+        assert_eq!(data.unwrap()["count"], 3);
+        // A JSON string is parsed into data, exactly as before.
+        let (text, data) = super::interaction_payload(&serde_json::json!("[\"x\"]"));
+        assert!(text.is_empty());
+        assert_eq!(data.unwrap()[0], "x");
+        // Plain text stays the text payload.
+        let (text, data) = super::interaction_payload(&serde_json::json!("plain text"));
+        assert_eq!(text, "plain text");
+        assert!(data.is_none());
+    }
+
     #[test]
     fn tile_rects_tile_the_page_and_respect_the_cap() {
         let r = super::tile_rects(400.0, 600.0, 200.0, 200.0, 99);
@@ -2730,12 +2750,9 @@ impl SpiderEngine {
                         if shell {
                             let b = browser.expect("checked above");
                             match b.navigate_opts(&url, &self.nav_opts).await {
-                                Ok(st) if st.challenge.is_none() => (
-                                    Some(st.title),
-                                    Some(st.text.chars().take(3000).collect()),
-                                    st.links,
-                                    None,
-                                ),
+                                Ok(st) if st.challenge.is_none() => {
+                                    (Some(st.title), Some(st.text), st.links, None)
+                                }
                                 Ok(st) => (
                                     Some(st.title),
                                     None,
@@ -2763,7 +2780,7 @@ impl SpiderEngine {
                             } else {
                                 (
                                     Some(title),
-                                    Some(text.chars().take(3000).collect()),
+                                    Some(text),
                                     parse_links_from_html(&body, &url).unwrap_or_default(),
                                     None,
                                 )
@@ -3068,7 +3085,7 @@ impl SpiderEngine {
                     page = PageResult {
                         url: url.to_string(),
                         title: Some(title),
-                        content: Some(text.chars().take(3000).collect()),
+                        content: Some(text),
                         error: None,
                         duration_ms: start.elapsed().as_millis() as u64,
                     };
@@ -4747,6 +4764,11 @@ pub async fn batch_interact(
             let ret = b.eval_session(&sid, &interaction).await?;
             let raw = if !extract_js.is_empty() {
                 b.eval_session(&sid, &extract_js).await?
+            } else if matches!(&ret, Value::Array(_) | Value::Object(_)) {
+                // A structured interaction return IS the payload. The old
+                // string-only read treated it as empty and answered with the whole
+                // page innerText instead (batch_eval already handled this shape).
+                ret
             } else {
                 // ponytail: the interaction's own return value is the cheapest
                 // payload — it already holds what the agent acted for. Falling
@@ -4760,20 +4782,31 @@ pub async fn batch_interact(
                     ret
                 }
             };
+            let (text, data) = interaction_payload(&raw);
+            Ok((String::new(), text, data))
+        }
+    })
+    .await
+}
+
+/// Shape one `batch_interact` return: a structured value is `data`, never
+/// duplicated into `text`; a JSON string is parsed into `data`; anything else is
+/// the text payload.
+fn interaction_payload(raw: &Value) -> (String, Option<Value>) {
+    match raw {
+        Value::Array(_) | Value::Object(_) => (String::new(), Some(raw.clone())),
+        _ => {
             let data = raw
                 .as_str()
                 .and_then(|s| serde_json::from_str::<Value>(s).ok());
-            // ponytail: schema extract → `data` is the payload; don't duplicate it
-            // into text. No schema → text carries the raw innerText, data stays None.
             let text = if data.is_some() {
                 String::new()
             } else {
                 raw.as_str().unwrap_or("").to_string()
             };
-            Ok((String::new(), text, data))
+            (text, data)
         }
-    })
-    .await
+    }
 }
 
 /// Batch screenshots: save a full-page PNG per URL into `dir`, concurrently
