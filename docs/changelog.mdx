@@ -102,6 +102,11 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Fixed
 
+- **cookies**: `webrain_session(op=cookies, url|domain)` exports only that
+  site's cookies (`scope` in the reply); without a scope the historical whole
+  profile jar is returned with `scope: null`. `op=setcookies` reports `accepted`
+  (how many sent cookies the jar actually holds, by name + domain) next to the
+  whole-jar `readback`, so a failed import no longer looks like `set: 3`.
 - **navigation**: `webrain_navigate` reports the committed URL (a redirect is
   visible instead of the requested URL) and fails a navigation that did not
   commit — a download/204/aborted navigation used to return the previous page's

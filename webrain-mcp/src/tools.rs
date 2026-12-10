@@ -2696,6 +2696,38 @@ async fn call_page(backend: &CdpBackend, name: &str, args: &Value) -> Value {
     }
 }
 
+/// `url`/`domain` on `op=cookies`: export only that site's cookies. Without one
+/// the historical whole-profile export stays (compat), but the reply says
+/// `scope: null` so a caller can see it is not attributed.
+fn cookie_export_host(args: &Value) -> Option<String> {
+    let raw = args
+        .get("domain")
+        .or_else(|| args.get("url"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())?;
+    let after = raw.split_once("://").map_or(raw, |(_, rest)| rest);
+    let host = after
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .trim_start_matches('.')
+        .to_ascii_lowercase();
+    (!host.is_empty()).then_some(host)
+}
+
+fn cookie_export_reply(jar: Vec<Value>, scope: Option<&str>) -> Value {
+    match scope {
+        Some(host) => {
+            let cookies = webrain_core::browser::cookies_for_host(&jar, host);
+            json!({"status": "ok", "scope": host, "count": cookies.len(), "cookies": cookies})
+        }
+        None => json!({"status": "ok", "scope": null, "count": jar.len(), "cookies": jar}),
+    }
+}
+
 async fn call_session(backend: &CdpBackend, name: &str, args: &Value) -> Value {
     let err = |e: anyhow::Error| json!({"status": "error", "message": e.to_string()});
     match name {
@@ -2755,22 +2787,25 @@ async fn call_session(backend: &CdpBackend, name: &str, args: &Value) -> Value {
         // the session backend while the caller passed `cdp_url`, the gateway
         // would clear its own cross-tenant guard on the strength of an argument
         // the worker ignores -- and then read whatever Chrome the session held.
-        "webrain_cookies" => match crate::caller_cdp(args) {
-            Some(target) => match CdpBackend::connect_with_url(&target).await {
-                Ok(b) => match b.cookies().await {
-                    Ok(c) => json!({"status": "ok", "count": c.len(), "cookies": c}),
+        "webrain_cookies" => {
+            let scope = cookie_export_host(args);
+            match crate::caller_cdp(args) {
+                Some(target) => match CdpBackend::connect_with_url(&target).await {
+                    Ok(b) => match b.cookies().await {
+                        Ok(c) => cookie_export_reply(c, scope.as_deref()),
+                        Err(e) => err(e),
+                    },
+                    Err(e) => json!({
+                        "status": "error",
+                        "message": format!("cannot connect to {target}: {e}")
+                    }),
+                },
+                None => match backend.cookies().await {
+                    Ok(c) => cookie_export_reply(c, scope.as_deref()),
                     Err(e) => err(e),
                 },
-                Err(e) => json!({
-                    "status": "error",
-                    "message": format!("cannot connect to {target}: {e}")
-                }),
-            },
-            None => match backend.cookies().await {
-                Ok(c) => json!({"status": "ok", "count": c.len(), "cookies": c}),
-                Err(e) => err(e),
-            },
-        },
+            }
+        }
         "webrain_setcookies" => {
             let cookies = args
                 .get("cookies")
@@ -2784,11 +2819,13 @@ async fn call_session(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 Some(target) => match CdpBackend::connect_with_url(&target).await {
                     Ok(b) => match b.set_cookies(&cookies).await {
                         Ok(_) => {
-                            let back = match b.cookies().await {
-                                Ok(c) => c.len(),
-                                Err(_) => 0,
-                            };
-                            json!({"status": "ok", "set": cookies.len(), "readback": back})
+                            let jar = b.cookies().await.unwrap_or_default();
+                            json!({
+                                "status": "ok",
+                                "set": cookies.len(),
+                                "accepted": webrain_core::browser::imported_cookie_count(&jar, &cookies),
+                                "readback": jar.len(),
+                            })
                         }
                         Err(e) => err(e),
                     },
@@ -2799,11 +2836,13 @@ async fn call_session(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 },
                 None => match backend.set_cookies(&cookies).await {
                     Ok(_) => {
-                        let back = match backend.cookies().await {
-                            Ok(c) => c.len(),
-                            Err(_) => 0,
-                        };
-                        json!({"status": "ok", "set": cookies.len(), "readback": back})
+                        let jar = backend.cookies().await.unwrap_or_default();
+                        json!({
+                            "status": "ok",
+                            "set": cookies.len(),
+                            "accepted": webrain_core::browser::imported_cookie_count(&jar, &cookies),
+                            "readback": jar.len(),
+                        })
                     }
                     Err(e) => err(e),
                 },
@@ -5705,5 +5744,56 @@ mod crawl_knob_tests {
         assert!(http_only_knob_error(&json!({"http_only": true})).is_none());
         // The browser crawl still accepts them.
         assert!(http_only_knob_error(&json!({"crawldir": "c", "autothrottle": true})).is_none());
+    }
+}
+
+#[cfg(test)]
+mod cookie_export_tests {
+    use super::{cookie_export_host, cookie_export_reply};
+    use serde_json::json;
+
+    fn c(name: &str, domain: &str) -> serde_json::Value {
+        json!({"name": name, "value": "v", "domain": domain, "path": "/"})
+    }
+
+    #[test]
+    fn export_scope_accepts_url_or_domain() {
+        assert_eq!(
+            cookie_export_host(&json!({"url": "https://app.example.com/login"})),
+            Some("app.example.com".to_string())
+        );
+        assert_eq!(
+            cookie_export_host(&json!({"domain": ".example.com"})),
+            Some("example.com".to_string())
+        );
+        assert_eq!(
+            cookie_export_host(&json!({"url": "app.example.com:8443/x"})),
+            Some("app.example.com".to_string())
+        );
+        assert_eq!(cookie_export_host(&json!({})), None);
+    }
+
+    /// A scoped export must not carry another site's HttpOnly tokens.
+    #[test]
+    fn scoped_export_filters_by_host() {
+        let jar = vec![
+            c("laravel_session", ".example.com"),
+            c("sessionid", "other.example.org"),
+            c("cf_clearance", "example.com"),
+        ];
+        let reply = cookie_export_reply(
+            jar,
+            cookie_export_host(&json!({"url": "https://app.example.com/"})).as_deref(),
+        );
+        assert_eq!(reply["count"], 2);
+        let names: Vec<&str> = reply["cookies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["name"].as_str().unwrap())
+            .collect();
+        assert!(names.contains(&"laravel_session"));
+        assert!(names.contains(&"cf_clearance"));
+        assert!(!names.contains(&"sessionid"));
     }
 }

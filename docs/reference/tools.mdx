@@ -632,10 +632,14 @@ List vault profiles (service, profile, username, created_at) — names only, nev
 
 <Accordion title="webrain_cookies">
 Read all cookies (incl. HttpOnly) from the session backend. Use with `webrain_setcookies` for cross-browser session migration.
+Pass `url` or `domain` to export only that site's cookies (`scope` in the reply); without one the whole profile jar is
+returned (`scope: null`) — it can hold other sites' tokens, so scope it when you can.
 </Accordion>
 
 <Accordion title="webrain_setcookies">
 Import cookies into the session backend for cross-browser auth. MUST be followed by `webrain_batch` WITHOUT `cdp_urls` so set + batch share one connection.
+The reply's `accepted` is how many of the sent cookies the jar actually holds (name + domain), while `readback` is the
+whole jar; neither proves authentication — confirm with an authenticated endpoint (200 vs 403).
 </Accordion>
 
 <Accordion title="webrain_save_state">

@@ -286,6 +286,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Cookie export can be scoped to a site, and import readback is honest.**
+  `op=cookies` with `url`/`domain` returns only that host's cookies (`scope` in
+  the reply); without one the whole profile jar is returned with `scope: null`,
+  which makes the cross-site exposure explicit. `op=setcookies` adds `accepted`
+  (sent cookies the jar actually holds by name + domain) beside the whole-jar
+  `readback`, so a fully rejected import no longer looks like a success.
 - **`webrain_navigate` reports the document that committed, and fails a
   navigation that did not.** The URL was copied from the request, so a redirect
   hid where the caller landed, and a download/204/aborted navigation returned the

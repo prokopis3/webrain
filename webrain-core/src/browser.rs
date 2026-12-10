@@ -32,6 +32,46 @@ pub struct PageState {
     pub chrome_error: Option<String>,
 }
 
+/// Does a cookie domain cover `host`? `.example.com` and `example.com` cover
+/// `app.example.com`; `other.example.com` does not, and a suffix match must fall
+/// on a dot boundary (`evil-example.com` is not `example.com`).
+pub fn cookie_domain_covers(domain: &str, host: &str) -> bool {
+    let d = domain.trim_start_matches('.').to_ascii_lowercase();
+    let host = host.trim_start_matches('.').to_ascii_lowercase();
+    if d.is_empty() || host.is_empty() {
+        return false;
+    }
+    host == d || host.ends_with(&format!(".{d}"))
+}
+
+/// Cookies in a `Storage.getCookies` jar that belong to `host` (parent-domain
+/// rules included). `op=cookies` exported the WHOLE profile jar before this, so
+/// one session could read another site's HttpOnly tokens.
+pub fn cookies_for_host(jar: &[serde_json::Value], host: &str) -> Vec<serde_json::Value> {
+    jar.iter()
+        .filter(|c| cookie_domain_covers(c["domain"].as_str().unwrap_or(""), host))
+        .cloned()
+        .collect()
+}
+
+/// How many of the cookies just sent the jar actually holds (name + domain),
+/// the honest import readback. The old `readback` counted the whole jar, so a
+/// 100 % failed import looked like `set: 3, readback: 42`.
+pub fn imported_cookie_count(jar: &[serde_json::Value], sent: &[serde_json::Value]) -> usize {
+    let key = |c: &serde_json::Value| {
+        (
+            c["name"].as_str().unwrap_or("").to_ascii_lowercase(),
+            c["domain"]
+                .as_str()
+                .unwrap_or("")
+                .trim_start_matches('.')
+                .to_ascii_lowercase(),
+        )
+    };
+    let wanted: std::collections::HashSet<(String, String)> = sent.iter().map(key).collect();
+    jar.iter().filter(|c| wanted.contains(&key(c))).count()
+}
+
 /// Classify a page as an anti-bot challenge/block page from its title+visible text.
 /// crawl4ai `antibot_detector`, trimmed to the markers we actually hit. No HTML/network.
 /// ponytail: tiny marker list; add structural HTML markers if sites evade it.
@@ -715,6 +755,36 @@ mod tests {
             selector: format!("a:nth-of-type({})", index + 1),
             visible,
         }
+    }
+
+    /// A scoped cookie export and the honest import readback both key off the
+    /// same domain rule; the whole-jar count made a failed import look fine.
+    #[test]
+    fn cookie_exports_are_host_scoped_and_readback_counts_matches() {
+        let jar = vec![
+            serde_json::json!({"name": "a", "domain": ".example.com"}),
+            serde_json::json!({"name": "b", "domain": "other.com"}),
+        ];
+        assert_eq!(cookies_for_host(&jar, "app.example.com").len(), 1);
+        assert_eq!(cookies_for_host(&jar, "other.com").len(), 1);
+        assert_eq!(
+            imported_cookie_count(
+                &jar,
+                &[
+                    serde_json::json!({"name": "A", "domain": "example.com"}),
+                    serde_json::json!({"name": "b", "domain": "other.com"}),
+                ]
+            ),
+            2
+        );
+        assert_eq!(
+            imported_cookie_count(
+                &jar,
+                &[serde_json::json!({"name": "c", "domain": "example.com"})]
+            ),
+            0,
+            "a cookie the jar does not hold must not count as imported"
+        );
     }
 
     /// Real capture from the YouTube results shell: 15 anchors, every one

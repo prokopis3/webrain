@@ -93,17 +93,6 @@ fn target_host(url: Option<&str>) -> Option<String> {
         .filter(|h| !h.is_empty())
 }
 
-/// Does a cookie domain cover `host`? `.example.com` and `example.com` cover
-/// `app.example.com`; `other.example.com` does not, and a suffix match must fall
-/// on a dot boundary (`evil-example.com` is not `example.com`).
-fn cookie_domain_covers(domain: &str, host: &str) -> bool {
-    let d = domain.trim_start_matches('.').to_ascii_lowercase();
-    if d.is_empty() {
-        return false;
-    }
-    host == d || host.ends_with(&format!(".{d}"))
-}
-
 /// Session-ish cookie name. Site-specific names are common
 /// (`scrapingcoursecom_session`, `laravel_session`, `PHPSESSID`, `connect.sid`,
 /// `JSESSIONID`); `datr`/`dpr`/`mid`/`ig_did` are set while logged OUT and stay
@@ -129,7 +118,7 @@ pub fn is_session_cookie_for(cookies: &[Value], host: &str) -> bool {
     cookies.iter().any(|c| {
         let name = c["name"].as_str().unwrap_or("");
         let domain = c["domain"].as_str().unwrap_or("");
-        session_cookie_name(name) && cookie_domain_covers(domain, &host)
+        session_cookie_name(name) && crate::browser::cookie_domain_covers(domain, &host)
     })
 }
 
