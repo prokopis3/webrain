@@ -2410,64 +2410,77 @@ impl SpiderEngine {
                 tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
             }
             let start = std::time::Instant::now();
-            // One HTML fetch per URL; the browser is only consulted when that
-            // body is a JS shell (and only when the caller allowed a render).
-            let (title, content, links, error) = match self.http_get_with_retry(&url).await {
-                Ok((status, body)) if (200..400).contains(&status) => {
-                    // The render decision only applies when a browser was
-                    // supplied: a browserless crawl parses whatever HTML it got
-                    // (links at least) instead of calling a short page an error.
-                    let shell = browser.is_some() && crate::render_need::needs_render(&body);
-                    if shell {
-                        let b = browser.expect("checked above");
-                        match b.navigate_opts(&url, &self.nav_opts).await {
-                            Ok(st) if st.challenge.is_none() => (
-                                Some(st.title),
-                                Some(st.text.chars().take(3000).collect()),
-                                st.links,
+            // Replay a successful page from `cache_dir`. Both browser crawls
+            // honour it; this path used to ignore it, so `http_only` +
+            // `cache_dir` silently re-fetched every page the caller was
+            // iterating selectors against.
+            let (title, content, links, error) = if let Some(cached) = self.cache_get(&url) {
+                let links = cached.links.clone();
+                (cached.title, cached.content, links, None)
+            } else {
+                self.cache_miss();
+                // One HTML fetch per URL; the browser is only consulted when that
+                // body is a JS shell (and only when the caller allowed a render).
+                match self.http_get_with_retry(&url).await {
+                    Ok((status, body)) if (200..400).contains(&status) => {
+                        // The render decision only applies when a browser was
+                        // supplied: a browserless crawl parses whatever HTML it got
+                        // (links at least) instead of calling a short page an error.
+                        let shell = browser.is_some() && crate::render_need::needs_render(&body);
+                        if shell {
+                            let b = browser.expect("checked above");
+                            match b.navigate_opts(&url, &self.nav_opts).await {
+                                Ok(st) if st.challenge.is_none() => (
+                                    Some(st.title),
+                                    Some(st.text.chars().take(3000).collect()),
+                                    st.links,
+                                    None,
+                                ),
+                                Ok(st) => (
+                                    Some(st.title),
+                                    None,
+                                    Vec::new(),
+                                    Some(format!(
+                                        "challenge: {}",
+                                        st.challenge.unwrap_or_else(|| "blocked".into())
+                                    )),
+                                ),
+                                Err(e) => (None, None, Vec::new(), Some(e.to_string())),
+                            }
+                        } else {
+                            (
+                                Some(crate::render_need::title(&body)),
+                                Some(
+                                    crate::render_need::body_text(&body)
+                                        .chars()
+                                        .take(3000)
+                                        .collect(),
+                                ),
+                                parse_links_from_html(&body, &url).unwrap_or_default(),
                                 None,
-                            ),
-                            Ok(st) => (
-                                Some(st.title),
-                                None,
-                                Vec::new(),
-                                Some(format!(
-                                    "challenge: {}",
-                                    st.challenge.unwrap_or_else(|| "blocked".into())
-                                )),
-                            ),
-                            Err(e) => (None, None, Vec::new(), Some(e.to_string())),
+                            )
                         }
-                    } else {
-                        (
-                            Some(crate::render_need::title(&body)),
-                            Some(
-                                crate::render_need::body_text(&body)
-                                    .chars()
-                                    .take(3000)
-                                    .collect(),
-                            ),
-                            parse_links_from_html(&body, &url).unwrap_or_default(),
-                            None,
-                        )
                     }
+                    Ok((status, _)) => (
+                        None,
+                        None,
+                        Vec::new(),
+                        Some(format!("GET {url} -> {status}")),
+                    ),
+                    Err(e) => (None, None, Vec::new(), Some(e.to_string())),
                 }
-                Ok((status, _)) => (
-                    None,
-                    None,
-                    Vec::new(),
-                    Some(format!("GET {url} -> {status}")),
-                ),
-                Err(e) => (None, None, Vec::new(), Some(e.to_string())),
             };
+            let page = PageResult {
+                url: url.clone(),
+                title,
+                content,
+                error,
+                duration_ms: start.elapsed().as_millis() as u64,
+            };
+            // Only a successful page is stored; cache_put itself refuses errors.
+            self.cache_put(&url, &page, &links);
             results.push(SpiderResult {
-                page: PageResult {
-                    url: url.clone(),
-                    title,
-                    content,
-                    error,
-                    duration_ms: start.elapsed().as_millis() as u64,
-                },
+                page,
                 depth,
                 links: links.clone(),
             });
@@ -6792,6 +6805,76 @@ mod crawl_url_tests {
 
         stop.store(true, Ordering::Relaxed);
         let _ = server.join();
+    }
+
+    /// `cache_dir` is documented as a replay aid and both browser crawls honour
+    /// it; the HTTP crawl used to ignore it, so `http_only` + `cache_dir`
+    /// re-fetched everything. A second run against a dead origin proves replay.
+    #[test]
+    fn http_crawl_replays_cache_dir() {
+        use std::io::{Read, Write};
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_srv = stop.clone();
+        let server = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while !stop_srv.load(Ordering::Relaxed) && std::time::Instant::now() < deadline {
+                let Ok((mut s, _)) = listener.accept() else {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    continue;
+                };
+                s.set_nonblocking(false).ok();
+                let mut buf = [0u8; 4096];
+                let n = s.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
+                let body = if path == "/" {
+                    "<html><head><title>home</title></head><body><p>a server rendered home \
+                     page with plenty of visible text so it is not a JS shell</p>\
+                     <a href=\"/ok\">ok</a></body></html>"
+                } else {
+                    "<html><head><title>ok</title></head><body><p>the second page</p></body></html>"
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(resp.as_bytes());
+            }
+        });
+
+        let cache = std::env::temp_dir().join(format!("webrain-crawl-cache-{}", addr.port()));
+        let _ = std::fs::remove_dir_all(&cache);
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let seed = format!("http://{addr}/");
+        let engine = super::SpiderEngine::new(2, 5)
+            .with_delay_ms(0)
+            .with_cache_dir(Some(cache.clone()));
+        let first = rt.block_on(engine.crawl_http(&seed, Vec::new(), None));
+        assert!(
+            first.iter().all(|r| r.page.error.is_none()),
+            "warm crawl: {first:?}"
+        );
+        assert!(first.len() >= 2, "seed + its link: {first:?}");
+
+        // The origin is gone: only the cache can answer the second run.
+        stop.store(true, Ordering::Relaxed);
+        let _ = server.join();
+        let engine2 = super::SpiderEngine::new(2, 5)
+            .with_delay_ms(0)
+            .with_cache_dir(Some(cache.clone()));
+        let second = rt.block_on(engine2.crawl_http(&seed, Vec::new(), None));
+        assert!(
+            second.iter().all(|r| r.page.error.is_none()),
+            "a cached HTTP crawl must replay without the origin: {second:?}"
+        );
+        assert!(second.len() >= 2, "both cached pages replay: {second:?}");
+        let _ = std::fs::remove_dir_all(&cache);
     }
 }
 

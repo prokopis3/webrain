@@ -249,6 +249,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **An `http_only` / `render_if_needed` crawl now honours `cache_dir`.** Both browser crawls replayed
+  the page cache (title, text, links, TTL) and counted `cache_hits`, but `crawl_http` — the fast path
+  static sites use — never read or wrote it. `webrain_crawl {http_only:true, cache_dir:"…"}` silently
+  re-fetched every page, which is exactly the selector-iteration loop the cache exists for. It now
+  checks the cache before the GET (a hit skips the polite delay too, matching the browser path) and
+  stores successful pages afterwards; the `TcpListener` test re-runs the crawl against a stopped
+  origin to prove the replay.
+
 - **Moli docs: screenshots and PDF work in `--lazy` *and* in experimental `--realtime`.** An
   independent macOS report (WebRain 0.22.0, Moli 1.1.29) got a screenshot of real page content and
   a one-page PDF whose text was selectable and JavaScript-generated in **both** modes, while the

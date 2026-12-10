@@ -79,6 +79,8 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Fixed
 
+- **crawl**: http_only / ender_if_needed now honour cache_dir (replay + store + cache_hits), matching the browser crawl — they silently re-fetched every page before.
+
 - **engines**: Moli screenshots and PDF work in `--lazy` **and** experimental `--realtime` (macOS
   report, WebRain 0.22.0 + Moli 1.1.29); the `renderer layout is disabled` error is the default
   `--mock` mode, not a tool limitation; `--resource` stays a separate flag in either mode.
