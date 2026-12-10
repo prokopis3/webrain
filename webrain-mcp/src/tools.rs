@@ -1003,6 +1003,7 @@ pub fn list_tools() -> Vec<Value> {
                 "query": {"type": "string", "description": "markdown/read: optional focus — bm25 keeps only the top_k chunks relevant to this query (crawl4ai fit_markdown style, no LLM). For read it prunes the markdown the row produced, so N pages can be read for ONE question"},
                 "proxy": {"type": "string", "description": "scrape/read ONLY (the browserless ops): HTTP(S)/SOCKS exit for the fetches. Omit to rotate the WEBRAIN_PROXIES pool per request; an explicit URL is honored as-is and never rotates. Browser ops (fetch/markdown/extract/interact/eval/screenshot) ignore it — their exit is the browser's, set at launch or via cdp_urls."},
                 "top_k": {"type": "integer", "description": "markdown/read: keep this many query-relevant chunks (requires query; 0 = whole document)"},
+                "if_changed": {"type": "boolean", "default": false, "description": "scrape ONLY: conditional GET per URL — an unchanged row carries data.changed=false and skips extraction, so monitoring a list of pages costs one flag per row instead of N bodies."},
                 "filter": {"type": "string", "description": "read ONLY: return just the section whose heading contains this text — the verb's `--filter`, applied per row"},
                 "outline": {"type": "boolean", "default": false, "description": "read ONLY: answer the heading tree instead of the body — the verb's `--outline`, applied per row"},
                 "max_chars": {"type": "integer", "description": "read ONLY: cap the returned text after selection — the verb's `--max`"},
@@ -3504,7 +3505,17 @@ async fn call_batch(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                     // The browserless twin of `extract`: same schema, no tab. N
                     // static pages were N `webrain_scrape` calls before this.
                     "scrape" => {
-                        batch_scrape(urls, &base, &fields, concurrency, proxy.as_deref()).await
+                        batch_scrape(
+                            urls,
+                            &base,
+                            &fields,
+                            concurrency,
+                            proxy.as_deref(),
+                            args.get("if_changed")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false),
+                        )
+                        .await
                     }
                     // The batch twin of `webrain read`: HTTP markdown negotiation per
                     // URL, no tab. N docs pages were N `read` invocations before this.
