@@ -73,6 +73,10 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Fixed
 
+- **serp**: brave no longer opens a CDP connection it does not need — a keyed brave is one HTTPS
+  call with no browser at all, an unkeyed brave is attach-only (a guest Chrome it launches is now
+  killed at exit instead of left warm), bing joined the attach-only engines, and the MCP path
+  answers from the HTTP fallback chain rather than spawning Chrome.
 - **engines**: Moli screenshots and PDF work in `--lazy` **and** experimental `--realtime` (macOS
   report, WebRain 0.22.0 + Moli 1.1.29); the `renderer layout is disabled` error is the default
   `--mock` mode, not a tool limitation; `--resource` stays a separate flag in either mode.

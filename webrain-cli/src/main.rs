@@ -1534,7 +1534,12 @@ fn main() -> anyhow::Result<()> {
             let hold = args.contains(&"--hold".to_string());
             let mut _launched: Option<webrain_core::launch::Launched> = None;
             let backend = if !http_only
-                && (opts.engine == "brave" || opts.engine == "google" || opts.engine == "bing")
+                && (opts.engine == "google"
+                    // Brave only needs a page when the keyed API is not
+                    // configured. With BRAVE_API_KEY the search is one HTTPS
+                    // call, and connecting/launching a browser for it left a
+                    // CDP endpoint running after the command exited.
+                    || (opts.engine == "brave" && !webrain_core::serp::brave_api_ready()))
             {
                 if fresh && opts.engine == "google" {
                     // --fresh: a brand-new profile dir + unique port every run —
@@ -1589,23 +1594,18 @@ fn main() -> anyhow::Result<()> {
                         ))?)
                     }
                 } else {
+                    // Only google and an unkeyed brave reach this branch: google
+                    // has no HTTP path, a keyed brave never gets here (it is one
+                    // HTTPS call), and bing/duckduckgo/yahoo/yandex/baidu take the
+                    // attach-only branch below.
                     match rt.block_on(CdpBackend::connect_default()) {
                         Ok(b) => Some(b),
-                        Err(_)
-                            if opts.engine == "google"
-                                || (opts.engine == "brave"
-                                    && !webrain_core::serp::brave_api_ready())
-                                || opts.engine == "bing" =>
-                        {
-                            // GUEST MODE auto-launch for all browser engines
-                            // (--proxy bakes --proxy-server in when set): fresh
-                            // ephemeral session every run — zero persisted
-                            // cookies/history. ddg never reaches this branch
-                            // (backend = None, pure HTTP).
+                        Err(_) => {
+                            // GUEST MODE auto-launch (--proxy bakes --proxy-server
+                            // in when set): fresh ephemeral session every run —
+                            // zero persisted cookies/history.
                             let prof = if opts.engine == "google" {
                                 "google"
-                            } else if opts.engine == "bing" {
-                                "bing"
                             } else {
                                 "brave"
                             };
@@ -1624,26 +1624,32 @@ fn main() -> anyhow::Result<()> {
                                             launched.cdp_url
                                         );
                                     }
-                                    // WARM SESSION — the guest Chrome stays alive on 9222
-                                    // between runs (its in-memory session persists).
+                                    // WARM SESSION — google's guest Chrome stays
+                                    // alive on 9222 between runs (its in-memory
+                                    // session carries the consent clearance).
                                     // Forget the handle so Drop::kill() never runs.
-                                    // `--fresh` is the explicit opt-out for a fresh guest.
+                                    //
+                                    // Brave is the exception: one brave search is
+                                    // one page, and keeping its guest alive left a
+                                    // CDP endpoint (and a Chrome process) running
+                                    // after the command exited. Hold the handle so
+                                    // Drop::kill() runs at the end of this command.
                                     let url = launched.cdp_url.clone();
-                                    std::mem::forget(launched);
+                                    if opts.engine == "brave" {
+                                        _launched = Some(launched);
+                                    } else {
+                                        std::mem::forget(launched);
+                                    }
                                     Some(rt.block_on(CdpBackend::connect_with_url(&url))?)
                                 }
-                                // bing has a working pure-HTTP path — no Chrome →
-                                // fall back to HTTP (google NEEDS a browser, and
-                                // brave does too unless BRAVE_API_KEY is set — those
-                                // launch errors still propagate).
-                                Err(e)
-                                    if opts.engine == "bing"
-                                        || (opts.engine == "brave"
-                                            && webrain_core::serp::brave_api_ready()) =>
-                                {
+                                // Brave without a key, without an attached
+                                // browser, and without a launchable Chrome: the
+                                // HTTP fallback chain answers (ddg/bing) instead
+                                // of failing the whole search.
+                                Err(e) if opts.engine == "brave" => {
                                     if !json_out {
                                         eprintln!(
-                                            "no Chrome for bing browser path ({e}); falling back to pure HTTP"
+                                            "no Chrome for the brave render ({e}); falling back to the HTTP chain"
                                         );
                                     }
                                     None
@@ -1651,7 +1657,6 @@ fn main() -> anyhow::Result<()> {
                                 Err(e) => return Err(e),
                             }
                         }
-                        Err(e) => return Err(e),
                     }
                 }
             } else if opts.engine == "auto" || !engine_set.is_empty() {
@@ -1676,6 +1681,10 @@ fn main() -> anyhow::Result<()> {
                 if !json_out {
                     println!("engine {}: pure HTTP — no browser launched", opts.engine);
                 }
+                None
+            } else if opts.engine == "brave" && webrain_core::serp::brave_api_ready() {
+                // Keyed brave is one HTTPS call: no attach, no launch, no CDP
+                // URL opened for a search the API answers headless.
                 None
             } else {
                 // HTTP-first engines (duckduckgo/yandex/yahoo/baidu) still join

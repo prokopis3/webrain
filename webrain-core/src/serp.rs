@@ -2936,7 +2936,22 @@ pub async fn serp_search<B: BrowserBackend>(
 /// membership to decide — a `--engines google` that went down the HTTP branch
 /// returned zero rows in 4.6 s.
 fn browser_engine(engine: &str) -> bool {
-    matches!(engine, "google" | "brave")
+    is_browser_engine(engine, brave_api_ready())
+}
+
+/// Pure form of `browser_engine`, so the keyed-API rule is testable without
+/// mutating the process environment.
+///
+/// Brave is the one engine whose route changes with a key: the HTML page is a
+/// JS SPA (zero results over HTTP), but `BRAVE_API_KEY` serves the same rows as
+/// typed JSON with no browser at all — so a keyed brave must never be scheduled
+/// as a browser engine, and must never make the caller open a CDP connection.
+fn is_browser_engine(engine: &str, brave_key: bool) -> bool {
+    match engine {
+        "google" => true,
+        "brave" => !brave_key,
+        _ => false,
+    }
 }
 
 /// One query across an explicit SET of engines, at the same time, fused with RRF.
@@ -2972,11 +2987,17 @@ pub async fn serp_search_set<B: BrowserBackend>(
     let (http_engines, browser_engines): (Vec<String>, Vec<String>) =
         wanted.into_iter().partition(|e| !browser_engine(e));
 
-    // HTTP engines: one pooled request each, all at once.
+    // HTTP engines: one pooled request each, all at once. A keyed brave is an
+    // HTTP call too, but it is the paid API, not the HTML page (which parses to
+    // nothing) — so it runs `brave_api_search` here instead of `http_search`.
     let runs = http_engines.iter().map(|e| {
         let e = e.clone();
         async move {
-            let r = http_search(&e, opts).await;
+            let r = if e == "brave" {
+                brave_api_search(opts).await
+            } else {
+                http_search(&e, opts).await
+            };
             (e, r)
         }
     });
@@ -4196,5 +4217,21 @@ mod tests {
         assert!(challenge_wall("baidu", "<div class=\"result c-container\">").is_none());
         assert!(challenge_wall("yahoo", "<div class=\"dd algo\">").is_none());
         assert!(challenge_wall("bing", "<li class=\"b_algo\">").is_none());
+    }
+
+    /// A keyed brave is an HTTP (paid API) engine. Scheduling it as a browser
+    /// engine made the caller open a CDP connection for a search that never
+    /// needed one, and the guest Chrome then outlived the command.
+    #[test]
+    fn brave_is_a_browser_engine_only_when_unkeyed() {
+        assert!(
+            is_browser_engine("brave", false),
+            "no key: HTML path renders"
+        );
+        assert!(!is_browser_engine("brave", true), "keyed: API, no page");
+        assert!(is_browser_engine("google", true), "google is always a page");
+        assert!(is_browser_engine("google", false));
+        assert!(!is_browser_engine("yahoo", false));
+        assert!(!is_browser_engine("auto", false));
     }
 }

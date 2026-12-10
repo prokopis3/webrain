@@ -231,6 +231,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`serp --engine brave` (and brave in an `engines` set) no longer opens or leaves a CDP
+  connection it does not need.** Brave was scheduled as a browser engine unconditionally, so a
+  keyed run still attached/launched a browser, and an unkeyed run against no attached browser
+  guest-launched Chrome on 9222 and `mem::forget`d the handle — "warm session", which for a
+  one-page brave render means the CDP endpoint and the Chrome process outlive the command. Now:
+  with `BRAVE_API_KEY` set the search is one HTTPS call and the CLI never touches CDP; without a
+  key, brave is **attach-only** (like bing, yandex, baidu, duckduckgo, yahoo) and an attached
+  browser renders it, while a guest Chrome is held (killed at exit) only if one was actually
+  launched. `browser_engine()` follows the same rule for engine sets, routing a keyed brave
+  through the HTTP phase (`brave_api_search`) instead of a tab, and the MCP `webrain_serp` path
+  matches: no guest launch for brave without a key, so serving `engine: "brave"` with no browser
+  answers from the HTTP fallback chain (`skipped: brave`) instead of spawning Chrome.
 - **Moli docs: screenshots and PDF work in `--lazy` *and* in experimental `--realtime`.** An
   independent macOS report (WebRain 0.22.0, Moli 1.1.29) got a screenshot of real page content and
   a one-page PDF whose text was selectable and JavaScript-generated in **both** modes, while the

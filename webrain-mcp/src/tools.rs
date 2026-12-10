@@ -4846,8 +4846,14 @@ pub async fn serp_from_args(args: &Value, backend: Option<&CdpBackend>) -> Value
         let brave = set.iter().any(|e| e == "brave") || opts.engine == "brave";
         brave && !webrain_core::serp::brave_api_ready()
     };
-    if (opts.engine == "google" || wants_browser) && backend.is_none() {
-        return json!({"status": "error", "message": "engine 'google' (and 'brave' without BRAVE_API_KEY) requires a connected browser (set CDP_URL or start Chrome with --remote-debugging-port=9222; webrain_serp auto-launches a guest browser when none is attached); duckduckgo|bing|yahoo|baidu|yandex|auto work without one"});
+    // google needs a browser, and lib.rs auto-launches a guest for it, so the
+    // backend must already be resolved here. An unkeyed brave is attach-only now
+    // (lib.rs no longer guest-launches it: a one-page render left a CDP endpoint
+    // running), so with no backend it goes through the core's fallback chain
+    // instead of failing — brave's own HTTP page is a JS shell with no rows.
+    let single_brave = opts.engine == "brave" && set.is_empty();
+    if (opts.engine == "google" || (wants_browser && !single_brave)) && backend.is_none() {
+        return json!({"status": "error", "message": "engine 'google' (and 'brave' in an engines set) requires a connected browser (set CDP_URL or start Chrome with --remote-debugging-port=9222; webrain_serp auto-launches a guest browser when none is attached); duckduckgo|bing|yahoo|baidu|yandex|auto work without one"});
     }
     let outcome = if set.is_empty() {
         webrain_core::serp::serp_search(&opts, backend).await
