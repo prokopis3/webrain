@@ -1693,10 +1693,27 @@ async fn browser_search_isolated<B: BrowserBackend>(
     opts: &SerpOpts,
 ) -> anyhow::Result<Vec<SerpResult>> {
     if backend.multi_tab() {
-        browser_search_on_tab(backend, engine, opts).await
-    } else {
-        browser_search(backend, engine, opts).await
+        // The capability can be UNPROBED here (`single_target` unknown reads as
+        // multi-tab), and a genuinely single-target build (old Lightpanda,
+        // single-context obscura) refuses `Target.createTarget`. Such a build
+        // must not kill the search: fall back to the active tab, exactly like a
+        // probed single-target engine.
+        match backend.open_tab("about:blank").await {
+            Ok(tab) => {
+                let out = search_in_tab(backend, &tab, engine, opts).await;
+                let _ = backend.close_tab(&tab).await;
+                return out;
+            }
+            Err(e) => {
+                tracing::debug!(
+                    engine,
+                    error = %e,
+                    "serp: per-tab isolation unavailable, using the active tab"
+                );
+            }
+        }
     }
+    browser_search(backend, engine, opts).await
 }
 
 /// Dismiss a Google consent dialog from a DEDICATED tab with a page click.
@@ -1716,12 +1733,17 @@ const CONSENT_JS: &str = r#"(() => {
   return 'none';
 })()"#;
 
-async fn browser_search_on_tab<B: BrowserBackend>(
+/// Page through `engine` INSIDE one already-open tab.
+///
+/// A page turn must keep the engine's own session state, which is why the whole
+/// sequence shares this one tab — the reason a paginated search must never hop
+/// tabs between pages.
+async fn search_in_tab<B: BrowserBackend>(
     backend: &B,
+    tab: &str,
     engine: &str,
     opts: &SerpOpts,
 ) -> anyhow::Result<Vec<SerpResult>> {
-    let tab = backend.open_tab("about:blank").await?;
     let out = async {
         let mut all: Vec<SerpResult> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
@@ -1735,16 +1757,16 @@ async fn browser_search_on_tab<B: BrowserBackend>(
                 opts.region.as_deref(),
                 opts.limit,
             )?;
-            backend.navigate_tab(&tab, &url).await?;
+            backend.navigate_tab(tab, &url).await?;
             if engine == "google" {
                 // Consent first: a tab-bound search cannot use the active-tab
                 // trusted click, and an unanswered dialog is 0 organic rows.
                 tokio::time::sleep(Duration::from_millis(400)).await;
-                let _ = backend.eval_tab(&tab, CONSENT_JS).await;
+                let _ = backend.eval_tab(tab, CONSENT_JS).await;
                 tokio::time::sleep(Duration::from_millis(400)).await;
             }
-            wait_for_results_on(backend, &tab, engine).await?;
-            let html = backend.html_tab(&tab).await?;
+            wait_for_results_on(backend, tab, engine).await?;
+            let html = backend.html_tab(tab).await?;
             let rs = filter_relevant(
                 dedupe_cap(parse_results(engine, &html, opts.limit), opts.limit),
                 &opts.query,
@@ -1766,6 +1788,17 @@ async fn browser_search_on_tab<B: BrowserBackend>(
         Ok::<_, anyhow::Error>(all)
     }
     .await;
+    out
+}
+/// Own-tab wrapper: open a tab, page through it inside a single document
+/// sequence, and close it even when the search errors.
+async fn browser_search_on_tab<B: BrowserBackend>(
+    backend: &B,
+    engine: &str,
+    opts: &SerpOpts,
+) -> anyhow::Result<Vec<SerpResult>> {
+    let tab = backend.open_tab("about:blank").await?;
+    let out = search_in_tab(backend, &tab, engine, opts).await;
     let _ = backend.close_tab(&tab).await;
     out
 }

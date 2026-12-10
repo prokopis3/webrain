@@ -110,7 +110,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Chrome: google 30 rows (20 from its own pages in-tab) 12.6 s, brave 30 (7 own) 7.0 s, yandex 3
   7.5 s, baidu 30 (21 own) 68.6 s — tabs before/after 6/6, no new Chrome. Four distinct queries on
   four engines in parallel each returned only their own query's rows (5/5, 5/5, 5/5, 4/4 matched),
-  proving the tabs are isolated.
+  proving the tabs are isolated. A backend that advertises multiple tabs but refuses
+  `Target.createTarget` (an unprobed single-target build) falls back to the active tab instead of
+  failing the search; obscura v0.2.7 was verified live this way (two parallel brave searches,
+  each in its own tab, tabs 1 → 1). Lightpanda 1.0.7+ is isolated too; older single-target builds
+  take the active-tab path, which is the one thing they can do.
 - **`serp --engines a,b,c` / `webrain_serp {"engines": [...]}`: the caller's own engine set, run at
   the same time and fused.** `auto` is a fixed ladder; this takes a list — HTTP engines on the
   pooled agent, browser engines each in their own tab (the per-tab API added for `auto`), merged by
