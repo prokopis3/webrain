@@ -1836,7 +1836,7 @@ fn request_authority_allowed(
 ) -> bool {
     !loopback_bind
         || token_set
-        || origin.map_or(true, authority_is_loopback) && host.map_or(true, authority_is_loopback)
+        || origin.is_none_or(authority_is_loopback) && host.is_none_or(authority_is_loopback)
 }
 
 pub async fn run_http(addr: &str) -> anyhow::Result<()> {

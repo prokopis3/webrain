@@ -5678,7 +5678,11 @@ pub fn fetch_links_http(url: &str) -> anyhow::Result<Vec<String>> {
 /// Deliberately NOT `serp_http_get`: that one consults the persistent HTTP cache
 /// and its retry loop, while a crawl has its own cache (`cache_dir`) and retry
 /// policy. Sharing it made a crawl able to sit in another subsystem's backoff.
-fn http_get_body(url: &str) -> anyhow::Result<(u16, Option<u64>, String, String, Option<String>)> {
+/// One browserless HTTP reply: status, `Retry-After` (seconds), content type,
+/// body, and the anti-bot gate classified from status/headers/body.
+type HttpBodyReply = (u16, Option<u64>, String, String, Option<String>);
+
+fn http_get_body(url: &str) -> anyhow::Result<HttpBodyReply> {
     let agent = http_agent(None)?;
     let resp = browser_req(agent.get(url))
         .config()
