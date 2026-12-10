@@ -441,7 +441,7 @@ mod tests {
     /// runtime: the value is a published test vector, not a secret, but a
     /// literal used as an HMAC key trips the hard-coded-crypto-key scan.
     fn rfc6238_key() -> Vec<u8> {
-        (0..20).map(|i| b'0' + (i % 10)).collect()
+        (0..20).map(|i| b'0' + ((i + 1) % 10)).collect()
     }
 
     #[test]
