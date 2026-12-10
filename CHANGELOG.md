@@ -39,7 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   detection); the default fetch path is untouched (opt-in). The same flag on
   `webrain_batch {op:"scrape"}` turns a list of watched pages into one row of flags: an unchanged
   row carries `data.changed:false` and skips extraction entirely, and a changed row is extracted
-  from the SAME response (one GET per URL, not a check plus a second download).
+  from the SAME response (one GET per URL, not a check plus a second download). The shipped skill
+  gained a "Monitoring a page for changes" recipe (skill version **0.13.6**, canonical + `clawhub`
+  mirror), so an agent reaches for the conditional GET instead of re-scraping on a timer.
 
 - **Bench recovery code path.** `webrain_pdf` extraction now marks a low-text
   result with `ocr_needed: true` so a scanned manual is routed to `op=render` +
