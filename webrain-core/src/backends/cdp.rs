@@ -84,6 +84,32 @@ fn left_captcha_block(href: &str, body: &str, widget_present: bool) -> bool {
     !block_copy
 }
 
+/// Reject a `Page.navigate` that failed or never committed. CDP's reply carries
+/// the only commit/failure signals it gives: `errorText` (net::ERR_ABORTED for a
+/// download, ERR_NAME_NOT_RESOLVED for DNS, …) and `loaderId`, absent when no new
+/// document was created. Without this a download/204 left the PREVIOUS page in
+/// place and the caller got its title/text stamped with the requested URL.
+fn navigation_error(url: &str, nav: &Value, before_href: &str, final_href: &str) -> Option<String> {
+    if let Some(err) = nav
+        .get("errorText")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+    {
+        return Some(format!("navigation to {url} failed: {err}"));
+    }
+    let committed = nav
+        .get("loaderId")
+        .and_then(|v| v.as_str())
+        .is_some_and(|s| !s.is_empty());
+    // A hash navigation creates no new document but does move location.href.
+    if !committed && final_href == before_href {
+        return Some(format!(
+            "navigation to {url} did not commit (download, 204/attachment, or a no-op) — the page is still {final_href}"
+        ));
+    }
+    None
+}
+
 /// Anti-bot JS injected before page scripts run (Page.addScriptToEvaluateOnNewDocument).
 /// Self-destructing by design: everything lives inside the IIFE, so no `window.setXxx`
 /// helper survives for page scripts to detect (camoufox addInitScript pattern).
@@ -2318,13 +2344,20 @@ impl CdpBackend {
     ) -> anyhow::Result<()> {
         self.apply_blocking(Some(sid), opts).await?;
         self.apply_extra_headers(Some(sid), opts).await?;
-        self.send_cmd_with_cap(
-            Some(sid),
-            "Page.navigate",
-            json!({"url": url}),
-            navigate_cap(opts),
-        )
-        .await?;
+        let before_href = self
+            .eval_session(sid, "location.href")
+            .await
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_string))
+            .unwrap_or_default();
+        let nav = self
+            .send_cmd_with_cap(
+                Some(sid),
+                "Page.navigate",
+                json!({"url": url}),
+                navigate_cap(opts),
+            )
+            .await?;
         // ponytail: eval_session omits contextId (default ctx), so no stale ctx here.
         let start = std::time::Instant::now();
         loop {
@@ -2341,6 +2374,19 @@ impl CdpBackend {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
         self.wait_for_conditions(Some(sid), opts).await?;
+        let mut final_href = self
+            .eval_session(sid, "location.href")
+            .await
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_string))
+            .unwrap_or_default();
+        if final_href.is_empty() {
+            final_href = url.to_string();
+        }
+        if let Some(message) = navigation_error(url, &nav, &before_href, &final_href) {
+            anyhow::bail!(message);
+        }
+        crate::engines::guard_url(&final_href)?;
         Ok(())
     }
 
@@ -2919,7 +2965,16 @@ impl CdpBackend {
             .await?;
         self.apply_extra_headers(self.active_session().await.as_deref(), opts)
             .await?;
-        self.send_cmd_cap("Page.navigate", json!({"url": url}), navigate_cap(opts))
+        // Identity of the document we are leaving: a navigation that does not
+        // commit leaves it in place, and that must not be reported as success.
+        let before_href = self
+            .eval_js("location.href")
+            .await
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_string))
+            .unwrap_or_default();
+        let nav = self
+            .send_cmd_cap("Page.navigate", json!({"url": url}), navigate_cap(opts))
             .await?;
 
         // Queen Reader wait: poll until DOMContentLoaded (interactive), fall back to
@@ -2971,6 +3026,24 @@ impl CdpBackend {
         // network_idle + wait_selector (shared with the session path).
         self.wait_for_conditions(None, opts).await?;
 
+        // What actually committed: redirects change location.href, and a
+        // failed/aborted navigation leaves the previous document in place.
+        let mut final_href = self
+            .eval_js("location.href")
+            .await
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_string))
+            .unwrap_or_default();
+        if final_href.is_empty() {
+            final_href = url.to_string();
+        }
+        if let Some(message) = navigation_error(url, &nav, &before_href, &final_href) {
+            anyhow::bail!(message);
+        }
+        // A redirect can reach a link-local/metadata target after the initial
+        // guard passed; refuse it before any of that page's content is returned.
+        crate::engines::guard_url(&final_href)?;
+
         // css_selector narrowing: return only that element's innerText (token saver).
         if let Some(sel) = &opts.css_selector {
             text = self
@@ -3016,7 +3089,9 @@ impl CdpBackend {
         let crippled = elements_ok && detect_crippled(&challenge, &elements);
         let chrome_error = detect_chrome_error(&title, &text);
         Ok(PageState {
-            url: url.to_string(),
+            // The committed document, not the request: a redirect must be visible
+            // to the caller, and a no-commit navigation already errored above.
+            url: final_href,
             title,
             text: text.chars().take(PAGE_TEXT_CAP).collect(),
             elements,
@@ -3032,6 +3107,35 @@ impl CdpBackend {
 // CDP Input.* produces isTrusted=true events React/Polymer/shadow-DOM respect,
 // unlike JS el.click()/.value= (synthetic, often swallowed). JS fallback keeps
 // engines without Input.* support (lightpanda) working.
+
+/// Refuse a click whose anchor points at a link-local/metadata target. The
+/// initial navigate is guarded, but a page's own `<a href>` is not — that is the
+/// SSRF path a click opens. Only the static href is checked: a JS-driven
+/// `location=` cannot be known before it runs, which is why the post-navigation
+/// guard also runs.
+async fn guard_click_href(
+    b: &CdpBackend,
+    css: Option<&str>,
+    index: Option<usize>,
+) -> anyhow::Result<()> {
+    let expr = if let Some(sel) = css {
+        format!(
+            r#"(() => {{ const el = document.querySelector({sel:?}); const a = el && el.closest('a[href]'); return a ? a.href : ''; }})()"#
+        )
+    } else if let Some(i) = index {
+        format!(
+            r#"(() => {{ const el = document.querySelectorAll('a, button, input, select, textarea, [role="button"]')[{i}]; const a = el && el.closest('a[href]'); return a ? a.href : ''; }})()"#
+        )
+    } else {
+        return Ok(());
+    };
+    if let Ok(v) = b.eval_js(&expr).await
+        && let Some(href) = v.as_str().filter(|h| !h.is_empty())
+    {
+        crate::engines::guard_url(href)?;
+    }
+    Ok(())
+}
 
 /// Scroll into view + viewport-center of element `index`. CDP Input uses
 /// VIEWPORT coords — do NOT add scrollX/scrollY. None when missing/invisible.
@@ -3447,6 +3551,7 @@ impl CdpBackend {
     /// the root-scoped path `observe what=a11y` prints.
     pub async fn click_css(&self, css: &str) -> anyhow::Result<()> {
         self.ensure_page_attached().await?;
+        guard_click_href(self, Some(css), None).await?;
         let node_id = resolve_css_node(self, css).await.ok_or_else(|| {
             anyhow::anyhow!("selector not found (light DOM and pierced shadow roots): {css}")
         })?;
@@ -3725,6 +3830,9 @@ impl BrowserBackend for CdpBackend {
 
     async fn click(&self, index: usize) -> anyhow::Result<()> {
         self.ensure_page_attached().await?;
+        // A click can follow any href the page wrote, so the navigate-time guard
+        // is not enough: refuse a link-local/metadata target before the click.
+        guard_click_href(self, None, Some(index)).await?;
         // 1) Stable backend-node click (browsemind cdp_session_click_backend):
         //    DOM.getContentQuads via the element's backend node — survives
         //    incremental DOM mutations that stale viewport coords don't.
@@ -5048,6 +5156,188 @@ mod tests {
             bytes(&some),
         );
         assert_eq!(some.len(), few.len(), "only wanted ids carry a path");
+    }
+
+    /// CDP's only commit/failure signals: `errorText` and a missing `loaderId`.
+    /// A download/204 used to return the previous document under the new URL.
+    #[test]
+    fn a_failed_or_uncommitted_navigation_is_an_error() {
+        let aborted = json!({"frameId": "F", "errorText": "net::ERR_ABORTED"});
+        assert!(
+            super::navigation_error(
+                "https://x/file.zip",
+                &aborted,
+                "https://x/old",
+                "https://x/old"
+            )
+            .is_some()
+        );
+        // A committed reload of the same URL is fine.
+        let committed = json!({"frameId": "F", "loaderId": "L"});
+        assert!(
+            super::navigation_error("https://x/", &committed, "https://x/", "https://x/").is_none()
+        );
+        // A hash navigation creates no document but does move location.href.
+        let same_doc = json!({"frameId": "F"});
+        assert!(
+            super::navigation_error("https://x/#a", &same_doc, "https://x/", "https://x/#a")
+                .is_none()
+        );
+        // No commit, no movement: the previous page is still loaded.
+        assert!(
+            super::navigation_error("https://x/file.zip", &same_doc, "https://x/", "https://x/")
+                .is_some()
+        );
+    }
+
+    /// One-shot HTTP fixture for the ignored live tests below: path →
+    /// (status line, extra headers, body), served until `stop` or a deadline.
+    #[allow(dead_code)]
+    fn spawn_fixture(
+        routes: Vec<(&'static str, &'static str, &'static str, &'static str)>,
+    ) -> (
+        std::net::SocketAddr,
+        std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) {
+        use std::io::{Read, Write};
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_srv = stop.clone();
+        std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            while !stop_srv.load(Ordering::Relaxed) && std::time::Instant::now() < deadline {
+                let Ok((mut s, _)) = listener.accept() else {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    continue;
+                };
+                s.set_nonblocking(false).ok();
+                let mut buf = [0u8; 2048];
+                let n = s.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let path = req.split_whitespace().nth(1).unwrap_or("/");
+                let (status, extra, body) = routes
+                    .iter()
+                    .find(|(p, ..)| *p == path)
+                    .map(|(_, st, ex, b)| (*st, *ex, *b))
+                    .unwrap_or(("404 Not Found", "", "missing"));
+                let resp = format!(
+                    "HTTP/1.1 {status}\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(resp.as_bytes());
+            }
+        });
+        (addr, stop)
+    }
+
+    /// Live: a redirect must be visible as the committed URL, not the request.
+    /// Run manually: `$env:CDP_URL="http://127.0.0.1:9222"; cargo test -p
+    /// webrain-core --lib -- --ignored live_a_redirect`.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs a real Chrome at CDP_URL"]
+    async fn live_a_redirect_reports_the_committed_url() {
+        let (addr, stop) = spawn_fixture(vec![
+            ("/start", "302 Found", "Location: /final\r\n", ""),
+            (
+                "/final",
+                "200 OK",
+                "Content-Type: text/html\r\n",
+                "<html><head><title>final</title></head><body>the final page</body></html>",
+            ),
+        ]);
+        let cdp = std::env::var("CDP_URL").unwrap_or_else(|_| "http://127.0.0.1:9222".into());
+        let b = super::CdpBackend::connect_with_url(&cdp)
+            .await
+            .expect("connect to CDP_URL");
+        let opts = super::NavOpts {
+            wait_timeout_secs: Some(5),
+            ..Default::default()
+        };
+        let state = b
+            .navigate_opts(&format!("http://{addr}/start"), &opts)
+            .await
+            .expect("redirect should navigate");
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(state.url.ends_with("/final"), "url = {}", state.url);
+        assert!(
+            state.text.contains("the final page"),
+            "text = {}",
+            state.text
+        );
+    }
+
+    /// Live: a 204 (or any no-commit navigation) must never return the previous
+    /// document's content under the new URL.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs a real Chrome at CDP_URL"]
+    async fn live_a_204_never_returns_the_previous_page() {
+        let (addr, stop) = spawn_fixture(vec![
+            (
+                "/old",
+                "200 OK",
+                "Content-Type: text/html\r\n",
+                "<html><head><title>old</title></head><body>OLD PAGE TEXT</body></html>",
+            ),
+            ("/empty", "204 No Content", "", ""),
+        ]);
+        let cdp = std::env::var("CDP_URL").unwrap_or_else(|_| "http://127.0.0.1:9222".into());
+        let b = super::CdpBackend::connect_with_url(&cdp)
+            .await
+            .expect("connect to CDP_URL");
+        let opts = super::NavOpts {
+            wait_timeout_secs: Some(5),
+            ..Default::default()
+        };
+        b.navigate_opts(&format!("http://{addr}/old"), &opts)
+            .await
+            .expect("first page");
+        let res = b
+            .navigate_opts(&format!("http://{addr}/empty"), &opts)
+            .await;
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        match res {
+            Err(e) => assert!(
+                e.to_string().contains("did not commit") || e.to_string().contains("failed"),
+                "unexpected error: {e}"
+            ),
+            Ok(state) => {
+                assert!(state.url.ends_with("/empty"), "url = {}", state.url);
+                assert!(
+                    !state.text.contains("OLD PAGE TEXT"),
+                    "previous document leaked under the new URL: {:?}",
+                    state.text
+                );
+            }
+        }
+    }
+
+    /// Live: a page's own metadata link must be refused before the click.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs a real Chrome at CDP_URL"]
+    async fn live_a_metadata_click_is_refused() {
+        let html = "<!doctype html><body><a id=evil href=\"http://2852039166/latest/meta-data\">metadata</a></body>";
+        let path = std::env::temp_dir().join("webrain-metadata-fixture.html");
+        std::fs::write(&path, html).unwrap();
+        let url = format!("file:///{}", path.to_string_lossy().replace('\\', "/"));
+        let cdp = std::env::var("CDP_URL").unwrap_or_else(|_| "http://127.0.0.1:9222".into());
+        let b = super::CdpBackend::connect_with_url(&cdp)
+            .await
+            .expect("connect to CDP_URL");
+        let opts = super::NavOpts {
+            wait_timeout_secs: Some(5),
+            ..Default::default()
+        };
+        b.navigate_opts(&url, &opts).await.expect("fixture page");
+        use crate::browser::BrowserBackend as _;
+        let err = b
+            .click(0)
+            .await
+            .expect_err("metadata click must be refused");
+        assert!(err.to_string().contains("refusing"), "{err}");
     }
 
     /// Live proof that a widget inside a **closed** shadow root is untouchable by
