@@ -15,7 +15,7 @@ working click and a silent no-op.
 | **Cloudflare / Turnstile / CAPTCHA**, or need **real** rendering for interactive challenges | **real Chrome + persistent profile + session** (`webrain launch` / `webrain_session(op=login)`) | Only real Chrome passes interactive challenge JS; obscura/lightpanda V8 crash on it. |
 | JS pages **without** a challenge, high-concurrency batch scraping | **obscura** (docker, `--stealth`) | Fast, light, no Chrome overhead. Multi-tab `webrain_batch` runs parallel tabs. v0.2.0+ render builds screenshot + PDF; no interactive Material. |
 | Lightweight footprint, want a **real AX tree + semantic tree**, no rendering | **lightpanda** | Fastest, lightest, real a11y. Lightpanda 1.0.7+ accepts multiple tabs per connection; older builds are single-target and `webrain_batch` falls back to sequential single-tab reuse. |
-| JS pages on an engine you already run (external CDP) | **Moli** (`CDP_URL=http://127.0.0.1:<port>`) | Rust headless browser; DOM, text, a11y and file inputs on the default mock layout, `--lazy` for pixels/coordinates, `--resource` for images/media. External endpoint only — no managed install or launch. |
+| JS pages on an engine you already run (external CDP) | **Moli** (`CDP_URL=http://127.0.0.1:<port>`) | Rust headless browser; DOM, text, a11y and file inputs on the default mock layout, `--lazy` or experimental `--realtime` for pixels/coordinates/screenshots/PDF, `--resource` for images/media. External endpoint only — no managed install or launch. |
 | Pure static HTML, no JS/auth | **no browser** → `webrain_scrape` | No browser process, no render, no JS: one HTTP GET. |
 
 <Warning>
@@ -27,9 +27,9 @@ working click and a silent no-op.
 
 | Capability | Chrome for Testing | Obscura | Moli (external) | Lightpanda | `scrape` |
 |---|---|---|---|---|---|
-| Paint / layout engine | ✅ real | ⚠️ v0.2.0+ render builds (not full Chromium parity) | ⚠️ only with `--lazy`; the default mock has synthetic geometry and no paint | ⚠️ layout-only, from v1.0.5 | ❌ |
-| Real screenshots (`observe` what=screenshot/pixel) | ✅ | ✅ v0.2.0+ render builds (PNG/JPEG/WebP, full-page) | ✅ with `--lazy` (an explicit layout error without it) | ⚠️ real PNG from v1.0.6 (`--png-mode reader` restores the old text dump) | ❌ |
-| PDF export (`webrain_pdf` op=page) | ✅ | ✅ v0.2.0+ render builds (raster-backed) | ✅ with `--lazy` (manual check; the probe does not test PDF) | ❌ | ❌ |
+| Paint / layout engine | ✅ real | ⚠️ v0.2.0+ render builds (not full Chromium parity) | ⚠️ with `--lazy` or experimental `--realtime`; the default `--mock` has synthetic geometry and no paint | ⚠️ layout-only, from v1.0.5 | ❌ |
+| Real screenshots (`observe` what=screenshot/pixel) | ✅ | ✅ v0.2.0+ render builds (PNG/JPEG/WebP, full-page) | ✅ with `--lazy` or `--realtime`; the explicit layout error belongs to the default `--mock` mode | ⚠️ real PNG from v1.0.6 (`--png-mode reader` restores the old text dump) | ❌ |
+| PDF export (`webrain_pdf` op=page) | ✅ | ✅ v0.2.0+ render builds (raster-backed) | ✅ with `--lazy` or `--realtime` (verified on macOS and Windows; the probe does not test PDF) | ❌ | ❌ |
 | Interactive Material / SPA (dropdowns, calendars, segmented controls) | ✅ | ❌ | ⚠️ data/bundle mounting works (1.1.29); interactive Material is not validated — use Chrome | ❌ | ❌ |
 | Cloudflare / Turnstile / CAPTCHA (native login, persistent profile) | ✅ | ❌ | ❌ not handled | ❌ | ❌ |
 | a11y tree (`observe` what=a11y) | ✅ | ⚠️ no `option` role | ✅ `Accessibility.getFullAXTree` | ✅ real AX tree | ❌ |
@@ -71,7 +71,7 @@ rendered (consent/challenge gate) — check `challenge` and try real Chrome.
 | Chrome for Testing | `webrain install` |
 | Obscura | `webrain install --engine obscura [--stealth] [--no-render]` then `webrain obscura` — render builds (default) screenshot + PDF; `--no-render` = legacy lightweight |
 | Lightpanda | install the binary, then `webrain lightpanda` |
-| Moli | install a release from [lexmount/moli](https://github.com/lexmount/moli/releases), then `moli serve -p <port> [--lazy] [--resource]` and point `CDP_URL` at it |
+| Moli | install a release from [lexmount/moli](https://github.com/lexmount/moli/releases), then `moli serve -p <port> [--lazy|--realtime] [--resource]` and point `CDP_URL` at it |
 | `fetch_http` | built-in — no install |
 
 To route a specific batch to real Chrome (e.g. for interactive SPAs), pass the
@@ -97,10 +97,12 @@ moli serve -p 9301                            # default: mock layout, no paint
 
 Three flags decide what works, and they are easy to get wrong:
 
-- **`--lazy`** turns on on-demand layout: real geometry, screenshots and PDF.
-  Without it the layout policy is `--mock` (deterministic compatibility
-  geometry, `offsetParent` is null for every element) and
-  `Page.captureScreenshot` answers an explicit
+- **`--lazy`** turns on on-demand layout: real geometry, screenshots and PDF. The
+  experimental **`--realtime`** mode does the same for the frame in hand — both
+  were verified for screenshots and PDF (see below). Without either, the layout
+  policy is the default `--mock` (deterministic compatibility geometry,
+  `offsetParent` is null for every element) and `Page.captureScreenshot` answers
+  an explicit
   `renderer layout is disabled; start Moli with --lazy or --realtime` error
   rather than returning a blank image.
 - **`--resource`** fetches the optional resource families (images, fonts, audio,
@@ -111,22 +113,31 @@ Three flags decide what works, and they are easy to get wrong:
   `--lazy` (its `serve --help` lists `--mock`, `--lazy`/`MOLI_LAYOUT` and the
   experimental `--realtime`).
 
-Verified with WebRain 0.22.0 against Moli 1.1.29 on Windows:
+Verified with WebRain 0.22.0 against Moli 1.1.29 on Windows, and again on macOS
+by an independent report against the same pair:
 
 - `file://` navigation opens (1.1.25 refused it without an explicitly granted
   browser capability) and relative script, stylesheet and image load. Without
   `--resource` the image is the only thing missing.
+- **Screenshot and PDF both work in `--lazy` and in experimental
+  `--realtime`** — the macOS round got a screenshot of real page content and a
+  one-page PDF whose text was selectable and JavaScript-generated, in both
+  modes. Under the default `--mock` mode *both* tools return the
+  `renderer layout is disabled; start Moli with --lazy or --realtime` error, so
+  that error is a property of the mode, not of the tool. `--resource` stays a
+  separate flag in either mode (the report's `--resource` note was confirmed).
+  The conformance probe still does not exercise PDF, so this stays a manual
+  check.
 - DuckDuckGo's results page mounts in both modes (10 results, 56 body children,
   187 React nodes); the 1.1.25 "SPA does not paint" finding no longer applies to
   data/bundle mounting.
 - Click, type, file input (`DOM.setFileInputFiles`), console capture, a11y tree,
-  cookies and parallel tabs all work. `Page.printToPDF` printed a PDF by hand in
-  that round, but the conformance probe does not exercise PDF. Coordinate work
-  needs `--lazy`.
+  cookies and parallel tabs all work. Coordinate work needs a real layout mode:
+  `--lazy` (or experimental `--realtime`).
 - The **default mock layout does not hit-test z-order**: a trusted click at a
   covered element's centre lands on the element by DOM order, not the topmost
   element. Data extraction is fine on mock; coordinate work, overlapping
-  widgets and screenshots need `--lazy`.
+  widgets and screenshots need `--lazy` (or `--realtime`).
 - Two operational notes: `moli serve` defaults to port **9222**, the same port
   Chrome uses for debugging, so always pass `-p`; and on Windows under a
   restricted shell it fails with
@@ -134,7 +145,7 @@ Verified with WebRain 0.22.0 against Moli 1.1.29 on Windows:
   unless `TEMP`/`TMP` points at a writable directory.
 
 Treat any capability error as an engine limitation, not a bug in the workflow:
-route screenshots to `--lazy`, optional resources to `--resource`, protected
+route screenshots to `--lazy`/`--realtime`, optional resources to `--resource`, protected
 pages to real Chrome. `cargo run --release --example engine-conformance` runs
 one endpoint through a fixed local fixture and reports pass/skip/fail per
 capability, so a missing capability shows up as a skip. It covers the paths

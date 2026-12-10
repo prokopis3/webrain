@@ -24,7 +24,7 @@ state. Never pick an engine from memory — read the `challenge` field after eve
 | obscura v0.2.7+ | ✅ | ✅ apps mount (interface prototypes fixed in v0.2.6/0.2.7); no interactive Material | ✅ v0.2.0+ render builds (+ PDF) | partial | ❌ | ✅ tabs run concurrently on one process — K≈6 light pages on one connection; heavy pages = one connection per page, K≈4 (`obscura-batch.md`) |
 | obscura ≤ v0.2.5 | ✅ | ❌ (hydration crash: `HTMLTemplateElement.prototype === Element.prototype`) | ✅ render builds | partial | ❌ | ✅ parallel connections, but SPA data unavailable |
 | lightpanda | ✅ | ❌ | ✅ v1.0.6+ from its layout engine (text-only placeholder before) | ✅ real AX tree | ❌ | 1.0.7+ parallel tabs; older builds sequential (single target) |
-| Moli 1.1.29+ (external) | ✅ | ✅ data + bundle mounting; interactive Material not validated | ✅ with `--lazy` (`renderer layout is disabled` otherwise) | ✅ | ❌ | ✅ parallel tabs; `--lazy` for coordinates, `--resource` for optional resources |
+| Moli 1.1.29+ (external) | ✅ | ✅ data + bundle mounting; interactive Material not validated | ✅ in `--lazy` **and** experimental `--realtime` (`renderer layout is disabled` is the default `--mock` mode) | ✅ | ❌ | ✅ parallel tabs; `--lazy`/`--realtime` for coordinates, `--resource` for optional resources |
 | ephemeral ("guest") Chrome | ✅ | ✅ | ✅ | ✅ | ✅ — that is its job | tabs work (`--incognito`), but serp/CAPTCHA only |
 | `fetch_http` | ❌ | ❌ | ❌ | ❌ | ❌ | N/A |
 
