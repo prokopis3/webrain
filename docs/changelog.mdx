@@ -73,6 +73,9 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Fixed
 
+- **serp**: brave's 2026-12 build puts organic rows in `[data-type="web"]` and cloaks every organic
+  link as `/go/v1#<token>`; the parser now reads those rows and follows each cloak in a scratch tab
+  to the real URL before dedupe. `--engine brave --limit 30`: **2 rows → 30**.
 - **engines**: Moli screenshots and PDF work in `--lazy` **and** experimental `--realtime` (macOS
   report, WebRain 0.22.0 + Moli 1.1.29); the `renderer layout is disabled` error is the default
   `--mock` mode, not a tool limitation; `--resource` stays a separate flag in either mode.
