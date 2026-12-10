@@ -303,6 +303,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **An `http_only` / `render_if_needed` crawl now honours `cache_dir`.** Both
+  browser crawls replayed the page cache (title, text, links, TTL) and counted
+  `cache_hits`, but `crawl_http` — the fast path static sites use — never read
+  or wrote it, so `webrain_crawl {http_only:true, cache_dir:"…"}` silently
+  re-fetched every page. It now checks the cache before the GET (a hit skips
+  the polite delay too, matching the browser path) and stores successful pages
+  afterwards; the `TcpListener` test re-runs the crawl against a stopped origin
+  to prove the replay.
+
 - **Crawl routes by content type and reads the head correctly.** The HTTP crawl
   now decodes with a `<meta charset>` fallback after the transport charset, sends
   `application/pdf` through the PDF text layer (no text layer is an error, not
