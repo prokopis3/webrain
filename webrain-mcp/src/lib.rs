@@ -660,6 +660,23 @@ async fn handle_tools_call(
                 "HTTP SERP was empty or refused; retrying in a browser"
             );
         }
+        // A brave search without BRAVE_API_KEY is one HTML render, and that
+        // render's guest Chrome used to stay alive as a warm session — a CDP
+        // endpoint (and a Chrome process) running for a search that already
+        // finished. Attach-only, like the CLI: with a browser already up brave
+        // renders; with none, the HTTP fallback chain answers instead of
+        // leaving a browser behind.
+        if backend.is_none() && engine == "brave" && !webrain_core::serp::brave_api_ready() {
+            let result = crate::tools::serp_from_args(&arguments, None).await;
+            let is_err = result.get("status").and_then(|v| v.as_str()) == Some("error");
+            return json!({
+                "jsonrpc": "2.0", "id": id,
+                "result": {
+                    "content": [{"type": "text", "text": serde_json::to_string(&result).unwrap_or_else(|_| "{}".into())}],
+                    "isError": is_err
+                }
+            });
+        }
         // google|brave → guest-browser flow (mirrors the CLI). google
         // disables the stealth_js injection on ITS backend
         // (trusted-commands-only) — per-backend, not a process-global

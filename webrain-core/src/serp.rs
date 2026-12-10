@@ -1768,12 +1768,75 @@ async fn browser_search<B: BrowserBackend>(
 /// it walls simultaneous /search requests from one browser (measured 12 vs 30
 /// rows). Same pagination, parse, dedupe and relevance gate as the active-tab
 /// path, so a parallel row is not a different kind of row.
-async fn browser_search_on_tab<B: BrowserBackend>(
+/// One engine search that never shares the caller's active TAB when the backend
+/// can address targets.
+///
+/// Parallel invocations — two CLI processes, two MCP calls, or two members of a
+/// fused set — attach to the same browser, and the active tab is shared state:
+/// two searches navigating it clobber each other mid-pagination (measured: four
+/// engines in parallel on one active tab took 27-40 s each and left tabs open,
+/// while the same engines in their own tabs finish in seconds). With a multi-
+/// target backend each invocation gets its own tab for its whole page sequence
+/// — a page turn must keep the engine's own session state, so pagination never
+/// hops tabs. Single-target engines (legacy Lightpanda, single-context) cannot
+/// do better and keep the active-tab path.
+async fn browser_search_isolated<B: BrowserBackend>(
     backend: &B,
     engine: &str,
     opts: &SerpOpts,
 ) -> anyhow::Result<Vec<SerpResult>> {
-    let tab = backend.open_tab("about:blank").await?;
+    if backend.multi_tab() {
+        // The capability can be UNPROBED here (`single_target` unknown reads as
+        // multi-tab), and a genuinely single-target build (old Lightpanda,
+        // single-context obscura) refuses `Target.createTarget`. Such a build
+        // must not kill the search: fall back to the active tab, exactly like a
+        // probed single-target engine.
+        match backend.open_tab("about:blank").await {
+            Ok(tab) => {
+                let out = search_in_tab(backend, &tab, engine, opts).await;
+                let _ = backend.close_tab(&tab).await;
+                return out;
+            }
+            Err(e) => {
+                tracing::debug!(
+                    engine,
+                    error = %e,
+                    "serp: per-tab isolation unavailable, using the active tab"
+                );
+            }
+        }
+    }
+    browser_search(backend, engine, opts).await
+}
+
+/// Dismiss a Google consent dialog from a DEDICATED tab with a page click.
+///
+/// A tab-bound search cannot use the trusted-input consent path (it drives the
+/// active tab), and a fresh profile that has never answered the dialog would
+/// otherwise parse 0 organic rows. Consent is not bot detection, so a JS click on
+/// the "Accept all" button is safe here; the search itself still runs in the
+/// tab's own document with the profile's cookies.
+const CONSENT_JS: &str = r#"(() => {
+  const want = /^(accept all|accept|agree|i agree|got it|consent|allow all|alle akzeptieren|tout accepter|aceptar todo|accetta tutto|alles accepteren)$/i;
+  const cands = Array.from(document.querySelectorAll('button, [role="button"]'));
+  const b = cands.find(el => want.test(((el.innerText || el.textContent || '').trim())));
+  if (b) { b.click(); return 'clicked'; }
+  const f = document.querySelector('form[action*="consent"] button, button#L2AGLb');
+  if (f) { f.click(); return 'clicked-form'; }
+  return 'none';
+})()"#;
+
+/// Page through `engine` INSIDE one already-open tab.
+///
+/// A page turn must keep the engine's own session state, which is why the whole
+/// sequence shares this one tab — the reason a paginated search must never hop
+/// tabs between pages.
+async fn search_in_tab<B: BrowserBackend>(
+    backend: &B,
+    tab: &str,
+    engine: &str,
+    opts: &SerpOpts,
+) -> anyhow::Result<Vec<SerpResult>> {
     let out = async {
         let mut all: Vec<SerpResult> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
@@ -1787,9 +1850,16 @@ async fn browser_search_on_tab<B: BrowserBackend>(
                 opts.region.as_deref(),
                 opts.limit,
             )?;
-            backend.navigate_tab(&tab, &url).await?;
-            wait_for_results_on(backend, &tab, engine).await?;
-            let html = backend.html_tab(&tab).await?;
+            backend.navigate_tab(tab, &url).await?;
+            if engine == "google" {
+                // Consent first: a tab-bound search cannot use the active-tab
+                // trusted click, and an unanswered dialog is 0 organic rows.
+                tokio::time::sleep(Duration::from_millis(400)).await;
+                let _ = backend.eval_tab(tab, CONSENT_JS).await;
+                tokio::time::sleep(Duration::from_millis(400)).await;
+            }
+            wait_for_results_on(backend, tab, engine).await?;
+            let html = backend.html_tab(tab).await?;
             let mut parsed = parse_results(engine, &html, opts.limit);
             if engine == "brave" {
                 resolve_brave_cloaks(backend, &mut parsed).await;
@@ -1812,6 +1882,17 @@ async fn browser_search_on_tab<B: BrowserBackend>(
         Ok::<_, anyhow::Error>(all)
     }
     .await;
+    out
+}
+/// Own-tab wrapper: open a tab, page through it inside a single document
+/// sequence, and close it even when the search errors.
+async fn browser_search_on_tab<B: BrowserBackend>(
+    backend: &B,
+    engine: &str,
+    opts: &SerpOpts,
+) -> anyhow::Result<Vec<SerpResult>> {
+    let tab = backend.open_tab("about:blank").await?;
+    let out = search_in_tab(backend, &tab, engine, opts).await;
     let _ = backend.close_tab(&tab).await;
     out
 }
@@ -2486,7 +2567,7 @@ async fn specific_engine<B: BrowserBackend>(
                     let _ = b.activate_tab(&id).await;
                 }
             }
-            match browser_search(b, engine, opts).await {
+            match browser_search_isolated(b, engine, opts).await {
                 Ok(rs) => {
                     if !rs.is_empty() {
                         return Ok((rs, Vec::new(), engine.to_string()));
@@ -2553,7 +2634,7 @@ async fn specific_engine<B: BrowserBackend>(
             }
         }
         if let Some(b) = backend.filter(|_| !opts.http_only) {
-            if let Ok(rs) = browser_search(b, engine, opts).await {
+            if let Ok(rs) = browser_search_isolated(b, engine, opts).await {
                 if !rs.is_empty() {
                     return Ok((rs, Vec::new(), engine.to_string()));
                 }
@@ -2613,7 +2694,7 @@ async fn fallback_chain<B: BrowserBackend>(
         }
     }
     if let Some(b) = backend {
-        match browser_search(b, exclude, opts).await {
+        match browser_search_isolated(b, exclude, opts).await {
             Ok(rs) if !rs.is_empty() => {
                 // The requested engine's browser render succeeded after all —
                 // it was never really skipped; drop it from the skip list so a
@@ -2631,6 +2712,81 @@ async fn fallback_chain<B: BrowserBackend>(
 /// Run a SERP search. `backend` is optional — only `brave` (and the browser
 /// fallback) need it; duckduckgo/bing/google/auto use pooled HTTP with none.
 /// Non-trivial logic here is covered by the pure-function unit tests below.
+/// Merge `incoming` into `results` until `limit`, keeping the first occurrence of
+/// each canonical URL. Returns how many rows were added.
+///
+/// The top-up and the RRF fusion must agree on identity: `dedupe_key` is the same
+/// canonicaliser the merge uses (campaign params stripped, www/amp/m folded), so a
+/// page two engines both returned is never counted twice.
+fn merge_until(
+    limit: usize,
+    results: &mut Vec<SerpResult>,
+    seen: &mut HashSet<String>,
+    incoming: Vec<SerpResult>,
+) -> usize {
+    let mut added = 0usize;
+    for r in incoming {
+        if results.len() >= limit {
+            break;
+        }
+        if seen.insert(dedupe_key(&r.url)) {
+            results.push(r);
+            added += 1;
+        }
+    }
+    added
+}
+
+/// Top up a short single-engine reply from the plain-HTTP engines, in `auto`'s
+/// fill order, until `opts.limit` is met.
+///
+/// Paging alone cannot honour a deep `limit` when the requested engine stops
+/// serving pages: brave's HTML SERP yields 2 rows then repeats, bing can be
+/// GeoIP-locked to one SERP (~10), duckduckgo ~13. The caller asked for 40;
+/// answering with 2 while other engines could answer is the defect this closes.
+/// HTTP-only on purpose — a top-up must work with no browser attached — and the
+/// engine that was asked for is skipped (re-asking it re-fetches the same short
+/// SERP). Every contributor is added to `per_engine`, so a 40-row reply never
+/// hides that only 2 of them came from the requested engine.
+async fn fill_shortfall(
+    wanted: &str,
+    opts: &SerpOpts,
+    results: &mut Vec<SerpResult>,
+    skipped: &mut Vec<String>,
+    per_engine: &mut Vec<SerpEngineReport>,
+) {
+    let mut seen: HashSet<String> = results.iter().map(|r| dedupe_key(&r.url)).collect();
+    // Quality first (ddg, then bing), then the FAST deep filler: yahoo returns a
+    // full 40-row SERP in ~2 s (measured), while baidu is a 1.1 MB page that
+    // takes ~6 s and challenges after a handful of requests, and yandex is
+    // usually a SmartCaptcha on a datacenter IP. `auto`'s ladder puts yahoo last
+    // because it spends what it has on the engines it trusts more; a top-up has
+    // already been answered by those, so the cheap deep one goes next.
+    const TOP_UP_ORDER: [&str; 5] = ["duckduckgo", "bing", "yahoo", "baidu", "yandex"];
+    for e in TOP_UP_ORDER.iter() {
+        if results.len() >= opts.limit {
+            break;
+        }
+        if *e == wanted {
+            continue;
+        }
+        match http_search(e, opts).await {
+            Ok(rs) => {
+                let added = merge_until(opts.limit, results, &mut seen, rs);
+                if added > 0 {
+                    per_engine.push(SerpEngineReport {
+                        engine: (*e).to_string(),
+                        status: "ok".to_string(),
+                        count: added,
+                    });
+                }
+            }
+            Err(err) => skipped.push(format!("{e} (top-up: {err})")),
+        }
+    }
+    renumber(results);
+}
+
 pub async fn serp_search<B: BrowserBackend>(
     opts: &SerpOpts,
     backend: Option<&B>,
@@ -2952,7 +3108,7 @@ pub async fn serp_search<B: BrowserBackend>(
             };
             if rs.is_empty() {
                 match backend {
-                    Some(b) => rs = browser_search(b, "brave", opts).await?,
+                    Some(b) => rs = browser_search_isolated(b, "brave", opts).await?,
                     // Nothing can run brave (no key, no browser). With fallback on,
                     // answer the query from another engine instead of erroring —
                     // that is what `fallback: true` promises.
@@ -3047,6 +3203,21 @@ pub async fn serp_search<B: BrowserBackend>(
         }
     };
 
+    // A single-engine request is still bound by that engine's own page supply:
+    // brave's HTML page yields 2 rows and stops, bing can be GeoIP-locked to one
+    // SERP (~10), duckduckgo ~13. The caller asked for `--limit 40`; falling back
+    // only on an EMPTY answer left them with 2 rows and no signal that another
+    // engine could have answered. With fallback enabled (the default), top up
+    // from the plain-HTTP engines until the limit is met — the same fill ladder
+    // `auto` uses, and deliberately HTTP-only so this works with no browser
+    // attached. A short browser render (google/brave) is filled the same way,
+    // which is what "page until the limit" can actually deliver when the engine
+    // itself stops paging.
+    let (mut results, mut skipped, mut per_engine) = (results, skipped, per_engine);
+    if opts.fallback && results.len() < opts.limit && engine != "auto" {
+        fill_shortfall(&engine, opts, &mut results, &mut skipped, &mut per_engine).await;
+    }
+
     Ok(SerpResponse {
         query: opts.query.clone(),
         engine: engine.clone(),
@@ -3066,7 +3237,22 @@ pub async fn serp_search<B: BrowserBackend>(
 /// membership to decide — a `--engines google` that went down the HTTP branch
 /// returned zero rows in 4.6 s.
 fn browser_engine(engine: &str) -> bool {
-    matches!(engine, "google" | "brave")
+    is_browser_engine(engine, brave_api_ready())
+}
+
+/// Pure form of `browser_engine`, so the keyed-API rule is testable without
+/// mutating the process environment.
+///
+/// Brave is the one engine whose route changes with a key: the HTML page is a
+/// JS SPA (zero results over HTTP), but `BRAVE_API_KEY` serves the same rows as
+/// typed JSON with no browser at all — so a keyed brave must never be scheduled
+/// as a browser engine, and must never make the caller open a CDP connection.
+fn is_browser_engine(engine: &str, brave_key: bool) -> bool {
+    match engine {
+        "google" => true,
+        "brave" => !brave_key,
+        _ => false,
+    }
 }
 
 /// One query across an explicit SET of engines, at the same time, fused with RRF.
@@ -3102,11 +3288,17 @@ pub async fn serp_search_set<B: BrowserBackend>(
     let (http_engines, browser_engines): (Vec<String>, Vec<String>) =
         wanted.into_iter().partition(|e| !browser_engine(e));
 
-    // HTTP engines: one pooled request each, all at once.
+    // HTTP engines: one pooled request each, all at once. A keyed brave is an
+    // HTTP call too, but it is the paid API, not the HTML page (which parses to
+    // nothing) — so it runs `brave_api_search` here instead of `http_search`.
     let runs = http_engines.iter().map(|e| {
         let e = e.clone();
         async move {
-            let r = http_search(&e, opts).await;
+            let r = if e == "brave" {
+                brave_api_search(opts).await
+            } else {
+                http_search(&e, opts).await
+            };
             (e, r)
         }
     });
@@ -4355,5 +4547,46 @@ mod tests {
         assert!(challenge_wall("baidu", "<div class=\"result c-container\">").is_none());
         assert!(challenge_wall("yahoo", "<div class=\"dd algo\">").is_none());
         assert!(challenge_wall("bing", "<li class=\"b_algo\">").is_none());
+    }
+
+    /// A keyed brave is an HTTP (paid API) engine. Scheduling it as a browser
+    /// engine made the caller open a CDP connection for a search that never
+    /// needed one, and the guest Chrome then outlived the command.
+    #[test]
+    fn brave_is_a_browser_engine_only_when_unkeyed() {
+        assert!(
+            is_browser_engine("brave", false),
+            "no key: HTML path renders"
+        );
+        assert!(!is_browser_engine("brave", true), "keyed: API, no page");
+        assert!(is_browser_engine("google", true), "google is always a page");
+        assert!(is_browser_engine("google", false));
+        assert!(!is_browser_engine("yahoo", false));
+        assert!(!is_browser_engine("auto", false));
+    }
+
+    /// The top-up merge is where a deep `limit` is actually honoured: it must
+    /// stop at the limit, drop canonical duplicates, and count what it added.
+    #[test]
+    fn merge_until_respects_limit_and_identity() {
+        let mk = |url: &str| SerpResult {
+            position: 0,
+            title: url.to_string(),
+            url: url.to_string(),
+            domain: "example.com".to_string(),
+            snippet: String::new(),
+        };
+        let mut results = vec![mk("https://a.example/1")];
+        let mut seen: HashSet<String> = results.iter().map(|r| dedupe_key(&r.url)).collect();
+        // A canonical duplicate (same page + utm) plus two fresh rows.
+        let incoming = vec![
+            mk("https://a.example/1?utm_source=x"),
+            mk("https://b.example/2"),
+            mk("https://c.example/3"),
+        ];
+        let added = merge_until(3, &mut results, &mut seen, incoming);
+        assert_eq!(added, 2, "duplicate dropped, two added");
+        assert_eq!(results.len(), 3, "limit respected");
+        assert_eq!(results[2].url, "https://c.example/3");
     }
 }

@@ -88,6 +88,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A short single-engine reply is now filled to `--limit` from the other HTTP engines.** Paging
+  alone cannot honour a deep limit when the requested engine stops serving: brave's HTML SERP
+  yields 2 rows then repeats, bing can be GeoIP-locked to one SERP (~10), duckduckgo ~13. A
+  `--limit 40` ask therefore came back at 2-13 rows with no signal that another engine could
+  answer. With fallback enabled (the default) the reply is topped up in `duckduckgo → bing → yahoo
+  → baidu → yandex` order, HTTP-only (it works with no browser attached), deduped with the same
+  canonical key the RRF fusion uses, and every contributor is named in `per_engine`. Measured:
+  `--engine brave --limit 40` → 40 rows (brave 2 + duckduckgo 12 + bing 10 + yahoo 16) in 13.5 s;
+  `--engine bing --limit 40` → 40; `--engine duckduckgo --limit 40` → 40; `--engine yahoo` fills 40
+  from its own pages in 5.3 s. Yahoo goes before baidu/yandex in the top-up order because it
+  returns a full 40-row SERP in ~2 s while baidu is a 1.1 MB page that challenges and yandex is
+  usually a SmartCaptcha.
+- **Parallel searches run in their own tabs instead of fighting over the active one.** Four
+  invocations sharing one browser (two CLI processes, two MCP calls, fused-set members) all
+  navigated the active tab, so a page turn in one clobbered another's pagination: measured 27-40 s
+  each with tabs left open. A multi-target backend now gives every browser search its own tab for
+  its whole page sequence (`browser_search_isolated`; a page turn must keep the engine's session),
+  closes it afterwards, and answers google's consent dialog in that tab (a JS click — consent is
+  not bot detection; the trusted-input path needs the active tab). Measured in parallel on one
+  Chrome: google 30 rows (20 from its own pages in-tab) 12.6 s, brave 30 (7 own) 7.0 s, yandex 3
+  7.5 s, baidu 30 (21 own) 68.6 s — tabs before/after 6/6, no new Chrome. Four distinct queries on
+  four engines in parallel each returned only their own query's rows (5/5, 5/5, 5/5, 4/4 matched),
+  proving the tabs are isolated. A backend that advertises multiple tabs but refuses
+  `Target.createTarget` (an unprobed single-target build) falls back to the active tab instead of
+  failing the search; obscura v0.2.7 was verified live this way (two parallel brave searches,
+  each in its own tab, tabs 1 → 1). Lightpanda 1.0.7+ is isolated too; older single-target builds
+  take the active-tab path, which is the one thing they can do.
 - **`serp --engines a,b,c` / `webrain_serp {"engines": [...]}`: the caller's own engine set, run at
   the same time and fused.** `auto` is a fixed ladder; this takes a list — HTTP engines on the
   pooled agent, browser engines each in their own tab (the per-tab API added for `auto`), merged by
@@ -231,17 +258,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Brave SERP: a 30-row request returned 2 rows — the organic rows moved and their links are
-  cloaked now.** Brave's 2026-12 build renders organic results as `[data-type="web"]` rows (bare
-  `.snippet` also matches the AI-answer card and the video cluster, which is where the 2 rows came
-  from), and every organic link is `/go/v1#<opaque token>`: the target is decrypted by that page's
-  JS and only exists after the browser follows it. `parse_brave` now reads `[data-type="web"]`
-  (`.snippet` stays the fallback for older builds) and keeps a cloak as `https://search.brave.com/go/v1#…`
-  for a resolver, which follows each cloak in a scratch tab (10 parallel lanes, tab closed after)
-  and replaces it with the real URL before dedupe/relevance filtering. Measured on
-  `--engine brave --limit 30`: **2 results → 30 results**, the right sites (github/reddit/docs.rs),
-  13-15 s wall, and `--page 1` returns a different page of results. A parser test pins the new
-  container and that a cloak survives parsing.
 
 - **Moli docs: screenshots and PDF work in `--lazy` *and* in experimental `--realtime`.** An
   independent macOS report (WebRain 0.22.0, Moli 1.1.29) got a screenshot of real page content and
