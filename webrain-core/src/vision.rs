@@ -489,6 +489,95 @@ pub async fn ask_viewport(
     Ok(outcome)
 }
 
+/// Ask the vision model about already-captured image files, without any CDP
+/// backend. This is the browserless path used for rendered PDF pages and
+/// benchmark evidence; it reuses the same provider chain as `ask_viewport`.
+pub async fn ask_images(prompt: &str, images: &[String]) -> anyhow::Result<String> {
+    if images.is_empty() {
+        anyhow::bail!("ask_images: at least one image path is required");
+    }
+    let local = crate::install::vision_local();
+    let s = local
+        .as_ref()
+        .map(|(s, _, _)| s.clone())
+        .unwrap_or_default();
+    let targets = crate::video::vision_targets(
+        local.as_ref().map(|t| t.1.as_path()),
+        local.as_ref().map(|t| t.2.as_path()),
+    );
+    if targets.is_empty() {
+        anyhow::bail!(
+            "no vision backend — set one of {} or run `webrain install vision`",
+            crate::video::VISION_PROVIDERS
+                .iter()
+                .map(|(names, _, _)| names.join("/"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+    }
+    use base64::Engine;
+    let mut content: Vec<Value> = vec![json!({"type":"text","text": prompt})];
+    for p in images {
+        let bytes = std::fs::read(p).with_context(|| format!("vision: cannot read tile {p}"))?;
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+        content.push(
+            json!({"type":"image_url","image_url":{"url": format!("data:image/png;base64,{b64}")}}),
+        );
+    }
+    let content = json!(content);
+    let agent = ureq::Agent::new_with_config(
+        ureq::config::Config::builder()
+            .http_status_as_error(false)
+            .timeout_global(Some(std::time::Duration::from_secs(120)))
+            .build(),
+    );
+    tokio::task::spawn_blocking(move || {
+        let mut failures: Vec<String> = Vec::new();
+        for t in &targets {
+            let (endpoint, auth, model_name): (String, Option<String>, String) = match t {
+                crate::video::VisionTarget::Cloud {
+                    endpoint,
+                    model,
+                    key,
+                } => (endpoint.clone(), Some(key.clone()), model.clone()),
+                crate::video::VisionTarget::Local { model, mmproj } => {
+                    let n = model
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| "qwen3-vl-2b".to_string());
+                    match crate::video::llama_vision_endpoint(&s, model, mmproj) {
+                        Ok(e) => (e, None, n),
+                        Err(err) => {
+                            failures.push(format!("{n} (local): {err}"));
+                            continue;
+                        }
+                    }
+                }
+            };
+            let budget = match t {
+                crate::video::VisionTarget::Local { .. } => 2048,
+                _ => 512,
+            };
+            let body = json!({
+                "model": model_name,
+                "messages": [{"role":"user","content": content.clone()}],
+                "max_tokens": budget
+            });
+            match crate::video::post_vision(&agent, &endpoint, auth.as_deref(), &body) {
+                Ok(ans) => return Ok(ans),
+                Err(e) => failures.push(format!("{model_name} @ {endpoint}: {e}")),
+            }
+        }
+        Err(anyhow::anyhow!(
+            "vision ask: {} provider(s) failed: {}",
+            failures.len(),
+            failures.join("; ")
+        ))
+    })
+    .await
+    .unwrap_or_else(|e| Err(anyhow::anyhow!("vision task failed: {e}")))
+}
+
 /// Caption a batch of base64 tile PNGs with the bundled LOCAL vision model
 /// (Qwen3-VL-2B via llama-server, `webrain install vision`) — the PixelRAG
 /// "vision model" path (embeddings can't read pixels). One batched chat call,

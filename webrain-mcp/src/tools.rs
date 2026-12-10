@@ -1111,6 +1111,7 @@ pub fn list_tools() -> Vec<Value> {
                 "pages": {"type": "array", "items": {"type": "integer"}, "description": "render/images: page numbers (1-based), omit = all"},
                 "dpi": {"type": "number", "default": 150, "description": "render: DPI"},
                 "tile_size": {"type": "integer", "description": "render: split pages into square tiles of this px"},
+                "sheet": {"type": "boolean", "description": "render: also write contact-sheet.png grid of the rendered pages under dir (default false)"},
                 "dir": {"type": "string", "description": "render/images: write the PNGs here and return paths instead of base64. render writes p001.png (or p001_t0x0.png with tile_size); images writes img_p001_000.png at the embedded image's native size. A 9-page 150-dpi render is ~15 MB of base64 and 29 extracted figures can be ~20 MB — paths keep both out of the context window."}
             }, "required": ["op"]}
         }),
@@ -2045,6 +2046,36 @@ pub async fn browserless_tool(name: &str, args: &Value) -> Option<Value> {
             out
         });
     }
+    // Explicit image paths are already captured pixels: no page and no CDP
+    // backend needed. This is the benchmark/PDF-page visual path.
+    if name == "webrain_vision"
+        && args.get("op").and_then(|v| v.as_str()) == Some("ask")
+        && args
+            .get("images")
+            .and_then(|v| v.as_array())
+            .is_some_and(|a| !a.is_empty())
+    {
+        let prompt = args
+            .get("prompt")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let images: Vec<String> = args
+            .get("images")
+            .and_then(|v| v.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default();
+        return Some(
+            match webrain_core::vision::ask_images(&prompt, &images).await {
+                Ok(answer) => json!({"status": "ok", "answer": answer}),
+                Err(e) => json!({"status": "error", "message": e.to_string()}),
+            },
+        );
+    }
     let folded = match name {
         "webrain_pdf" => match args.get("op").and_then(|v| v.as_str()) {
             Some("extract") => "webrain_pdf_extract",
@@ -2062,6 +2093,32 @@ pub async fn browserless_tool(name: &str, args: &Value) -> Option<Value> {
 /// the same core functions here so the offline `webrain tool` path — which calls
 /// `call_tool` directly — does not fall through to "Unknown tool:
 /// webrain_pdf_render". Kept in one place so the two paths cannot drift.
+/// A PDF extraction with almost no text is usually an image-only/scanned
+/// manual, not a document that genuinely has no content. Flag it so callers
+/// route to `op=render` + vision instead of reading it as "no match".
+fn pdf_result_needs_ocr(result: &Value) -> bool {
+    if result.get("error").is_some() {
+        return false;
+    }
+    let text = result
+        .get("markdown")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .chars()
+        .chain(
+            result
+                .get("texts")
+                .and_then(|v| v.as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_str())
+                .flat_map(str::chars),
+        )
+        .filter(|c| !c.is_whitespace())
+        .count();
+    text < 40
+}
+
 async fn pdf_surface(name: &str, args: &Value) -> Option<Value> {
     let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
     let pages: Option<Vec<u32>> = args.get("pages").and_then(|v| v.as_array()).map(|a| {
@@ -2076,14 +2133,24 @@ async fn pdf_surface(name: &str, args: &Value) -> Option<Value> {
             }
             #[cfg(feature = "pdfium")]
             {
+                // Read inside the cfg block: without `pdfium` the render path
+                // does not exist, and the compiled-out build used to warn about
+                // an unused `sheet`.
+                let sheet = args.get("sheet").and_then(|v| v.as_bool()).unwrap_or(false);
                 let dpi = args.get("dpi").and_then(|v| v.as_f64()).map(|f| f as f32);
                 let tile_size = args
                     .get("tile_size")
                     .and_then(|v| v.as_u64())
                     .map(|n| n as u32);
                 let dir = args.get("dir").and_then(|v| v.as_str());
-                match webrain_core::engines::pdf_render(path, pages.as_deref(), dpi, tile_size, dir)
-                {
+                match webrain_core::engines::pdf_render(
+                    path,
+                    pages.as_deref(),
+                    dpi,
+                    tile_size,
+                    dir,
+                    sheet,
+                ) {
                     Ok(v) => json!({"status":"ok","result":v}),
                     Err(e) => json!({"status":"error","message":e.to_string()}),
                 }
@@ -2112,31 +2179,37 @@ async fn pdf_surface(name: &str, args: &Value) -> Option<Value> {
             }
         }
         "webrain_pdf_extract" => {
-            if let Some(paths) = args.get("paths").and_then(|v| v.as_array()) {
+            let mut results = if let Some(paths) = args.get("paths").and_then(|v| v.as_array()) {
                 let p: Vec<String> = paths
                     .iter()
                     .filter_map(|x| x.as_str().map(String::from))
                     .collect();
-                let results = tokio::task::spawn_blocking(move || {
-                    webrain_core::engines::pdf_extract_batch(&p)
-                })
-                .await
-                .unwrap_or_default();
-                json!({"status": "ok", "count": results.len(), "results": results})
+                tokio::task::spawn_blocking(move || webrain_core::engines::pdf_extract_batch(&p))
+                    .await
+                    .unwrap_or_default()
             } else if !path.is_empty() {
                 let path = path.to_string();
-                let results = tokio::task::spawn_blocking(move || {
+                tokio::task::spawn_blocking(move || {
                     vec![
                         webrain_core::engines::pdf_extract(&path)
                             .unwrap_or_else(|e| json!({"error": e.to_string()})),
                     ]
                 })
                 .await
-                .unwrap_or_default();
-                json!({"status": "ok", "count": results.len(), "results": results})
+                .unwrap_or_default()
             } else {
-                json!({"status":"error","message":"path or paths required"})
+                return Some(json!({"status":"error","message":"path or paths required"}));
+            };
+            // A scanned PDF can yield pages but almost no text. Flag it so the
+            // caller renders pages + uses vision instead of reading an empty
+            // extraction as "no match".
+            for result in &mut results {
+                let needs_ocr = pdf_result_needs_ocr(result);
+                if let Some(obj) = result.as_object_mut() {
+                    obj.insert("ocr_needed".to_string(), json!(needs_ocr));
+                }
             }
+            json!({"status": "ok", "count": results.len(), "results": results})
         }
         _ => return None,
     })
@@ -5182,6 +5255,25 @@ mod js_arg_tests {
         std::fs::write(&path, "document.title").unwrap();
         let arg = json!({ "js": format!("@{}", path.display()) });
         assert_eq!(js_arg(&arg, "js").unwrap(), "document.title");
+    }
+}
+
+#[cfg(test)]
+mod pdf_ocr_tests {
+    use super::*;
+
+    #[test]
+    fn sparse_pdf_text_is_flagged_for_ocr() {
+        assert!(pdf_result_needs_ocr(&json!({"markdown": "", "texts": []})));
+        assert!(pdf_result_needs_ocr(
+            &json!({"markdown": "short", "texts": []})
+        ));
+    }
+
+    #[test]
+    fn dense_or_failed_pdf_is_not_flagged() {
+        assert!(!pdf_result_needs_ocr(&json!({"markdown": "x".repeat(40)})));
+        assert!(!pdf_result_needs_ocr(&json!({"error": "bad pdf"})));
     }
 }
 

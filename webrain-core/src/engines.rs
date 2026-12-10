@@ -5962,6 +5962,7 @@ pub fn pdf_render(
     dpi: Option<f32>,
     tile_size: Option<u32>,
     dir: Option<&str>,
+    sheet: bool,
 ) -> anyhow::Result<Value> {
     use pdfium_render::prelude::*;
     let src = PdfSource::open(path)?;
@@ -6016,7 +6017,47 @@ pub fn pdf_render(
             }
         }
     }
-    Ok(json!({"path": path, "dpi": dpi.unwrap_or(150.0), "tile_size": tile_size, "pages": imgs}))
+    let mut out =
+        json!({"path": path, "dpi": dpi.unwrap_or(150.0), "tile_size": tile_size, "pages": imgs});
+    if sheet {
+        let d =
+            dir.ok_or_else(|| anyhow::anyhow!("sheet requires dir so page PNGs can be composed"))?;
+        let paths: Vec<std::path::PathBuf> = out["pages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e.get("path").and_then(|v| v.as_str()))
+            .map(std::path::PathBuf::from)
+            .collect();
+        if !paths.is_empty() {
+            let cols = 5usize;
+            let tw = 320u32;
+            let th = 300u32;
+            let rows = paths.len().div_ceil(cols);
+            let mut contact = image::RgbaImage::from_pixel(
+                (cols as u32) * tw,
+                (rows as u32) * th,
+                image::Rgba([255, 255, 255, 255]),
+            );
+            for (i, p) in paths.iter().enumerate() {
+                let img = image::open(p)?.to_rgba8();
+                let (w, h) = img.dimensions();
+                let scale = (tw as f32 / w as f32).min((th as f32 - 24.0) / h as f32);
+                let nw = (w as f32 * scale).max(1.0) as u32;
+                let nh = (h as f32 * scale).max(1.0) as u32;
+                let thumb =
+                    image::imageops::resize(&img, nw, nh, image::imageops::FilterType::Triangle);
+                let x = (i % cols) as u32 * tw + (tw - nw) / 2;
+                let y = (i / cols) as u32 * th + 20 + (th - 20 - nh) / 2;
+                image::imageops::overlay(&mut contact, &thumb, x as i64, y as i64);
+            }
+            let out_path = std::path::Path::new(d).join("contact-sheet.png");
+            contact.save(&out_path)?;
+            out["sheet"] =
+                json!({"path": out_path.display().to_string(), "cols": cols, "rows": rows});
+        }
+    }
+    Ok(out)
 }
 
 /// Extract embedded images from PDF as base64 PNGs — zero system deps.
