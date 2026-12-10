@@ -3893,12 +3893,56 @@ mod batch_scrape_tests {
             "http://127.0.0.1:1/nothing".to_string(),
             "http://127.0.0.1:1/other".to_string(),
         ];
-        let rows = batch_scrape(&urls, "div", &[], 2, None).await;
+        let rows = batch_scrape(&urls, "div", &[], 2, None, false).await;
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].url, urls[0]);
         assert_eq!(rows[1].url, urls[1]);
         assert!(rows.iter().all(|r| r.error.is_some()), "{rows:?}");
         assert!(rows.iter().all(|r| r.data.is_none()), "{rows:?}");
+    }
+
+    /// `if_changed` monitoring on a browserless batch: the second pass over the
+    /// same list comes back as one flag per row, with no extraction and no body.
+    #[tokio::test]
+    async fn batch_scrape_if_changed_flags_unchanged_rows() {
+        use std::io::{Read as _, Write as _};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let Ok((mut s, _)) = listener.accept() else {
+                    return;
+                };
+                let mut buf = [0u8; 4096];
+                let _ = s.read(&mut buf);
+                let body =
+                    "<html><head><title>t</title></head><body><div>alpha</div></body></html>";
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(resp.as_bytes());
+            }
+        });
+        let url = format!("http://{addr}/page");
+        let urls = vec![url];
+        let first = batch_scrape(&urls, "div", &[], 1, None, true).await;
+        assert!(first[0].error.is_none(), "{first:?}");
+        assert_eq!(
+            first[0].data.as_ref().unwrap()["changed"],
+            true,
+            "{first:?}"
+        );
+        let second = batch_scrape(&urls, "div", &[], 1, None, true).await;
+        assert!(second[0].error.is_none(), "{second:?}");
+        assert_eq!(
+            second[0].data.as_ref().unwrap(),
+            &json!({"changed": false}),
+            "an unchanged row carries no payload: {second:?}"
+        );
+        assert!(second[0].text.is_empty(), "{second:?}");
+        let _ = server.join();
     }
 
     /// `op=read` is the same promise in markdown form: one row per URL, the failure
@@ -4552,6 +4596,7 @@ pub async fn batch_scrape(
     fields: &[Value],
     concurrency: usize,
     proxy: Option<&str>,
+    if_changed: bool,
 ) -> Vec<BatchResult> {
     let proxy = proxy.map(str::to_string);
     let mut out = Vec::with_capacity(urls.len());
@@ -4565,6 +4610,54 @@ pub async fn batch_scrape(
                 let proxy = proxy.clone();
                 tokio::task::spawn_blocking(move || {
                     let t0 = std::time::Instant::now();
+                    // Monitoring mode: a page the origin revalidated (or whose
+                    // body hash matches) is answered without extracting it, so a
+                    // list of watched pages costs one row of flags, not N bodies.
+                    // A changed page is extracted from THIS response — one GET,
+                    // not a check followed by a second download.
+                    if if_changed {
+                        match http_fetch_if_changed_raw(&u, proxy.as_deref()) {
+                            Ok((_, false, _)) => {
+                                return BatchResult {
+                                    url: u,
+                                    title: String::new(),
+                                    text: String::new(),
+                                    data: Some(json!({"changed": false})),
+                                    error: None,
+                                    ms: t0.elapsed().as_millis() as u64,
+                                    retries: 0,
+                                };
+                            }
+                            Ok((status, true, Some(body))) if (200..300).contains(&status) => {
+                                let mut v = extract_doc(&u, &body, &base, &fields);
+                                v["status"] = json!(status);
+                                v["changed"] = json!(true);
+                                return BatchResult {
+                                    url: u,
+                                    title: v
+                                        .get("title")
+                                        .and_then(|t| t.as_str())
+                                        .unwrap_or("")
+                                        .to_string(),
+                                    text: String::new(),
+                                    data: Some(v),
+                                    error: None,
+                                    ms: t0.elapsed().as_millis() as u64,
+                                    retries: 0,
+                                };
+                            }
+                            Ok((status, _, _)) => {
+                                let mut r = batch_err(&u, anyhow::anyhow!("GET {u} -> {status}"));
+                                r.ms = t0.elapsed().as_millis() as u64;
+                                return r;
+                            }
+                            Err(e) => {
+                                let mut r = batch_err(&u, e);
+                                r.ms = t0.elapsed().as_millis() as u64;
+                                return r;
+                            }
+                        }
+                    }
                     let mut r = match http_fetch_extract(&u, &base, &fields, proxy.as_deref()) {
                         Ok(v) => BatchResult {
                             url: u,
@@ -5190,6 +5283,28 @@ pub(crate) fn serp_http_get_auth(
 /// The body is returned only when it changed, so a monitor that just wants "still
 /// the same" pays no tokens for a page it already has.
 pub fn http_fetch_if_changed(url: &str, proxy: Option<&str>) -> anyhow::Result<Value> {
+    let (status, changed, body) = http_fetch_if_changed_raw(url, proxy)?;
+    let mut out = json!({"url": url, "status": status, "changed": changed});
+    match body {
+        Some(body) => {
+            out["bytes"] = json!(body.len());
+            out["text"] = json!(body.chars().take(3000).collect::<String>());
+        }
+        None => {
+            out["bytes"] = json!(0);
+        }
+    }
+    Ok(out)
+}
+
+/// The conditional GET itself: `(status, changed, body when changed)`.
+///
+/// Split out so a caller that needs the body (the monitoring batch) extracts
+/// from THIS response instead of fetching the URL a second time.
+pub fn http_fetch_if_changed_raw(
+    url: &str,
+    proxy: Option<&str>,
+) -> anyhow::Result<(u16, bool, Option<String>)> {
     guard_url(url)?;
     let agent = http_agent(proxy)?;
     let ck = crate::httpcache::key(proxy, url);
@@ -5198,7 +5313,7 @@ pub fn http_fetch_if_changed(url: &str, proxy: Option<&str>) -> anyhow::Result<V
     if status == 304 {
         // The origin vouches the stored copy is current.
         crate::httpcache::touch(&ck);
-        return Ok(json!({"url": url, "status": 304, "changed": false, "bytes": 0}));
+        return Ok((status, false, None));
     }
     // Only a 200 is a page worth remembering; an error status is reported as a
     // change (state unknown, the caller should look) without poisoning the cache.
@@ -5207,11 +5322,7 @@ pub fn http_fetch_if_changed(url: &str, proxy: Option<&str>) -> anyhow::Result<V
     } else {
         true
     };
-    let mut out = json!({"url": url, "status": status, "changed": changed, "bytes": body.len()});
-    if changed {
-        out["text"] = json!(body.chars().take(3000).collect::<String>());
-    }
-    Ok(out)
+    Ok((status, changed, Some(body)))
 }
 
 fn get_full(
@@ -5497,19 +5608,28 @@ pub fn http_fetch_extract(
     proxy: Option<&str>,
 ) -> anyhow::Result<Value> {
     let (status, content_type, html) = http_get_full(url, proxy)?;
+    // A gate body is not data: the anti-bot classifier came from main, and the
+    // monitoring split below must not bypass it.
     if let Some(e) = html_gate_error(status, &html) {
         return Err(e);
     }
-    let rows = extract_fields(&html, base_selector, fields);
-    Ok(json!({
+    let mut v = extract_doc(url, &html, base_selector, fields);
+    v["status"] = json!(status);
+    v["content_type"] = json!(content_type);
+    Ok(v)
+}
+
+/// The extraction half of `http_fetch_extract`, split out so a caller that
+/// already has the body (the monitoring batch) does not fetch it twice.
+fn extract_doc(url: &str, html: &str, base_selector: &str, fields: &[Value]) -> Value {
+    let rows = extract_fields(html, base_selector, fields);
+    json!({
         "url": url,
-        "title": title_of(&html),
-        "status": status,
-        "content_type": content_type,
+        "title": title_of(html),
         "rows": rows.len(),
         "data": rows,
         "bytes": html.len(),
-    }))
+    })
 }
 
 /// The document's `<title>`, or "" — the cheapest "which page did I read" signal,

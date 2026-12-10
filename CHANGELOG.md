@@ -36,7 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `example.com` across two processes: first check `changed:true`, status 200, 577 bytes; second
   check `changed:false`, status 304, 0 bytes in **59 ms** — the disk layer revalidated without
   re-downloading. A `TcpListener` test pins both paths (304 revalidation and hash-only change
-  detection); the default fetch path is untouched (opt-in).
+  detection); the default fetch path is untouched (opt-in). The same flag on
+  `webrain_batch {op:"scrape"}` turns a list of watched pages into one row of flags: an unchanged
+  row carries `data.changed:false` and skips extraction entirely, and a changed row is extracted
+  from the SAME response (one GET per URL, not a check plus a second download).
 
 - **Bench recovery code path.** `webrain_pdf` extraction now marks a low-text
   result with `ocr_needed: true` so a scanned manual is routed to `op=render` +
