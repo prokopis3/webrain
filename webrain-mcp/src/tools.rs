@@ -251,9 +251,11 @@ EXTRACTION MATRIX
                                       duckduckgo|bing|google|brave|yahoo|baidu|yandex|auto.
                                       duckduckgo/bing/yahoo/baidu/yandex answer over plain
                                       HTTP with no browser; yahoo needs the client cookie
-                                      jar, and baidu/yandex report a challenge page as
-                                      `skipped`, never as an empty result set. auto merges
-                                      ddg+bing then tops up from baidu/yandex/yahoo —
+                                      jar. baidu/yandex are walled by a JS captcha on many
+                                      IPs, so a refused attempt is retried in a browser
+                                      (attached, else guest-launched) before anything
+                                      falls back — never reported as an empty result. auto
+                                      merges ddg+bing then tops up from baidu/yandex/yahoo —
                                       yahoo last, it is the one that pages deep)
 - relevance filter                 -> extract(mode=bm25)
 - PDF (path or URL)                -> webrain_pdf(op=extract, path|paths[]) — text + pipe
@@ -1043,6 +1045,7 @@ pub fn list_tools() -> Vec<Value> {
                 "allowed_domains": {"type": "array", "items": {"type": "string"}},
                 "no_content": {"type": "boolean", "default": false, "description": "spider: link-only fast path"},
                 "http_only": {"type": "boolean", "default": false, "description": "spider: fetch each page over the pooled HTTP agent instead of a browser tab (no JS/no tab; ideal for link discovery on static sites)"},
+                "render_if_needed": {"type": "boolean", "default": false, "description": "spider: fetch every page over HTTP first and render ONLY the bodies that are JS shells (almost no visible text, or a page that says it needs JavaScript). A static site then costs ~100 ms/page instead of a tab and its load, while a SPA still gets rendered content. Ignored when http_only is set"},
                 "seed_from_sitemap": {"type": "boolean", "default": false, "description": "spider: seed the frontier from robots.txt/sitemap.xml before crawling; falls back to the seed URL when no sitemap exists"},
                 "respect_robots": {"type": "boolean", "default": false, "description": "spider/sitemap: honor the seed origin's robots.txt — Allow/Disallow with longest-match precedence, plus Crawl-delay / Request-rate as a politeness floor under delay_ms"},
                 "keywords": {"type": "array", "items": {"type": "string"}, "description": "spider bestfirst: relevance keywords"},
@@ -1057,7 +1060,7 @@ pub fn list_tools() -> Vec<Value> {
                 "cache_dir": {"type": "string", "description": "spider: replay successful pages from this dir instead of fetching them (development aid while iterating selectors). Only pages that loaded are stored; failures are never cached. Report cache_hits/cache_misses in stats"},
                 "cache_ttl_secs": {"type": "integer", "minimum": 1, "description": "spider: max age of a replayed page in seconds (omit/0 = never expire). An expired entry is deleted and refetched — use it when the cache outlives one selector session"},
                 "checkpoint_every": {"type": "integer", "default": 10},
-                "dedupe_pages": {"type": "boolean", "default": false, "description": "spider: drop pages whose visible text repeats an earlier page and report `duplicates`. Off by default — it removes rows, so a caller wanting every facet/pagination row must leave it false"},
+                "dedupe_pages": {"type": "boolean", "default": false, "description": "spider: drop pages that are NEAR-duplicates of an earlier page (SimHash, 64-bit, within 6 bits — catches a paginated/faceted template with one number changed, not just byte-identical text) and report `duplicates`. Off by default — it removes rows, so a caller wanting every facet/pagination row must leave it false"},
                 "concurrency": {"type": "integer", "default": 4, "description": "spider: concurrent page fetches across tabs (real Chrome/obscura multi-target); single-target/lightpanda auto-serializes"},
                 "concurrency_per_domain": {"type": "integer", "default": 0, "minimum": 0, "maximum": 32, "description": "spider: cap concurrent requests to ONE domain (0 = no per-domain cap). The global worker count still applies; a cap-missed URL waits in the frontier instead of being dropped"},
                 "disable_resources": {"type": "boolean", "default": false, "description": "spider: block fonts/images/media on every page fetch"},
@@ -1082,16 +1085,18 @@ pub fn list_tools() -> Vec<Value> {
         }),
         json!({
             "name": "webrain_serp",
-            "description": "STRUCTURED search results as typed JSON (position/title/url/domain/snippet) — a SERP API for any LLM. engine: duckduckgo (default) | bing | google | brave | yahoo | baidu | yandex | auto. duckduckgo|bing|yahoo|baidu|yandex|auto are pure HTTP (no browser; yahoo needs the client cookie jar, baidu/yandex report a challenge page as skipped rather than empty). google|brave are JS-gated and auto-launch a guest Chrome (or attach to the connected CDP engine), then paginate the results page for more than 10. auto fetches duckduckgo+bing concurrently, then tops up from baidu, yandex and yahoo (yahoo last — it is the one that pages to a deep limit) until `limit` is met; google/brave join via the browser when one is attached, sequential. Relevance-filters junk pages, merges + dedupes, limit 1..=100. Features: provider fallback (fallback, default true), pagination (page), safe search (safe), region/locale (region, e.g. us-en/gb-en/gr-el), request_id + ms + per_engine breakdown + source (actual provider after a fallback) in the reply, retry with backoff. Returns {status, query, engine, source, results[], per_engine[], request_id, ms, skipped[]}.",
+            "description": "STRUCTURED search results as typed JSON (position/title/url/domain/snippet) — a SERP API for any LLM. engine: duckduckgo (default) | bing | google | brave | yahoo | baidu | yandex | auto. duckduckgo|bing|yahoo|baidu|yandex|auto are pure HTTP (no browser; yahoo needs the client cookie jar). baidu/yandex are captcha-walled on many IPs, so a refused HTTP attempt is retried in a browser (attached, else guest-launched) before falling back; a wall is never reported as an empty result. google|brave are JS-gated and auto-launch a guest Chrome (or attach to the connected CDP engine), then paginate the results page for more than 10. auto fetches duckduckgo+bing concurrently, then tops up from baidu, yandex and yahoo (yahoo last — it is the one that pages to a deep limit) until `limit` is met; google/brave join via the browser when one is attached, sequential. Relevance-filters junk pages, fuses engines with Reciprocal Rank Fusion over canonicalized URLs (tracking params stripped, AMP/mobile twins folded, `?v=` kept distinct). `engines: [..]` runs that set at once — HTTP engines on the pooled agent, browser engines in their own tabs — instead of one engine or the `auto` ladder. limit 1..=100. Features: provider fallback (fallback, default true), pagination (page), safe search (safe), region/locale (region, e.g. us-en/gb-en/gr-el), request_id + ms + per_engine breakdown + source (actual provider after a fallback) in the reply, retry with backoff. Returns {status, query, engine, source, results[], per_engine[], request_id, ms, skipped[]}.",
             "inputSchema": {"type": "object", "properties": {
                 "q": {"type": "string"},
                 "engine": {"type": "string", "enum": ["duckduckgo","bing","google","brave","yahoo","baidu","yandex","auto"], "default": "duckduckgo", "description": "duckduckgo|bing|yahoo|baidu|yandex|auto = HTTP (no browser); yahoo pages on b=11,21,...; baidu serves ~7 organic rows then a security check; yandex serves SmartCaptcha from datacenter IPs. brave = keyed API when BRAVE_API_KEY is set, else guest-browser flow; google = guest-browser flow"},
+                "engines": {"type": "array", "items": {"type": "string", "enum": ["duckduckgo","bing","google","brave","yahoo","baidu","yandex"]}, "description": "Run THESE engines at once and fuse them (RRF), e.g. [\"google\",\"brave\",\"yahoo\"] — overrides `engine`. HTTP engines run concurrently on the pooled agent, browser engines in their own tabs when the backend can address one; an engine that walls or has no backend is listed in `skipped` with the reason."},
                 "limit": {"type": "integer", "default": 10, "description": "max results, 1..=100"},
                 "page": {"type": "integer", "default": 0, "description": "0-based results page"},
                 "safe": {"type": "boolean", "default": false},
                 "region": {"type": "string", "description": "locale/region, e.g. us-en, gb-en, gr-el, de-de"},
                 "browser": {"type": "boolean", "default": false, "description": "bing only: true attaches/launches a guest Chrome and paginates its results page for more than ~10 results. Default false keeps the pure-HTTP path (measured 2026-10-10: 11 results for duckduckgo, 10 for bing at limit=50). google always needs a browser; brave needs one only when BRAVE_API_KEY is unset. Both ignore this flag."},
                 "fallback": {"type": "boolean", "default": true, "description": "fall back to another provider when the requested engine errors or returns zero"},
+                "http": {"type": "boolean", "default": false, "description": "Never touch a browser: no render, no guest launch, even when one is attached. The plain-HTML engines still answer; a browser-only engine is reported in `skipped`. Use it for the fastest possible SERP (sub-second per HTTP engine)."},
                 "retries": {"type": "integer", "default": 2, "description": "transient-failure retries with backoff, 0..=5"},
                 "proxy": {"type": "string", "description": "HTTP(S)/SOCKS proxy URL (e.g. http://user:pass@host:port) for the HTTP engines (duckduckgo/bing/auto) and baked into the guest Chrome launch for google/brave. Omit to use the WEBRAIN_PROXIES rotation pool instead (round-robin across exits, auto-rotating off a 403/429/503 wall); an explicit URL here is honored as-is and never rotates."}
             }, "required": ["q"]}
@@ -1623,64 +1628,17 @@ const ANNOTATE_JS: &str = r#"(() => {
   return items;
 })()"#;
 
-/// Crude visible-text length of raw HTML (tag-strip; no regex dep in webrain-mcp).
+/// Visible-text length of raw HTML — the render-if-needed probe lives in core so
+/// the crawler can use the same decision this tool reports.
 pub(crate) fn visible_text_len(html: &str) -> usize {
-    let mut out = 0usize;
-    let mut in_tag = false;
-    // Skip the BODIES of <script>/<style>/<noscript>: the old stripper counted
-    // them as "visible text", so a JS shell with a long inline <script> looked
-    // like it had content and was classified as needing no browser.
-    let mut skip = 0usize;
-    let mut tag = String::new();
-    for ch in html.chars() {
-        match ch {
-            '<' => {
-                in_tag = true;
-                tag.clear();
-            }
-            '>' => {
-                in_tag = false;
-                let raw = tag.trim();
-                let closing = raw.starts_with('/');
-                let name = raw
-                    .trim_start_matches('/')
-                    .split_whitespace()
-                    .next()
-                    .unwrap_or("")
-                    .to_ascii_lowercase();
-                if matches!(name.as_str(), "script" | "style" | "noscript") {
-                    if closing {
-                        skip = skip.saturating_sub(1);
-                    } else {
-                        skip += 1;
-                    }
-                }
-            }
-            _ if in_tag => tag.push(ch),
-            _ if skip == 0 => out += 1,
-            _ => {}
-        }
-    }
-    out
+    webrain_core::render_need::visible_text_len(html)
 }
 
 /// spider-rs `smart` borrow (lazy slice): is this raw HTML a JS shell the
 /// browser is needed for? True when the page says JS is required, or when
-/// there's almost no visible text AND script tags are present.
+/// there is almost no visible text in a full HTML document.
 pub(crate) fn probe_needs_js(html: &str) -> bool {
-    let l = html.to_ascii_lowercase();
-    const JS_MARKERS: &[&str] = &[
-        "enable javascript",
-        "javascript is required",
-        "javascript is disabled",
-        "enable js",
-    ];
-    if JS_MARKERS.iter().any(|m| l.contains(m)) {
-        return true;
-    }
-    // An HTML shell with almost no visible text is almost certainly JS-rendered.
-    // (script tags often sit past the 3000-char text cap, so don't require them.)
-    visible_text_len(html) < 100 && l.contains("<html")
+    webrain_core::render_need::needs_render(html)
 }
 
 /// Filter + cap an accessibility tree to what the LLM needs right now
@@ -2189,6 +2147,36 @@ async fn pdf_surface(name: &str, args: &Value) -> Option<Value> {
 /// instructions. The annotation lives here (not in each arm) so every browser
 /// tool and both transports get it from one place; the reply is only touched
 /// when the heuristic fires.
+/// Which crawl tool names run with NO CDP backend, and the folded arguments to
+/// run them with. `None` = the call needs a page.
+fn browserless_crawl<'a>(name: &'a str, args: &Value) -> Option<(&'a str, Value)> {
+    let mapped = map_surface(name, args);
+    let (n, a): (&str, Value) = match mapped {
+        Some((n, a)) => (n, a),
+        None => (name, args.clone()),
+    };
+    let http_only = a
+        .get("http_only")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let browserless = n == "webrain_sitemap" || (n == "webrain_spider" && http_only);
+    if browserless { Some((n, a)) } else { None }
+}
+
+/// Run a crawl that needs no CDP backend — an `http_only` spider, or any sitemap
+/// walk — and shape the same reply `webrain_crawl` gives otherwise.
+///
+/// Returns `None` when the call would need a page, so the caller falls through
+/// to the normal browser path. `lib::handle_tools_call` uses it to skip the
+/// mandatory CDP connect for the advertised "no browser" modes, which used to
+/// refuse to run at all on a machine without Chrome.
+pub async fn crawl_without_browser(name: &str, args: &Value) -> Option<Value> {
+    let (n, a) = browserless_crawl(name, args)?;
+    let mut reply = call_crawl(None, n, &a).await;
+    webrain_core::injection::annotate(&mut reply);
+    Some(reply)
+}
+
 pub async fn call_tool(backend: &CdpBackend, name: &str, args: &Value) -> Value {
     let mut reply = call_tool_inner(backend, name, args).await;
     webrain_core::injection::annotate(&mut reply);
@@ -2240,7 +2228,7 @@ async fn call_tool_inner(backend: &CdpBackend, name: &str, args: &Value) -> Valu
         other => match family_of(other) {
             Some("page") => call_page(backend, name, args).await,
             Some("session") => call_session(backend, name, args).await,
-            Some("crawl") => call_crawl(backend, name, args).await,
+            Some("crawl") => call_crawl(Some(backend), name, args).await,
             Some("extract") => call_extract(backend, name, args).await,
             Some("interact") => call_interact(backend, name, args).await,
             Some("read") => call_read(backend, name, args).await,
@@ -2644,7 +2632,7 @@ async fn call_session(backend: &CdpBackend, name: &str, args: &Value) -> Value {
     }
 }
 
-async fn call_crawl(backend: &CdpBackend, name: &str, args: &Value) -> Value {
+async fn call_crawl(backend: Option<&CdpBackend>, name: &str, args: &Value) -> Value {
     let err = |e: anyhow::Error| json!({"status": "error", "message": e.to_string()});
     match name {
         "webrain_spider" => {
@@ -2789,6 +2777,12 @@ async fn call_crawl(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 .with_discover_only(discover_only)
                 .with_respect_robots(respect_robots)
                 .with_http_only(http_only)
+                // Render-if-needed: HTTP first, a browser only for a JS shell.
+                .with_render_if_needed(
+                    args.get("render_if_needed")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false),
+                )
                 .with_sitemap_seed(seed_from_sitemap)
                 .with_keywords(keywords)
                 .with_filters(allow, deny)
@@ -2803,7 +2797,12 @@ async fn call_crawl(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 .with_concurrency(concurrency)
                 .with_nav_opts(nav_opts(args));
             let t0 = std::time::Instant::now();
-            let (mut results, crawl_stats) = spider.crawl_with_stats(backend, seed).await;
+            let (mut results, crawl_stats) = match backend {
+                Some(b) => spider.crawl_with_stats(b, seed).await,
+                // Reached only through `crawl_without_browser` (http_only /
+                // sitemap seed): those paths never touch a page.
+                None => spider.crawl_http_only(seed).await,
+            };
             // Opt-in: a paginated or faceted site returns the same template page N
             // times and the caller pays a token for every copy. Keep the first page
             // per visible-text hash. An error page is never dropped — its text is
@@ -2814,16 +2813,27 @@ async fn call_crawl(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false)
             {
-                let mut seen = std::collections::HashSet::new();
+                // NEAR-duplicate, not exact: a paginated or faceted site returns
+                // the same template with one number changed, and an exact-text
+                // hash keeps every copy. SimHash + the measured 6-bit radius
+                // merges those and still leaves unrelated pages alone (see
+                // `webrain_core::simhash::DUPLICATE_RADIUS`).
+                let mut seen: Vec<u64> = Vec::new();
                 let before = results.len();
                 results.retain(|r| {
                     let text = r.page.content.as_deref().unwrap_or("");
                     if r.page.error.is_some() || text.trim().is_empty() {
                         return true;
                     }
-                    let mut h = std::collections::hash_map::DefaultHasher::new();
-                    std::hash::Hash::hash(&text, &mut h);
-                    seen.insert(std::hash::Hasher::finish(&h))
+                    let fp = webrain_core::simhash::fingerprint(text);
+                    if seen.iter().any(|s| {
+                        webrain_core::simhash::hamming(*s, fp)
+                            <= webrain_core::simhash::DUPLICATE_RADIUS
+                    }) {
+                        return false;
+                    }
+                    seen.push(fp);
+                    true
                 });
                 duplicates = before - results.len();
             }
@@ -2869,7 +2879,10 @@ async fn call_crawl(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 Err(e) => json!({"status": "error", "message": e.to_string()}),
             }
         }
-        "webrain_snapshot" => match backend.snapshot().await {
+        "webrain_snapshot" => match match backend {
+            Some(b) => b.snapshot().await,
+            None => Err(anyhow::anyhow!("snapshot needs a browser (CDP)")),
+        } {
             Ok(s) => {
                 json!({"status": "ok", "url": s.url, "title": s.title, "text": s.text, "elements": s.elements, "links": s.links, "challenge": s.challenge, "crippled": s.crippled, "chrome_error": s.chrome_error})
             }
@@ -4740,15 +4753,35 @@ pub async fn serp_from_args(args: &Value, backend: Option<&CdpBackend>) -> Value
         proxy: args.get("proxy").and_then(|v| v.as_str()).map(String::from),
         http_only: args.get("http").and_then(|v| v.as_bool()).unwrap_or(false),
     };
+    // `engines: ["google","brave","yahoo"]` — the caller's own set, run at the
+    // same time and fused, instead of one engine (or the fixed `auto` ladder).
+    let set: Vec<String> = args
+        .get("engines")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(|s| s.trim().to_ascii_lowercase()))
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
     // google/brave need a browser — the lib.rs short-circuit routes HTTP engines
     // around the backend; here (call_tool) a backend may or may not be attached,
     // and lib.rs auto-launches a guest browser when none is. brave is
     // browser-optional once its keyed API is configured.
-    let brave_needs_browser = opts.engine == "brave" && !webrain_core::serp::brave_api_ready();
-    if (brave_needs_browser || opts.engine == "google") && backend.is_none() {
+    let wants_browser = set.iter().any(|e| e == "google") || {
+        let brave = set.iter().any(|e| e == "brave") || opts.engine == "brave";
+        brave && !webrain_core::serp::brave_api_ready()
+    };
+    if (opts.engine == "google" || wants_browser) && backend.is_none() {
         return json!({"status": "error", "message": "engine 'google' (and 'brave' without BRAVE_API_KEY) requires a connected browser (set CDP_URL or start Chrome with --remote-debugging-port=9222; webrain_serp auto-launches a guest browser when none is attached); duckduckgo|bing|yahoo|baidu|yandex|auto work without one"});
     }
-    match webrain_core::serp::serp_search(&opts, backend).await {
+    let outcome = if set.is_empty() {
+        webrain_core::serp::serp_search(&opts, backend).await
+    } else {
+        webrain_core::serp::serp_search_set(&opts, backend, &set).await
+    };
+    match outcome {
         Ok(r) => json!({
             "status": "ok",
             "query": r.query,
@@ -5149,5 +5182,35 @@ mod js_arg_tests {
         std::fs::write(&path, "document.title").unwrap();
         let arg = json!({ "js": format!("@{}", path.display()) });
         assert_eq!(js_arg(&arg, "js").unwrap(), "document.title");
+    }
+}
+
+#[cfg(test)]
+mod crawl_without_browser_tests {
+    use super::browserless_crawl;
+    use serde_json::json;
+
+    /// The advertised "no browser" crawl modes must resolve with no backend: the
+    /// MCP pre-flight keys on this to skip the mandatory CDP connect.
+    #[test]
+    fn only_the_no_browser_crawl_modes_resolve() {
+        let name = |v: serde_json::Value| browserless_crawl("webrain_crawl", &v).map(|(n, _)| n);
+        assert_eq!(
+            name(json!({"mode": "spider", "seed_url": "https://example.com", "http_only": true})),
+            Some("webrain_spider")
+        );
+        assert_eq!(
+            name(json!({"mode": "sitemap", "url": "https://example.com"})),
+            Some("webrain_sitemap")
+        );
+        assert_eq!(
+            name(json!({"mode": "spider", "seed_url": "https://example.com"})),
+            None
+        );
+        assert_eq!(
+            name(json!({"mode": "scan", "url": "https://example.com"})),
+            None
+        );
+        assert_eq!(browserless_crawl("webrain_navigate", &json!({})), None);
     }
 }

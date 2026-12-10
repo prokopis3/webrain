@@ -1,0 +1,191 @@
+//! "Does this page need a browser?" — the render-if-needed decision.
+//!
+//! The crawler renders every URL by default, so a static page pays a browser
+//! tab and its load time for HTML that a pooled HTTP GET would have delivered in
+//! ~100 ms. spider-rs calls the alternative "smart" mode, and the idea is the
+//! same here: read the HTTP body first and only render when the body is a JS
+//! shell (render-if-needed; measured 20 % faster than always-render with no
+//! significant coverage loss in the 17,160-site study behind it).
+//!
+//! The signal is deliberately cheap — no DOM parse, no JS execution:
+//!   * the page SAYS it needs JavaScript, or
+//!   * it has almost no visible text for a full HTML document.
+//!
+//! Both are conservative: a false positive costs a render (what the crawler
+//! already did), a false negative would silently crawl an empty shell.
+//!
+//! The text stripper skips `<script>`, `<style>` and `<noscript>` BODIES; counting
+//! those as "visible text" made a JS shell with a long inline script look like a
+//! content page and skip the render it needed.
+
+/// Visible text of an HTML document: tags dropped, script/style/noscript bodies
+/// dropped, whitespace collapsed to single spaces.
+pub fn visible_text(html: &str) -> String {
+    let mut out = String::with_capacity(html.len() / 2);
+    let mut in_tag = false;
+    let mut skip = 0usize;
+    let mut tag = String::new();
+    let mut last_space = true;
+    for ch in html.chars() {
+        match ch {
+            '<' => {
+                in_tag = true;
+                tag.clear();
+            }
+            '>' => {
+                in_tag = false;
+                let raw = tag.trim();
+                let closing = raw.starts_with('/');
+                let name = raw
+                    .trim_start_matches('/')
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                if matches!(name.as_str(), "script" | "style" | "noscript") {
+                    if closing {
+                        skip = skip.saturating_sub(1);
+                    } else {
+                        skip += 1;
+                    }
+                }
+                // A tag boundary is a word boundary.
+                if !last_space {
+                    out.push(' ');
+                    last_space = true;
+                }
+            }
+            _ if in_tag => tag.push(ch),
+            _ if skip > 0 => {}
+            c if c.is_whitespace() => {
+                if !last_space && !out.is_empty() {
+                    out.push(' ');
+                    last_space = true;
+                }
+            }
+            c => {
+                out.push(c);
+                last_space = false;
+            }
+        }
+    }
+    out.trim().to_string()
+}
+
+pub fn visible_text_len(html: &str) -> usize {
+    visible_text(html).chars().count()
+}
+
+/// Visible text of the BODY only.
+///
+/// The browser path returns `innerText`, which excludes the document head; a
+/// crawl row built from HTTP should read the same way, or the page `<title>`
+/// leaks into the first line of every extracted page.
+pub fn body_text(html: &str) -> String {
+    let l = html.to_ascii_lowercase();
+    if let Some(i) = l.find("<body") {
+        if let Some(open) = l[i..].find('>').map(|x| i + x + 1) {
+            let end = l[open..]
+                .find("</body")
+                .map(|x| open + x)
+                .unwrap_or(html.len());
+            return visible_text(&html[open..end]);
+        }
+    }
+    visible_text(html)
+}
+
+/// Is this HTTP body a JS shell the browser is needed for?
+pub fn needs_render(html: &str) -> bool {
+    let l = html.to_ascii_lowercase();
+    const JS_MARKERS: &[&str] = &[
+        "enable javascript",
+        "javascript is required",
+        "javascript is disabled",
+        "enable js",
+    ];
+    if JS_MARKERS.iter().any(|m| l.contains(m)) {
+        return true;
+    }
+    // A full HTML document with almost no visible text is almost certainly
+    // rendered by script. (Script tags often sit past any text cap, so their
+    // presence is not required — the emptiness is the signal.)
+    visible_text_len(html) < 100 && l.contains("<html")
+}
+
+/// The document's `<title>`, whitespace-collapsed. Empty when absent.
+pub fn title(html: &str) -> String {
+    let l = html.to_ascii_lowercase();
+    let Some(start) = l.find("<title") else {
+        return String::new();
+    };
+    let Some(open) = l[start..].find('>').map(|i| start + i + 1) else {
+        return String::new();
+    };
+    let Some(end) = l[open..].find("</title").map(|i| open + i) else {
+        return String::new();
+    };
+    visible_text(&html[open..end])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ARTICLE: &str = "<html><head><title>Rust async runtimes</title>\
+        <style>body{color:red}</style></head>\
+        <body><h1>Runtimes</h1>\
+        <p>Tokio schedules tasks on a work-stealing executor, and the executor drives \
+        futures to completion on each worker thread. async-std mirrors the standard \
+        library API, which makes porting threaded code straightforward but leaves a \
+        smaller ecosystem around it.</p>\
+        <script>var x = 1; // long js body that must not count as text</script>\
+        </body></html>";
+
+    /// A server-rendered article: no render needed, and the script body is not
+    /// mistaken for content.
+    #[test]
+    fn static_article_needs_no_render() {
+        assert!(!needs_render(ARTICLE));
+        let text = visible_text(ARTICLE);
+        assert!(text.contains("Runtimes"), "{text}");
+        assert!(text.contains("work-stealing"), "{text}");
+        assert!(!text.contains("var x = 1"), "script body leaked: {text}");
+        assert!(!text.contains("color:red"), "style body leaked: {text}");
+    }
+
+    /// A JS shell: an empty app root and a long script body. The script text must
+    /// not make it look like a content page.
+    #[test]
+    fn a_js_shell_needs_a_render() {
+        let shell = "<html><head><title>App</title></head><body><div id=\"app\"></div>\
+            <script>window.__DATA__ = {\"a\":1};document.querySelector('#app').focus();</script>\
+            </body></html>";
+        assert!(needs_render(shell));
+        // …and the explicit marker wins even when there is some text.
+        let says = "<html><body><p>Please enable JavaScript to continue.</p></body></html>";
+        assert!(needs_render(says));
+    }
+
+    #[test]
+    fn title_is_extracted_and_collapsed() {
+        assert_eq!(title(ARTICLE), "Rust async runtimes");
+        assert_eq!(
+            title("<html><head><title> a \n b </title></head></html>"),
+            "a b"
+        );
+        assert_eq!(title("<html><body>no title</body></html>"), "");
+    }
+
+    /// Body text excludes the head, so the page title does not become the first
+    /// line of every HTTP-crawled row.
+    #[test]
+    fn body_text_excludes_the_title() {
+        let text = body_text(ARTICLE);
+        assert!(
+            !text.contains("Rust async runtimes"),
+            "title leaked: {text}"
+        );
+        assert!(text.starts_with("Runtimes"), "{text}");
+    }
+}

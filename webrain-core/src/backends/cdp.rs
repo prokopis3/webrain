@@ -4221,6 +4221,28 @@ impl BrowserBackend for CdpBackend {
     async fn close_tab(&self, id: &str) -> anyhow::Result<()> {
         CdpBackend::close_tab(self, id).await
     }
+    /// Real per-tab addressing: the session of THAT target, so a second engine
+    /// can navigate/read its own tab while the first is still loading.
+    async fn navigate_tab(&self, tab: &str, url: &str) -> anyhow::Result<()> {
+        let sid = self.tab_session(tab).await?;
+        self.navigate_session(&sid, url).await
+    }
+    /// A probed "one tab only" browser (obscura/lightpanda single-target builds)
+    /// must not be driven in parallel; everything else can.
+    fn multi_tab(&self) -> bool {
+        self.single_target.load(Ordering::Relaxed) != 1
+    }
+    async fn eval_tab(&self, tab: &str, js: &str) -> anyhow::Result<Value> {
+        let sid = self.tab_session(tab).await?;
+        self.eval_session(&sid, js).await
+    }
+    async fn html_tab(&self, tab: &str) -> anyhow::Result<String> {
+        let sid = self.tab_session(tab).await?;
+        let v = self
+            .eval_session(&sid, "document.documentElement.outerHTML")
+            .await?;
+        Ok(v.as_str().unwrap_or("").to_string())
+    }
     async fn list_tabs(&self) -> anyhow::Result<Value> {
         CdpBackend::list_tabs(self).await
     }

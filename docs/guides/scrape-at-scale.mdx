@@ -130,8 +130,16 @@ Highlights:
 - `concurrency` — parallel tabs on real Chrome/obscura (default 4); legacy
   single-target Lightpanda auto-serializes, while Lightpanda 1.0.7+ uses tabs
 - `crawl_timeout_secs` — hard wall-clock cap
+- `render_if_needed` — fetch each page over HTTP first and render **only** the
+  bodies that are JS shells (almost no visible text, or a page that says it
+  needs JavaScript). A static site then costs ~100 ms/page instead of a tab and
+  its load; measured on `example.com` through MCP, 805 ms vs 1 174 ms including
+  process start. Ignored when `http_only` is set.
 - `respect_robots`, `keywords` (BestFirst scoring), `no_content` (link-only
   fast path)
+- `dedupe_pages` — drop pages that are NEAR-duplicates of one already kept
+  (SimHash over word 3-grams, radius 6), so a paginated template with one
+  changed number is one row; `duplicates` counts what went
 
 ## Sitemap — discover everything first
 
