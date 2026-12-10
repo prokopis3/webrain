@@ -65,6 +65,12 @@ pub fn markdown_candidates(base: &str) -> Vec<String> {
     let Ok(u) = url::Url::parse(base) else {
         return Vec::new();
     };
+    // A query string is part of the document (`?page=2`, `?id=7`); a `.md` route
+    // invented from the path would return a DIFFERENT page, which the caller
+    // cannot see because `fetched_url` looks plausible.
+    if u.query().is_some() {
+        return Vec::new();
+    }
     let path = u.path().to_string();
     let last = path.rsplit('/').next().unwrap_or("");
     let mut out = Vec::new();
@@ -370,21 +376,20 @@ pub fn read_url(raw: &str, opts: &ReadOpts) -> anyhow::Result<Value> {
                 });
                 break;
             }
-            Ok((status, ct, _)) => {
-                tried.push(json!({"url": cand, "status": status, "content_type": ct}));
-            }
-            Err(e) => {
-                let msg = e.to_string();
-                // 401/403 is the site refusing THIS client, not a missing markdown
-                // route — `.md` and `/index.md` would only collect the same block.
-                // shortcut: ureq reports 4xx as the plain string "http status: NNN",
-                // so this matches text; upgrade to a typed status if http_get_accept
-                // ever stops erroring on 4xx.
-                let blocked = msg.contains("http status: 401") || msg.contains("http status: 403");
-                tried.push(json!({"url": cand, "error": msg}));
-                if blocked {
+            Ok((status, ct, body)) => {
+                // 4xx is data now, not a transport error: name the gate and stop
+                // (the `.md`/`index.md` guesses would only collect the same block).
+                let challenge = crate::browser::classify_http_gate(status, None, &body);
+                tried.push(json!({
+                    "url": cand, "status": status, "content_type": ct,
+                    "challenge": challenge,
+                }));
+                if challenge.is_some() || matches!(status, 401 | 403 | 429 | 451) {
                     break;
                 }
+            }
+            Err(e) => {
+                tried.push(json!({"url": cand, "error": e.to_string()}));
             }
         }
     }
@@ -450,6 +455,14 @@ mod tests {
             llms_candidates("https://example.com/"),
             vec!["https://example.com/llms.txt"]
         );
+    }
+
+    #[test]
+    fn a_query_string_page_gets_no_markdown_guess() {
+        // `?page=2` names a different document; `/guide.md` would return page 1
+        // and look like a successful read.
+        assert!(markdown_candidates("https://docs.example.com/guide?page=2").is_empty());
+        assert!(!markdown_candidates("https://docs.example.com/guide").is_empty());
     }
 
     #[test]

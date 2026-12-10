@@ -52,6 +52,38 @@ fn wait_state_js(sel: &str) -> String {
     )
 }
 
+/// Is the polled selector state the one the caller asked for? An empty answer
+/// means the poll JS failed (an invalid selector throws, a document swap can
+/// return Null) and must never satisfy `attached` — the old `got != "detached"`
+/// treated `""` as attached, so a typo'd selector reported a successful wait.
+fn wait_state_satisfied(got: &str, state: &str) -> bool {
+    match state {
+        "attached" => matches!(got, "attached" | "visible" | "hidden"),
+        "visible" => got == "visible",
+        "hidden" => got == "hidden",
+        "detached" => got == "detached",
+        _ => got == state,
+    }
+}
+
+/// After a captcha widget was claimed, has the page left the block? A populated
+/// token is handled by the caller; here the widget itself must be GONE (some
+/// flows remove it after pass) and the block copy must be gone. The old predicate
+/// was `not /sorry and no "Just a moment"`, which is true on every ordinary page,
+/// so an unsolved widget reported "cleared" after 2 s and login submitted an
+/// empty token — then blamed the credentials.
+fn left_captcha_block(href: &str, body: &str, widget_present: bool) -> bool {
+    if widget_present {
+        return false;
+    }
+    let b = body.to_ascii_lowercase();
+    let block_copy = b.contains("unusual traffic")
+        || b.contains("just a moment")
+        || b.contains("verify you are human")
+        || href.to_ascii_lowercase().contains("/sorry");
+    !block_copy
+}
+
 /// Anti-bot JS injected before page scripts run (Page.addScriptToEvaluateOnNewDocument).
 /// Self-destructing by design: everything lives inside the IIFE, so no `window.setXxx`
 /// helper survives for page scripts to detect (camoufox addInitScript pattern).
@@ -2425,13 +2457,7 @@ impl CdpBackend {
                     .as_str()
                     .unwrap_or("")
                     .to_string();
-                let done = match state {
-                    "attached" => got != "detached",
-                    "visible" => got == "visible",
-                    "hidden" => got == "hidden",
-                    "detached" => got == "detached",
-                    _ => got == state,
-                };
+                let done = wait_state_satisfied(&got, state);
                 let cap = opts.wait_timeout_secs.unwrap_or(20);
                 if done || start.elapsed().as_secs() > cap {
                     break;
@@ -2552,14 +2578,19 @@ impl CdpBackend {
                 return true;
             }
             // Google /sorry style: the block page auto-redirects on pass — the
-            // recaptcha iframe + "unusual traffic" copy vanish from the DOM.
-            let left_block: bool = self
+            // widget (and the block copy) vanish from the DOM. An unsolved
+            // widget is NOT a cleared block, which is the old bug.
+            let probe: Value = self
                 .eval_js(
-                    r#"(function(){ var b = document.body ? document.body.innerText : ''; if (location.href.indexOf('/sorry') >= 0 && !document.querySelector('iframe[src*="recaptcha"], .g-recaptcha')) return true; return /unusual traffic/.test(b) === false && location.href.indexOf('/sorry') < 0 && b.indexOf('Just a moment') < 0; })()"#,
+                    r#"(function(){ return {href: location.href, body: (document.body ? document.body.innerText : ''), widget: !!document.querySelector('#cf-turnstile, .cf-turnstile, [name="cf-turnstile-response"], [name="g-recaptcha-response"], [name="h-captcha-response"], .g-recaptcha, .h-captcha, iframe[src*="recaptcha"], iframe[src*="hcaptcha"]')}; })()"#,
                 )
                 .await
-                .map(|v| v.as_bool().unwrap_or(false))
-                .unwrap_or(false);
+                .unwrap_or(Value::Null);
+            let left_block = left_captcha_block(
+                probe["href"].as_str().unwrap_or(""),
+                probe["body"].as_str().unwrap_or(""),
+                probe["widget"].as_bool().unwrap_or(false),
+            );
             if left_block && start.elapsed().as_secs() > 2 {
                 return true;
             }
@@ -2969,7 +3000,17 @@ impl CdpBackend {
         let elements: Vec<InteractiveElement> =
             serde_json::from_value(elements_val).unwrap_or_default();
 
-        let challenge = detect_antibot(&title, &text);
+        // Markup-only vendor signals (challenge form, Turnstile/reCAPTCHA/hCaptcha
+        // widget, PX/DataDome/Imperva iframe) never reach innerText, so the text
+        // classifier alone missed everything that is not Cloudflare's interstitial.
+        let antibot_signals: Vec<String> = self
+            .eval_js(crate::browser::ANTIBOT_JS)
+            .await
+            .ok()
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default();
+        let challenge =
+            crate::browser::detect_antibot_with_signals(&title, &text, &antibot_signals);
         let links: Vec<String> =
             serde_json::from_value(self.eval_js(LINKS_JS).await?).unwrap_or_default();
         let crippled = elements_ok && detect_crippled(&challenge, &elements);
@@ -4185,7 +4226,17 @@ impl BrowserBackend for CdpBackend {
         let elements_ok = elements_val.is_array();
         let elements: Vec<InteractiveElement> =
             serde_json::from_value(elements_val).unwrap_or_default();
-        let challenge = detect_antibot(&title, &text);
+        // Markup-only vendor signals (challenge form, Turnstile/reCAPTCHA/hCaptcha
+        // widget, PX/DataDome/Imperva iframe) never reach innerText, so the text
+        // classifier alone missed everything that is not Cloudflare's interstitial.
+        let antibot_signals: Vec<String> = self
+            .eval_js(crate::browser::ANTIBOT_JS)
+            .await
+            .ok()
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default();
+        let challenge =
+            crate::browser::detect_antibot_with_signals(&title, &text, &antibot_signals);
         let links: Vec<String> =
             serde_json::from_value(self.eval_js(LINKS_JS).await?).unwrap_or_default();
         let crippled = elements_ok && detect_crippled(&challenge, &elements);
@@ -4848,6 +4899,50 @@ mod tests {
         assert!(js.contains("getClientRects"), "{js}");
         assert!(!js.contains("offsetParent"), "{js}");
         assert!(js.contains("\"div.product\""), "selector is quoted: {js}");
+    }
+
+    /// An empty answer means the poll JS failed; it must not count as `attached`
+    /// (the old `got != "detached"` did), or a typo'd selector reads as success.
+    #[test]
+    fn a_failed_wait_poll_never_satisfies_attached() {
+        assert!(!super::wait_state_satisfied("", "attached"));
+        assert!(super::wait_state_satisfied("attached", "attached"));
+        assert!(super::wait_state_satisfied("visible", "attached"));
+        assert!(super::wait_state_satisfied("hidden", "attached"));
+        assert!(!super::wait_state_satisfied("detached", "attached"));
+        assert!(super::wait_state_satisfied("visible", "visible"));
+    }
+
+    /// An unsolved captcha widget is not a cleared block: the old predicate said
+    /// "cleared" on any page that was not `/sorry`, so login submitted an empty
+    /// token and then blamed the credentials.
+    #[test]
+    fn an_unsolved_captcha_widget_is_not_a_cleared_block() {
+        assert!(!super::left_captcha_block(
+            "https://site.example/login",
+            "Sign in",
+            true
+        ));
+        assert!(super::left_captcha_block(
+            "https://site.example/login",
+            "Sign in",
+            false
+        ));
+        assert!(!super::left_captcha_block(
+            "https://www.google.com/sorry/index",
+            "",
+            false
+        ));
+        assert!(!super::left_captcha_block(
+            "https://x.example/",
+            "Our systems have detected unusual traffic",
+            false
+        ));
+        assert!(!super::left_captcha_block(
+            "https://x.example/",
+            "Just a moment...",
+            false
+        ));
     }
 
     /// A closed shadow root is reachable only through the pierced tree, and the

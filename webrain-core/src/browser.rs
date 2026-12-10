@@ -73,28 +73,141 @@ pub fn detect_antibot(title: &str, text: &str) -> Option<String> {
 /// `ERR_NAME_NOT_RESOLVED`. Callers that want the full (prose-aware) read still
 /// use `detect_antibot`.
 pub fn detect_antibot_strong(title: &str, text: &str) -> Option<String> {
-    let hay = format!("{title}\n{text}").to_ascii_lowercase();
-    // Near-certain challenge signals. The three Cloudflare phrases join the
-    // technical markers here because a CF interstitial states them verbatim and
-    // nothing else does; "forbidden"/"access denied" stay OUT of this list —
-    // they appear in ordinary prose (a 403 status-code article) and that is the
-    // false positive the batch path cannot afford.
+    let t = title.to_ascii_lowercase();
+    let b = text.to_ascii_lowercase();
+    // Interstitials are short; a long page that merely discusses a vendor is not
+    // a gate. The batch path fails a whole row on this verdict, so length is part
+    // of the check.
+    let short = text.chars().count() <= 1200;
+    // "Check your browser" / "Verify you are human" are Cloudflare's own copy and
+    // are distinctive enough alone. "Just a moment" is ordinary prose (a blog
+    // post, a docs page), so it needs the Ray ID / security-verification body a
+    // real interstitial always carries.
+    if b.contains("checking your browser")
+        || b.contains("verify you are human")
+        || b.contains("enable javascript and cookies to continue")
+    {
+        return Some("cloudflare_challenge".to_string());
+    }
+    if t.contains("just a moment")
+        && (b.contains("ray id") || b.contains("security verification") || b.contains("cloudflare"))
+    {
+        return Some("cloudflare_challenge".to_string());
+    }
+    // Vendor copy that does not appear in ordinary prose. "forbidden"/"access
+    // denied" stay OUT: they appear in real articles, and that is the false
+    // positive the batch path cannot afford.
     const STRONG: &[(&str, &str)] = &[
         ("cloudflare_challenge", "__cf_chl"),
         ("cloudflare_challenge", "challenge-platform"),
-        ("cloudflare_challenge", "checking your browser"),
-        ("cloudflare_challenge", "just a moment"),
-        ("cloudflare_challenge", "verify you are human"),
         ("blocked", "cf-error-code"),
-        ("captcha", "h-captcha"),
-        ("captcha", "g-recaptcha"),
+        ("blocked", "sorry, you have been blocked"),
+        ("blocked", "access to this page has been denied"),
+        ("blocked", "pardon our interruption"),
+        ("blocked", "incapsula incident id"),
+        ("blocked", "request unsuccessful"),
+        ("captcha", "unusual traffic"),
     ];
     for (kind, m) in STRONG {
-        if hay.contains(m) {
+        if short && b.contains(m) {
             return Some(kind.to_string());
         }
     }
     None
+}
+
+/// Classify an HTTP status+body as an anti-bot gate, for the browserless paths.
+///
+/// Different inputs from `detect_antibot`: the body is HTML (so markup markers
+/// are visible), the status is known, and `cf-mitigated: challenge` is the one
+/// header Cloudflare documents as definitive. Only called for `status >= 400`,
+/// which is what keeps the every-CF-page JSD script (`challenge-platform`) from
+/// turning a healthy page into a false positive.
+pub fn classify_http_gate(status: u16, cf_mitigated: Option<&str>, body: &str) -> Option<String> {
+    if status < 400 {
+        return None;
+    }
+    if cf_mitigated.is_some_and(|v| v.to_ascii_lowercase().contains("challenge")) {
+        return Some("cloudflare_challenge".to_string());
+    }
+    let b = body.to_ascii_lowercase();
+    let has = |m: &str| b.contains(m);
+    if has("__cf_chl")
+        || has("challenge-form")
+        || has("/cdn-cgi/challenge-platform/")
+        || has("cf-error-code")
+        || has("enable javascript and cookies to continue")
+        || has("checking your browser")
+        || has("verify you are human")
+        || (has("just a moment") && (has("ray id") || has("security verification")))
+    {
+        return Some("cloudflare_challenge".to_string());
+    }
+    if has("cf-turnstile")
+        || has("g-recaptcha")
+        || has("h-captcha")
+        || has("captcha-delivery.com")
+        || has("px-captcha")
+        || has("aws-waf-token")
+        || has("_incapsula_resource")
+    {
+        return Some("captcha".to_string());
+    }
+    if has("sorry, you have been blocked")
+        || has("access to this page has been denied")
+        || has("pardon our interruption")
+        || has("incapsula incident id")
+        || has("unusual traffic")
+        || has("request unsuccessful")
+    {
+        return Some("blocked".to_string());
+    }
+    None
+}
+
+/// The in-page DOM signals a title/text check cannot see (widget classes,
+/// challenge iframes, `window.KPSDK`). The probe returns a list of vendor keys;
+/// `detect_antibot_with_signals` turns them into the same `challenge` kinds.
+/// A login form with a CAPTCHA widget is NOT a block, so widget signals are
+/// suppressed when the page has a password field.
+pub const ANTIBOT_JS: &str = r#"
+(() => {
+  const q = (s) => !!document.querySelector(s);
+  const login = q('input[type="password"]');
+  const hit = [];
+  if (q('#challenge-form, #challenge-stage, #cf-chl-widget, #cf-please-wait')) hit.push('cloudflare');
+  if (!login && q('.cf-turnstile, [name="cf-turnstile-response"]')) hit.push('turnstile');
+  if (!login && q('.g-recaptcha, iframe[src*="recaptcha/"]')) hit.push('recaptcha');
+  if (!login && q('.h-captcha, [name="h-captcha-response"]')) hit.push('hcaptcha');
+  if (q('#px-captcha, iframe[src*="px-captcha"], iframe[src*="captcha.px-cdn.net"]')) hit.push('perimeterx');
+  if (q('iframe[src*="captcha-delivery.com"]')) hit.push('datadome');
+  if (q('iframe[src*="_Incapsula_Resource"]')) hit.push('imperva');
+  if (window.KPSDK) hit.push('kasada');
+  return hit;
+})()
+"#;
+
+/// `detect_antibot` plus the markup-only signals `ANTIBOT_JS` found. A vendor
+/// key that can only mean a block (Cloudflare's challenge form, a press-and-hold
+/// widget, a challenge iframe) wins; everything else falls back to the text
+/// classifier.
+pub fn detect_antibot_with_signals(title: &str, text: &str, signals: &[String]) -> Option<String> {
+    let has = |k: &str| signals.iter().any(|s| s == k);
+    if has("cloudflare") {
+        return Some("cloudflare_challenge".to_string());
+    }
+    if has("turnstile")
+        || has("recaptcha")
+        || has("hcaptcha")
+        || has("perimeterx")
+        || has("datadome")
+        || has("imperva")
+        || has("kasada")
+        || has("aws")
+    {
+        return Some("captcha".to_string());
+    }
+    detect_antibot(title, text)
 }
 
 /// A page Chrome rendered for a dead/cert/5xx URL (spider-rs
@@ -643,11 +756,14 @@ mod tests {
     }
 
     /// The batch path's verdict: it fails a whole row, so it takes the strong
-    /// markers only — and the Cloudflare interstitial still trips on one phrase.
+    /// markers only. A real interstitial carries the Ray ID body with its title.
     #[test]
     fn a_cloudflare_interstitial_is_a_strong_gate() {
         assert_eq!(
-            detect_antibot_strong("Just a moment...", ""),
+            detect_antibot_strong(
+                "Just a moment...",
+                "Performing security verification. Ray ID: 8f2a1c3d4e5f"
+            ),
             Some("cloudflare_challenge".to_string())
         );
         assert_eq!(
@@ -657,6 +773,101 @@ mod tests {
         assert_eq!(
             detect_antibot_strong("x", "… /cdn-cgi/challenge-platform/…"),
             Some("cloudflare_challenge".to_string())
+        );
+    }
+
+    /// "Just a moment" alone is ordinary prose: a docs page or blog post titled
+    /// that must not be failed as a challenge by the batch path.
+    #[test]
+    fn a_page_merely_titled_just_a_moment_is_not_a_gate() {
+        assert_eq!(
+            detect_antibot_strong("Just a moment", "A short story about waiting."),
+            None
+        );
+        assert_eq!(
+            detect_antibot_strong("Just a moment", ""),
+            None,
+            "the title alone is not a strong marker"
+        );
+    }
+
+    /// Non-Cloudflare vendors whose copy is unique enough to classify, so a
+    /// DataDome/PerimeterX/Akamai/Imperva block is not returned as content.
+    #[test]
+    fn vendor_block_pages_are_classified() {
+        assert_eq!(
+            detect_antibot_strong("Blocked", "Sorry, you have been blocked. Cloudflare Ray ID"),
+            Some("blocked".to_string())
+        );
+        assert_eq!(
+            detect_antibot_strong("", "Access to this page has been denied."),
+            Some("blocked".to_string())
+        );
+        assert_eq!(
+            detect_antibot_strong("", "Pardon Our Interruption"),
+            Some("blocked".to_string())
+        );
+        assert_eq!(
+            detect_antibot_strong("", "Request unsuccessful. Incapsula incident ID: 123"),
+            Some("blocked".to_string())
+        );
+        assert_eq!(
+            detect_antibot_strong(
+                "",
+                "Our systems have detected unusual traffic from your network"
+            ),
+            Some("captcha".to_string())
+        );
+    }
+
+    /// The HTTP path sees the status and the markup; `cf-mitigated: challenge`
+    /// is definitive, and a 200 page carrying a reCAPTCHA widget is never a gate.
+    #[test]
+    fn http_gate_classification_uses_status_and_markup() {
+        assert_eq!(
+            classify_http_gate(403, Some("challenge"), "<html>anything</html>"),
+            Some("cloudflare_challenge".to_string())
+        );
+        assert_eq!(
+            classify_http_gate(
+                503,
+                None,
+                "<html><script src=\"/cdn-cgi/challenge-platform/x.js\"></script></html>"
+            ),
+            Some("cloudflare_challenge".to_string())
+        );
+        assert_eq!(
+            classify_http_gate(403, None, "<div class=\"g-recaptcha\"></div>"),
+            Some("captcha".to_string())
+        );
+        assert_eq!(
+            classify_http_gate(429, None, "<html>Too many requests</html>"),
+            None,
+            "a plain 429 is a throttle, not an anti-bot gate"
+        );
+        assert_eq!(
+            classify_http_gate(200, None, "<div class=\"g-recaptcha\"></div>"),
+            None,
+            "status below 400 is never a gate"
+        );
+    }
+
+    /// Markup signals win over the text classifier, and a login form with a
+    /// Turnstile widget is not a challenge page.
+    #[test]
+    fn dom_signals_are_vendor_attributed() {
+        assert_eq!(
+            detect_antibot_with_signals("", "", &["cloudflare".to_string()]),
+            Some("cloudflare_challenge".to_string())
+        );
+        assert_eq!(
+            detect_antibot_with_signals("", "A normal page", &["turnstile".to_string()]),
+            Some("captcha".to_string())
+        );
+        assert_eq!(
+            detect_antibot_with_signals("", "A normal page", &[]),
+            None,
+            "no signal and no text marker is not a gate"
         );
     }
 
