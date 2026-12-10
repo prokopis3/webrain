@@ -677,12 +677,30 @@ fn cite_url(cite: &str) -> String {
 
 fn parse_brave(html: &str, limit: usize) -> Vec<SerpResult> {
     let doc = scraper::Html::parse_document(html);
-    let Ok(cont_sel) = scraper::Selector::parse(".snippet") else {
-        return Vec::new();
+    // Organic rows are `[data-type="web"]` on the 2026-12 build. Bare `.snippet`
+    // also matches the AI-answer card (#llm-snippet) and the video cluster, so
+    // the old selector answered a 30-row request with the two cluster cards that
+    // happened to carry an absolute link — the organic rows it missed were all
+    // cloaked. `.snippet` stays the fallback for older builds.
+    let web_sel = scraper::Selector::parse("[data-type=\"web\"]").ok();
+    let old_sel = scraper::Selector::parse(".snippet").ok();
+    let mut containers: Vec<scraper::ElementRef> = match &web_sel {
+        Some(s) => doc.select(s).collect(),
+        None => Vec::new(),
     };
-    // Brave's current title link is the first `a[href]` in the snippet (class
-    // `svelte-* l1`); the real title text sits in a nested `.title` (or h2/h3).
-    // The old `a.title, h2 a` matched nothing → 0 results on every brave page.
+    // Runtime fallback, not a compile-time one: the selector always parses, it
+    // just matches nothing on an older build — and on the 2026-12 build `.snippet`
+    // alone matches the AI-answer card and video clusters too.
+    if containers.is_empty() {
+        if let Some(s) = &old_sel {
+            containers = doc.select(s).collect();
+        }
+    }
+    if containers.is_empty() {
+        return Vec::new();
+    }
+    // Brave's title link is the first `a[href]` in the row (class `svelte-* l1`);
+    // the title text sits in a nested `.title` (or h2/h3).
     let Ok(a_sel) = scraper::Selector::parse("a[href]") else {
         return Vec::new();
     };
@@ -694,7 +712,7 @@ fn parse_brave(html: &str, limit: usize) -> Vec<SerpResult> {
     };
 
     let mut out = Vec::new();
-    for el in doc.select(&cont_sel) {
+    for el in containers {
         if out.len() >= limit {
             break;
         }
@@ -710,7 +728,15 @@ fn parse_brave(html: &str, limit: usize) -> Vec<SerpResult> {
         let Some(href) = a.value().attr("href") else {
             continue;
         };
-        let url = normalize_url(href);
+        // Brave cloaks every organic link as `/go/v1#<opaque token>`: the target
+        // is decrypted by that page's JS and only exists after the browser
+        // follows it, so it is resolved separately (resolve_brave_cloaks) rather
+        // than guessed here. An absolute link is used as-is.
+        let url = if href.starts_with("/go/") {
+            format!("https://search.brave.com{href}")
+        } else {
+            normalize_url(href)
+        };
         if title.is_empty() || url.is_empty() {
             continue;
         }
@@ -735,6 +761,70 @@ fn parse_brave(html: &str, limit: usize) -> Vec<SerpResult> {
         });
     }
     out
+}
+
+/// One cloaked brave link → its real target, by following it in a scratch tab.
+///
+/// `/go/v1#<token>` never redirects server-side (the token lives in the fragment
+/// and is decrypted by the page's JS), but the tab it opens on lands on the real
+/// URL a moment later. The tab is closed whether or not the redirect arrived.
+async fn resolve_brave_cloak<B: BrowserBackend>(backend: &B, cloak: &str) -> Option<String> {
+    // Blank tab, then navigate. Opening the cloak directly in a cold tab made the
+    // go page answer a DIFFERENT query's results (measured: urls for "rust"
+    // instead of the real row targets), so the tab must be navigated like a click.
+    let tab = backend.open_tab("about:blank").await.ok()?;
+    let mut found = None;
+    if backend.navigate_tab(&tab, cloak).await.is_ok() {
+        // 4 s ceiling: the redirect is JS + a decrypt, measured well under 1 s,
+        // but a slow origin reply must not stall the SERP.
+        for _ in 0..50 {
+            if let Ok(v) = backend.eval_tab(&tab, "location.href").await {
+                let u = v.as_str().unwrap_or("");
+                if u.starts_with("http") && !u.contains("search.brave.com") {
+                    found = Some(u.to_string());
+                    break;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(80)).await;
+        }
+    }
+    let _ = backend.close_tab(&tab).await;
+    found
+}
+
+/// Replace brave's cloaked rows with their real URLs — in parallel tabs, because
+/// one redirect per row sequentially took ~1.5 s per result and turned a 30-row
+/// request into a minute-long crawl.
+async fn resolve_brave_cloaks<B: BrowserBackend>(backend: &B, rows: &mut Vec<SerpResult>) {
+    // 10 lanes: a 30-row page then needs 3 rounds, not 5. Brave's go page is a
+    // local decrypt+redirect, so a lane costs one tab for well under a second.
+    const LANES: usize = 10;
+    // Owned (index, cloak) pairs: the futures outlive the borrow of `rows`.
+    let cloaked: Vec<(usize, String)> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.url.contains("search.brave.com/go/"))
+        .map(|(i, r)| (i, r.url.clone()))
+        .collect();
+    for chunk in cloaked.chunks(LANES) {
+        let futs = chunk.iter().map(|(i, cloak)| {
+            let (i, cloak) = (*i, cloak.clone());
+            async move { (i, resolve_brave_cloak(backend, &cloak).await) }
+        });
+        let got: Vec<(usize, Option<String>)> = futures_util::future::join_all(futs).await;
+        for (i, url) in got {
+            match url {
+                Some(u) => {
+                    rows[i].domain = domain(&u);
+                    rows[i].url = u;
+                }
+                // Unresolvable: a brave-internal or dead cloak is not a result.
+                None => rows[i].url.clear(),
+            }
+        }
+    }
+    rows.retain(|r| !r.url.is_empty());
+    renumber(rows);
 }
 
 /// Baidu (`baidu.com/s`). Server-rendered, but the SERP is a card system:
@@ -1614,10 +1704,13 @@ async fn browser_search<B: BrowserBackend>(
             // Wait for the results DOM to render (fixed beat — no eval).
             wait_for_results(backend, engine).await?;
             let html = backend.get_html().await?;
-            let rs = filter_relevant(
-                dedupe_cap(parse_results(engine, &html, opts.limit), opts.limit),
-                &opts.query,
-            );
+            let mut parsed = parse_results(engine, &html, opts.limit);
+            // Brave's organic links are cloaked; resolve them before dedupe so
+            // rows that share a target collapse and `domain` is the real site.
+            if engine == "brave" {
+                resolve_brave_cloaks(backend, &mut parsed).await;
+            }
+            let rs = filter_relevant(dedupe_cap(parsed, opts.limit), &opts.query);
             let mut fresh = 0usize;
             for r in rs {
                 if seen.insert(dedupe_key(&r.url)) {
@@ -1767,10 +1860,11 @@ async fn search_in_tab<B: BrowserBackend>(
             }
             wait_for_results_on(backend, tab, engine).await?;
             let html = backend.html_tab(tab).await?;
-            let rs = filter_relevant(
-                dedupe_cap(parse_results(engine, &html, opts.limit), opts.limit),
-                &opts.query,
-            );
+            let mut parsed = parse_results(engine, &html, opts.limit);
+            if engine == "brave" {
+                resolve_brave_cloaks(backend, &mut parsed).await;
+            }
+            let rs = filter_relevant(dedupe_cap(parsed, opts.limit), &opts.query);
             let mut fresh = 0usize;
             for r in rs {
                 if seen.insert(dedupe_key(&r.url)) {
@@ -1821,21 +1915,41 @@ async fn wait_for_results<B: BrowserBackend>(backend: &B, engine: &str) -> anyho
         return Ok(());
     };
     let js = format!(
-        "(document.querySelectorAll({sel}).length > 0)",
+        "document.querySelectorAll({sel}).length",
         sel = serde_json::to_string(sel)?
     );
     // Poll ONLY the results selector for the full budget — no innerText-length
     // shortcut. A captcha/consent wall has >500 chars of body text, so that
     // shortcut bailed the instant a wall rendered and never saw real results.
+    //
+    // Wait for the COUNT TO STOP GROWING, not just to be non-zero: brave renders
+    // one or two cards first (a Reddit/YouTube block) and hydrates the organic
+    // list about a second later, so `length > 0` captured the page at 2 rows
+    // while the settled DOM had 25 `.snippet` containers — a 30-row request
+    // answered with 2 results. Two identical counts cover every engine that
+    // streams results in; the >= 10 early exit keeps a full page fast.
+    //
     // Brave's PoW captcha ("Verify you're not a bot") auto-resolves in a real
     // browser — a fresh guest profile gets re-captcha'd every launch, and the
     // hash can take ~10-20s, so the budget is generous (21s).
+    let mut last = 0u64;
+    let mut stable = 0u8;
     for _ in 0..70 {
-        if let Ok(v) = backend.evaluate(&js).await {
-            let ok = v.as_bool().unwrap_or(false) || v.as_str() == Some("true");
-            if ok {
+        let n = match backend.evaluate(&js).await {
+            Ok(v) => v.as_u64().unwrap_or(0),
+            Err(_) => 0,
+        };
+        if n >= 10 {
+            return Ok(());
+        }
+        if n > 0 && n == last {
+            stable += 1;
+            if stable >= 2 {
                 return Ok(());
             }
+        } else {
+            stable = 0;
+            last = n;
         }
         tokio::time::sleep(Duration::from_millis(300)).await;
     }
@@ -1849,7 +1963,7 @@ fn results_selector(engine: &str) -> Option<&'static str> {
     match engine {
         "duckduckgo" => Some(".result"),
         "bing" => Some("li.b_algo"),
-        "brave" => Some(".snippet"),
+        "brave" => Some("[data-type=\"web\"]"),
         "baidu" => Some("#content_left div.result"),
         "yahoo" => Some("div.dd.algo"),
         "yandex" => Some("li.serp-item, .serp-item"),
@@ -1871,14 +1985,30 @@ async fn wait_for_results_on<B: BrowserBackend>(
         return Ok(());
     };
     let js = format!(
-        "(document.querySelectorAll({sel}).length > 0)",
+        "document.querySelectorAll({sel}).length",
         sel = serde_json::to_string(sel)?
     );
+    // Same growth-stability rule as `wait_for_results`: a non-zero count can be
+    // one early card, not the rendered list (brave answered a 30-row request
+    // with 2 rows because of exactly that).
+    let mut last = 0u64;
+    let mut stable = 0u8;
     for _ in 0..70 {
-        if let Ok(v) = backend.eval_tab(tab, &js).await {
-            if v.as_bool().unwrap_or(false) || v.as_str() == Some("true") {
+        let n = match backend.eval_tab(tab, &js).await {
+            Ok(v) => v.as_u64().unwrap_or(0),
+            Err(_) => 0,
+        };
+        if n >= 10 {
+            return Ok(());
+        }
+        if n > 0 && n == last {
+            stable += 1;
+            if stable >= 2 {
                 return Ok(());
             }
+        } else {
+            stable = 0;
+            last = n;
         }
         tokio::time::sleep(Duration::from_millis(300)).await;
     }
@@ -3327,6 +3457,35 @@ pub async fn serp_search_set<B: BrowserBackend>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Brave moved organic rows from bare `.snippet` to `[data-type="web"]` and
+    /// cloaked their links as `/go/v1#<token>` (2026-12). `.snippet` still matches
+    /// the AI-answer card and the video cluster, so the old selector answered a
+    /// 30-row request with 2 cluster cards. Rows must come from `[data-type="web"]`
+    /// and a cloak must be kept as the go URL for the resolver, not dropped.
+    #[test]
+    fn brave_organic_rows_are_data_type_web_and_cloaked_links_survive() {
+        let html = r#"
+          <div class="snippet svelte-1x" id="llm-snippet">
+            <a href="https://ai.example/answer"><div class="title">AI answer</div></a>
+          </div>
+          <div class="snippet svelte-1x" data-type="web">
+            <a href="/go/v1#TOKEN1"><div class="title">Weldr, a proxy in Rust</div></a>
+            <div class="snippet-description">Fast HTTP proxy.</div>
+          </div>
+          <div class="snippet svelte-1x" data-type="web">
+            <a href="https://github.com/sozu-proxy/sozu"><div class="title">Sōzu</div></a>
+          </div>"#;
+        let rows = parse_brave(html, 5);
+        assert_eq!(rows.len(), 2, "only organic rows: {rows:?}");
+        assert_eq!(rows[0].title, "Weldr, a proxy in Rust");
+        assert_eq!(
+            rows[0].url, "https://search.brave.com/go/v1#TOKEN1",
+            "a cloak is kept for resolve_brave_cloaks"
+        );
+        assert_eq!(rows[1].url, "https://github.com/sozu-proxy/sozu");
+        assert_eq!(rows[1].domain, "github.com");
+    }
 
     /// Brave ships its description under a class name it renames between builds;
     /// when neither `.snippet-description` nor `.snippet-content` is present the
