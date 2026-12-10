@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Bench recovery code path.** `webrain_pdf` extraction now marks a low-text
+  result with `ocr_needed: true` so a scanned manual is routed to `op=render` +
+  vision instead of being read as “no match”. Opt-in metadata only; no default
+  extraction behavior changes.
 - **Crawl: `render_if_needed` — render a page only when the page needs it.** The crawler rendered
   every URL, so a static site paid a browser tab and its load (~1-20 s/page) for HTML a pooled GET
   returns in ~100 ms. `webrain_crawl {render_if_needed:true}` (and

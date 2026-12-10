@@ -7,7 +7,7 @@ fn main() {
         .nth(1)
         .expect("usage: pdf_render_smoke <file.pdf>");
     let t0 = std::time::Instant::now();
-    let v = webrain_core::engines::pdf_render(&path, Some(&[1]), Some(72.0), None, None)
+    let v = webrain_core::engines::pdf_render(&path, Some(&[1]), Some(72.0), None, None, false)
         .expect("pdf_render failed");
     println!(
         "ok in {:?}: pages={}",

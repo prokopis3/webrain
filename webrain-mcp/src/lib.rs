@@ -812,12 +812,17 @@ async fn handle_tools_call(
                 .and_then(|v| v.as_u64())
                 .map(|n| n as u32);
             let dir = arguments.get("dir").and_then(|v| v.as_str());
+            let sheet = arguments
+                .get("sheet")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             let result = match webrain_core::engines::pdf_render(
                 path,
                 pages.as_deref(),
                 dpi,
                 tile_size,
                 dir,
+                sheet,
             ) {
                 Ok(v) => json!({"status":"ok","result":v}),
                 Err(e) => json!({"status":"error","message":e.to_string()}),
