@@ -126,10 +126,19 @@ const STATEFUL_TOOLS: &[&str] = &[
     "webrain_profiles",
     "webrain_launch",
     "webrain_login",
+    // The state executors spelled directly. Going through the umbrella is
+    // covered above, but a raw MCP client (or `webrain tool`) can name the
+    // folded executor, and `save_state`/`restore_state` have no arm in
+    // `tools::family_of`, so the family check below cannot see them.
+    "webrain_save_state",
+    "webrain_restore_state",
+    "webrain_close_launch",
 ];
 
 fn is_stateful(tool: &str) -> bool {
-    STATEFUL_TOOLS.contains(&tool)
+    // The family check is the fail-closed half: a session executor added to
+    // `family_of` is guarded the day it ships, even if nobody spells it here.
+    STATEFUL_TOOLS.contains(&tool) || tools::family_of(tool) == Some("session")
 }
 
 /// Length-independent byte comparison. A plain `==` on a secret short-circuits at
@@ -805,6 +814,15 @@ async fn handle_tools_call(
         }
         // google|brave → continue to the shared backend connect + call_tool
         // (webrain_serp dispatches to serp_from_args with the backend).
+    }
+    // A non-empty pdf `op` outside page|extract|render|images is a caller typo:
+    // it used to skip every sub-op intercept, stay `webrain_pdf`, and save the
+    // current page as a PDF. Answer it before any CDP connect; the offline CLI
+    // gets the same check in `tools::browserless_tool` and `pdf_surface`.
+    if tool_name == "webrain_pdf" {
+        if let Some(message) = tools::pdf_op_error(&arguments) {
+            return tool_error(id, &message);
+        }
     }
     // ponytail: pdf_render uses pdfium (no browser), so skip CDP connect too.
     if tool_name == "webrain_pdf_render" {
@@ -1759,6 +1777,10 @@ type Session = Arc<SessionMeta>;
 struct HttpState {
     sessions: tokio::sync::Mutex<std::collections::HashMap<String, Session>>,
     next_id: std::sync::atomic::AtomicU64,
+    /// Bound loopback-only, so a non-loopback Host/Origin means a browser page
+    /// reached the port rather than a local client (see
+    /// `request_authority_allowed`).
+    loopback: bool,
 }
 
 /// Max accepted HTTP request body. MCP tool args are small; anything bigger is
@@ -1779,6 +1801,42 @@ fn bind_is_loopback(addr: &str) -> bool {
     host.trim_start_matches('[')
         .trim_end_matches(']')
         .eq_ignore_ascii_case("localhost")
+}
+
+/// True when a `Host` header or `Origin` value names this machine: `localhost`, a
+/// loopback IP literal, or the opaque `null` a sandboxed page sends. A domain that
+/// merely starts with localhost (`localhost.evil.example`) is not loopback.
+fn authority_is_loopback(authority: &str) -> bool {
+    let lower = authority.trim().to_ascii_lowercase();
+    let authority = lower
+        .split_once("://")
+        .map_or(lower.as_str(), |(_, rest)| rest)
+        .split('/')
+        .next()
+        .unwrap_or("");
+    let host = match authority.strip_prefix('[') {
+        Some(rest) => rest.split(']').next().unwrap_or(""),
+        None => authority.rsplit_once(':').map_or(authority, |(h, _)| h),
+    };
+    host == "null"
+        || host == "localhost"
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+}
+
+/// Host/Origin gate for the HTTP transport: on an unauthenticated loopback
+/// listener only this machine's callers proceed. Token auth or a deliberately
+/// exposed bind is exempt.
+fn request_authority_allowed(
+    loopback_bind: bool,
+    token_set: bool,
+    origin: Option<&str>,
+    host: Option<&str>,
+) -> bool {
+    !loopback_bind
+        || token_set
+        || origin.map_or(true, authority_is_loopback) && host.map_or(true, authority_is_loopback)
 }
 
 pub async fn run_http(addr: &str) -> anyhow::Result<()> {
@@ -1813,6 +1871,7 @@ pub async fn run_http(addr: &str) -> anyhow::Result<()> {
     let state = Arc::new(HttpState {
         sessions: tokio::sync::Mutex::new(Default::default()),
         next_id: std::sync::atomic::AtomicU64::new(1),
+        loopback: bind_is_loopback(addr),
     });
     // In-flight connection count, so shutdown drains instead of severing a batch
     // mid-scrape. Fly sends SIGTERM on scale-in and rolling deploys.
@@ -1915,12 +1974,18 @@ async fn handle_http_conn(
             let mut content_length = 0usize;
             let mut session_id: Option<String> = None;
             let mut authorization: Option<String> = None;
+            let mut host: Option<String> = None;
+            let mut origin: Option<String> = None;
             for line in head.lines() {
                 let lower = line.to_lowercase();
                 if let Some(rest) = lower.strip_prefix("content-length:") {
                     content_length = rest.trim().parse().unwrap_or(0);
                 } else if let Some(rest) = lower.strip_prefix("mcp-session-id:") {
                     session_id = Some(rest.trim().to_string());
+                } else if let Some(rest) = lower.strip_prefix("host:") {
+                    host = Some(rest.trim().to_string());
+                } else if let Some(rest) = lower.strip_prefix("origin:") {
+                    origin = Some(rest.trim().to_string());
                 } else if lower.starts_with("authorization:") {
                     // Take the VALUE from the original line: the token is
                     // case-sensitive and `lower` would destroy it.
@@ -1944,6 +2009,28 @@ async fn handle_http_conn(
                 let resp = format!(
                     "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{DENY_BODY}",
                     DENY_BODY.len()
+                );
+                let _ = socket.write_all(resp.as_bytes()).await;
+                break;
+            }
+            let token_set = expected_token
+                .as_deref()
+                .map(str::trim)
+                .is_some_and(|t| !t.is_empty());
+            // A page in a browser can POST to a loopback port the network cannot
+            // reach (and DNS rebinding can point a domain at it). With no token
+            // the only callers that must work are local ones, so the request's
+            // own Host/Origin decides: a non-loopback one is a browser page.
+            if !request_authority_allowed(
+                state.loopback,
+                token_set,
+                origin.as_deref(),
+                host.as_deref(),
+            ) {
+                const DENY_ORIGIN: &str = "403 Forbidden: cross-origin request refused on an unauthenticated loopback listener\n";
+                let resp = format!(
+                    "HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{DENY_ORIGIN}",
+                    DENY_ORIGIN.len()
                 );
                 let _ = socket.write_all(resp.as_bytes()).await;
                 break;
@@ -2423,12 +2510,30 @@ mod tests {
             );
         }
 
-        // The direct legacy spellings that this predicate itself covers. Note
-        // `webrain_open_session` / `webrain_close_session` / `webrain_list_sessions`
-        // are NOT here: they are answered by the outer HTTP layer and guarded by a
-        // match arm there, which is verified live by
-        // `scripts/probe_http_transport.ps1` rather than by this predicate.
+        // The direct legacy spellings that this predicate covers. `webrain_open_session`
+        // / `webrain_close_session` / `webrain_list_sessions` are ALSO answered by
+        // the outer HTTP layer's session map and guarded by a match arm there; the
+        // family check in `is_stateful` now refuses their names here too, so the
+        // two layers agree instead of relying on one.
         for name in ["webrain_profiles", "webrain_launch", "webrain_login"] {
+            assert!(guarded(name, json!({})), "{name} must be refused");
+        }
+
+        // The direct legacy spellings: a raw MCP client (or `webrain tool`) can
+        // name any of these without going through the umbrella, so the guard has
+        // to know the executor names too. The session family is covered by
+        // `family_of`; save_state/restore_state are listed literally because they
+        // have no family arm.
+        for name in [
+            "webrain_cookies",
+            "webrain_setcookies",
+            "webrain_open_session",
+            "webrain_close_session",
+            "webrain_list_sessions",
+            "webrain_save_state",
+            "webrain_restore_state",
+            "webrain_close_launch",
+        ] {
             assert!(guarded(name, json!({})), "{name} must be refused");
         }
 
@@ -2474,6 +2579,60 @@ mod tests {
                 "{addr} must NOT count as loopback (it is exposed or unresolvable)"
             );
         }
+    }
+
+    // ── Host/Origin guard (DNS rebinding / cross-origin POST) ─────────────
+    // The gate decides whether an unauthenticated loopback listener may serve a
+    // request; a local client sends no Origin, a page in a local browser sends a
+    // loopback one, and a remote page must not get through at all.
+
+    #[test]
+    fn request_authority_keeps_local_clients_and_refuses_cross_origin() {
+        assert!(request_authority_allowed(
+            true,
+            false,
+            None,
+            Some("127.0.0.1:9223")
+        ));
+        assert!(request_authority_allowed(
+            true,
+            false,
+            Some("http://localhost:3080"),
+            Some("localhost:9223")
+        ));
+        assert!(request_authority_allowed(true, false, Some("null"), None));
+        assert!(authority_is_loopback("[::1]:9223"));
+
+        // A remote page (or DNS rebinding) that routed its request to loopback is
+        // refused — Origin, Host, or both.
+        assert!(!request_authority_allowed(
+            true,
+            false,
+            Some("https://evil.example"),
+            Some("127.0.0.1:9223")
+        ));
+        assert!(!request_authority_allowed(
+            true,
+            false,
+            None,
+            Some("evil.example:9223")
+        ));
+        // `localhost.evil.example` is a domain, not localhost.
+        assert!(!authority_is_loopback("http://localhost.evil.example"));
+
+        // Authenticated or deliberately exposed listeners keep today's behaviour.
+        assert!(request_authority_allowed(
+            true,
+            true,
+            Some("https://evil.example"),
+            None
+        ));
+        assert!(request_authority_allowed(
+            false,
+            false,
+            Some("https://evil.example"),
+            Some("api.internal:9223")
+        ));
     }
 
     // ── HTTP bearer auth ──────────────────────────────────────────────────

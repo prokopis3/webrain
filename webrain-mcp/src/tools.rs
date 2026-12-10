@@ -63,7 +63,7 @@ fn semantic_tree_text(nodes: &Value) -> String {
 /// can fetch it (webrain_guide). Mirrors docs/guides/agent-decision-guide.mdx.
 pub const AGENT_GUIDE: &str = r#"webrain — agent decision guide (call this first when unsure how to proceed)
 
-19 TOOLS — match the request to a boundary:
+19 TOOLS — match the request to a boundary (FULL product list; this server advertises only the WEBRAIN_MCP_TOOLS subset):
   webrain_navigate   go to a URL (THE entry point; read `challenge` every time)
   webrain_observe    read the CURRENT page (what: state|a11y|semantic|html|images|
                      assets|console|flatten|fit|clean|screenshot|pixel|page_info|
@@ -142,13 +142,13 @@ BROWSER / PROFILE / SESSION / CHALLENGE MODEL
       75s, `getResponse()` is undefined and observe(console) logs nothing — a
       silent no-op, not a slow solver. Real Chrome, same URL and same flags,
       returns a 730+ char token. Do not wait longer; see the obscura bullet below.
-- COOKIE TRANSFER MOVES LOGIN STATE, NOT BOT CLEARANCE. cf_clearance / DataDome /
-  _abck are bound to the minting browser's TLS fingerprint, so importing them into
-  another engine fails even with a byte-identical UA. VERIFIED 2026-11-01
-  (skroutz.gr): lightpanda (--cookie preloaded, --user-agent = Chrome's) and
-  obscura (--user-agent, 4/4 cookies, 46s wait) both stayed on "Just a moment...",
-  while the Chrome that minted the cookie returned 200. Batch gated pages on THAT
-  Chrome (batch with cdp_urls=["http://127.0.0.1:9222"]); do not call it a cookie bug.
+- COOKIE TRANSFER MOVES LOGIN STATE; BOT CLEARANCE IS BEST-EFFORT. cf_clearance /
+  DataDome / _abck are bound to the minting browser's TLS fingerprint, so the
+  default is to keep a gated site on the Chrome that solved it (batch with
+  cdp_urls=["http://127.0.0.1:9222"]). A clearance import into the obscura v0.2.7
+  stealth build can work when the UA and egress IP match the minting Chrome
+  (measured 2026-11-25) — verify the `challenge` field afterwards; never assume it.
+  Canonical rule: `skills/webrain/references/profiles.md`.
 - A COOKIE BRIDGE IS PER-CONNECTION. `setcookies` fills the jar of the connection
   that wrote it: a CLI `webrain setcookies --port N` and the MCP session are two
   different jars, so the page bounces to /login while the shell HTML still answers
@@ -183,13 +183,15 @@ BROWSER / PROFILE / SESSION / CHALLENGE MODEL
   It is still not an engine: bulk `webrain_batch` / `webrain_crawl` belong on real
   Chrome, obscura or lightpanda — a queue in the clearance profile is how the
   clearance gets burned.
-- obscura will NEVER pass a Turnstile/Cloudflare challenge — upstream lists
-  "Cloudflare interactive challenges" under "what stealth does not handle". Its
-  stealth TLS is a fixed wreq Profile::Chrome145 while navigator reports Chrome/143,
-  so do NOT point --user-agent at another version (Chrome/156 to match a Chrome
-  clearance only widens the TLS-vs-JS mismatch that is checked as a bot signal);
-  canvas.getContext('webgl') is null; and Turnstile's own JS hangs there (issue #389).
-  `--storage-dir` persists cookies, it does not make the browser convincingly Chrome.
+- obscura will NEVER pass an INTERACTIVE Turnstile/Cloudflare challenge — upstream
+  lists "Cloudflare interactive challenges" under "what stealth does not handle".
+  Its stealth TLS is a fixed wreq Profile::Chrome145 while navigator reports
+  Chrome/143, `canvas.getContext('webgl')` is null, and Turnstile's own JS hangs
+  there (issue #389). Pointing `--user-agent` at an unrelated version only widens
+  the TLS-vs-JS mismatch for an interactive check; the one exception is a
+  clearance import, which is best-effort with the minting Chrome's exact UA and
+  egress (`skills/webrain/references/profiles.md`). `--storage-dir` persists
+  cookies, it does not make the browser convincingly Chrome.
   Batch gated pages in real Chrome; use obscura for unchallenged pages only.
 - Never report success on a challenge/login/consent page — verify the target
   content before returning results.
@@ -2077,12 +2079,19 @@ pub async fn browserless_tool(name: &str, args: &Value) -> Option<Value> {
         );
     }
     let folded = match name {
-        "webrain_pdf" => match args.get("op").and_then(|v| v.as_str()) {
-            Some("extract") => "webrain_pdf_extract",
-            Some("render") => "webrain_pdf_render",
-            Some("images") => "webrain_pdf_images",
-            _ => return None,
-        },
+        "webrain_pdf" => {
+            // An unknown op is a caller typo, not "page": answer it without a
+            // browser (the MCP path does the same in `lib::handle_tools_call`).
+            if let Some(message) = pdf_op_error(args) {
+                return Some(json!({"status": "error", "message": message}));
+            }
+            match args.get("op").and_then(|v| v.as_str()) {
+                Some("extract") => "webrain_pdf_extract",
+                Some("render") => "webrain_pdf_render",
+                Some("images") => "webrain_pdf_images",
+                _ => return None,
+            }
+        }
         _ => name,
     };
     pdf_surface(folded, args).await
@@ -2119,7 +2128,24 @@ fn pdf_result_needs_ocr(result: &Value) -> bool {
     text < 40
 }
 
+/// A non-empty `webrain_pdf` op outside the four real sub-ops is a caller typo,
+/// not the legacy page capture: `{"op":"extractt"}` used to fall through to
+/// `backend.pdf()` and save the CURRENT page instead of erroring.
+pub(crate) fn pdf_op_error(args: &Value) -> Option<String> {
+    let op = args
+        .get("op")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())?;
+    (!matches!(op, "page" | "extract" | "render" | "images"))
+        .then(|| format!("unknown pdf op '{op}' — use page|extract|render|images"))
+}
+
 async fn pdf_surface(name: &str, args: &Value) -> Option<Value> {
+    if name == "webrain_pdf" {
+        if let Some(message) = pdf_op_error(args) {
+            return Some(json!({"status": "error", "message": message}));
+        }
+    }
     let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
     let pages: Option<Vec<u32>> = args.get("pages").and_then(|v| v.as_array()).map(|a| {
         a.iter()
@@ -2318,7 +2344,11 @@ async fn call_tool_inner(backend: &CdpBackend, name: &str, args: &Value) -> Valu
 /// Kept as data rather than as literal patterns inside `call_tool`, because a
 /// 61-arm dispatcher has one silent failure mode: a tool that is advertised
 /// and dispatched nowhere. `every_advertised_tool_has_a_family` holds that.
-fn family_of(name: &str) -> Option<&'static str> {
+///
+/// `pub(crate)` so the shared-instance guard in `lib.rs` can ask the same table
+/// which names are session/state — a legacy executor spelled directly must not
+/// slip past a guard that only knows the umbrella.
+pub(crate) fn family_of(name: &str) -> Option<&'static str> {
     Some(match name {
         "webrain_navigate"
         | "webrain_eval"
@@ -2335,7 +2365,8 @@ fn family_of(name: &str) -> Option<&'static str> {
         | "webrain_setcookies"
         | "webrain_open_session"
         | "webrain_close_session"
-        | "webrain_list_sessions" => "session",
+        | "webrain_list_sessions"
+        | "webrain_close_launch" => "session",
         "webrain_spider" | "webrain_sitemap" | "webrain_snapshot" => "crawl",
         "webrain_pixel"
         | "webrain_extract_json"
@@ -2373,6 +2404,15 @@ fn family_of(name: &str) -> Option<&'static str> {
         | "webrain_login" => "toolbox",
         _ => return None,
     })
+}
+
+/// Screenshot `quality` reaches the encoder as a u8, and `as u8` wrapped 300 to
+/// 44 and 256 to 0; clamp at the boundary instead. Absent keeps the schema's 80.
+fn screenshot_quality(args: &Value) -> u8 {
+    match args.get("quality").and_then(|v| v.as_u64()) {
+        Some(q) => q.clamp(1, 100) as u8,
+        None => 80,
+    }
 }
 
 async fn call_page(backend: &CdpBackend, name: &str, args: &Value) -> Value {
@@ -2416,7 +2456,7 @@ async fn call_page(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 .and_then(|v| v.as_str())
                 .unwrap_or("png")
                 .to_string();
-            let quality = args.get("quality").and_then(|v| v.as_u64()).unwrap_or(80) as u8;
+            let quality = screenshot_quality(args);
             match backend.screenshot_fmt(full, &format, quality).await {
                 Ok(img) => {
                     use base64::Engine;
@@ -2633,6 +2673,19 @@ async fn call_session(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 "connected": true
             }]})
         }
+        // Offline twin of the MCP arm for the same folded name: the launched-
+        // Chrome registry is process-global and `close_launched` lives in this
+        // module, so `webrain tool webrain_session '{"op":"close_launch"}'` can
+        // reach it instead of answering "Unknown tool".
+        "webrain_close_launch" => {
+            let service = args.get("service").and_then(|v| v.as_str()).unwrap_or("");
+            let profile = args.get("profile").and_then(|v| v.as_str()).unwrap_or("");
+            if service.is_empty() || profile.is_empty() {
+                return json!({"status": "error", "message": "service and profile required"});
+            }
+            let key = format!("{service}:{profile}");
+            json!({"status": "ok", "closed": close_launched(&key)})
+        }
         // Cross-browser session migration: read/write cookies ON THE SESSION
         // BACKEND. Set + batch on the same connection so per-connection
         // isolated browsers (obscura stealth) share the imported session.
@@ -2705,6 +2758,23 @@ async fn call_session(backend: &CdpBackend, name: &str, args: &Value) -> Value {
     }
 }
 
+/// `max_pages`/`max_depth` as the spider takes them. A JSON integer arrives via
+/// `as_i64`, so `-1 as usize` wrapped to `usize::MAX` — one call could ask for an
+/// unbounded crawl. Zero/absent `max_pages` keeps the documented default; every
+/// other value is clamped, and both the browser and the http_only path use this.
+fn crawl_limits(args: &Value) -> (usize, usize) {
+    let depth = args
+        .get("max_depth")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(2)
+        .clamp(0, 32) as usize;
+    let pages = match args.get("max_pages").and_then(|v| v.as_i64()) {
+        Some(0) | None => 20,
+        Some(n) => n.clamp(1, 10_000) as usize,
+    };
+    (depth, pages)
+}
+
 async fn call_crawl(backend: Option<&CdpBackend>, name: &str, args: &Value) -> Value {
     let err = |e: anyhow::Error| json!({"status": "error", "message": e.to_string()});
     match name {
@@ -2713,8 +2783,7 @@ async fn call_crawl(backend: Option<&CdpBackend>, name: &str, args: &Value) -> V
             if seed.is_empty() {
                 return json!({"status": "error", "message": "seed_url required"});
             }
-            let depth = args.get("max_depth").and_then(|v| v.as_i64()).unwrap_or(2) as usize;
-            let pages = args.get("max_pages").and_then(|v| v.as_i64()).unwrap_or(20) as usize;
+            let (depth, pages) = crawl_limits(args);
             let strategy = match args
                 .get("strategy")
                 .and_then(|v| v.as_str())
@@ -3417,10 +3486,43 @@ async fn call_read(backend: &CdpBackend, name: &str, args: &Value) -> Value {
     }
 }
 
+/// The batch op whitelist. The inner dispatcher's catch-all arm is `fetch`, so an
+/// unknown op used to run a fetch silently; an explicitly named op must match.
+/// Empty/absent still means `fetch` (that is the documented default).
+fn batch_op(args: &Value) -> Result<&str, String> {
+    const OPS: &[&str] = &[
+        "fetch",
+        "markdown",
+        "extract",
+        "scrape",
+        "read",
+        "interact",
+        "eval",
+        "screenshot",
+        "autoschema",
+        "assets",
+        "network",
+    ];
+    let op = match args.get("op").and_then(|v| v.as_str()) {
+        None | Some("") => "fetch",
+        Some(op) => op,
+    };
+    if OPS.contains(&op) {
+        Ok(op)
+    } else {
+        Err(format!(
+            "unknown batch op '{op}' — use fetch|markdown|extract|scrape|read|interact|eval|assets|network|screenshot|autoschema"
+        ))
+    }
+}
+
 async fn call_batch(backend: &CdpBackend, name: &str, args: &Value) -> Value {
     match name {
         "webrain_batch" => {
-            let op = args.get("op").and_then(|v| v.as_str()).unwrap_or("fetch");
+            let op = match batch_op(args) {
+                Ok(op) => op,
+                Err(message) => return json!({"status": "error", "message": message}),
+            };
             let urls: Vec<String> = args
                 .get("urls")
                 .and_then(|v| v.as_array())
@@ -5135,6 +5237,18 @@ mod surface_tests {
         );
     }
 
+    /// The legacy session executors that the umbrella folds into need a family
+    /// arm or `webrain tool webrain_session '{"op":"close_launch"}'` answers
+    /// "Unknown tool". `save_state`/`restore_state` still have none: their
+    /// handlers are inline in `lib::handle_tools_call` over lib-local helpers, so
+    /// they are only reachable on the MCP transport.
+    #[test]
+    fn legacy_close_launch_is_dispatched_like_its_siblings() {
+        assert_eq!(family_of("webrain_close_launch"), Some("session"));
+        assert_eq!(family_of("webrain_save_state"), None);
+        assert_eq!(family_of("webrain_restore_state"), None);
+    }
+
     #[test]
     fn single_tool_names_pass_through() {
         assert!(map_surface("webrain_scrape", &json!({"url": "x"})).is_some());
@@ -5310,5 +5424,87 @@ mod crawl_without_browser_tests {
             None
         );
         assert_eq!(browserless_crawl("webrain_navigate", &json!({})), None);
+    }
+}
+
+#[cfg(test)]
+mod crawl_budget_tests {
+    use super::crawl_limits;
+    use serde_json::json;
+
+    /// A JSON `-1` arrives as `as_i64` and used to wrap through `as usize` to
+    /// `usize::MAX` — an unbounded crawl. Zero/absent keeps the advertised 20.
+    #[test]
+    fn crawl_budgets_are_clamped_and_never_wrap() {
+        assert_eq!(crawl_limits(&json!({"max_pages": -1})), (2, 1));
+        assert_eq!(crawl_limits(&json!({"max_pages": 0})), (2, 20));
+        assert_eq!(crawl_limits(&json!({})), (2, 20));
+        assert_eq!(crawl_limits(&json!({"max_pages": 50_000})).1, 10_000);
+        assert_eq!(crawl_limits(&json!({"max_depth": 40})).0, 32);
+        assert_eq!(crawl_limits(&json!({"max_depth": -5})).0, 0);
+        assert_eq!(
+            crawl_limits(&json!({"max_depth": 3, "max_pages": 7})),
+            (3, 7)
+        );
+    }
+}
+
+#[cfg(test)]
+mod batch_op_tests {
+    use super::batch_op;
+    use serde_json::json;
+
+    /// `op` used to fall through to `fetch` on a typo, so the caller read plain
+    /// text for a `markdown`/`assets` request that never ran.
+    #[test]
+    fn unknown_batch_op_is_refused_and_empty_stays_fetch() {
+        assert_eq!(batch_op(&json!({})).unwrap(), "fetch");
+        assert_eq!(batch_op(&json!({"op": ""})).unwrap(), "fetch");
+        assert_eq!(batch_op(&json!({"op": "markdown"})).unwrap(), "markdown");
+        let message = batch_op(&json!({"op": "markdwn"})).unwrap_err();
+        assert!(message.contains("markdwn"), "{message}");
+        assert!(
+            message.contains("screenshot"),
+            "names the valid ops: {message}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod pdf_op_tests {
+    use super::pdf_op_error;
+    use serde_json::json;
+
+    /// Verified: `webrain_pdf {"op":"extractt"}` skipped the pdf surface, stayed
+    /// `webrain_pdf`, and saved the CURRENT page as a PDF instead of erroring.
+    #[test]
+    fn unknown_pdf_op_is_refused_but_empty_stays_page_capture() {
+        let message = pdf_op_error(&json!({"op": "extractt"})).expect("typo must error");
+        assert!(message.contains("extractt"), "{message}");
+        assert!(message.contains("page|extract|render|images"), "{message}");
+        assert!(pdf_op_error(&json!({"op": ""})).is_none());
+        assert!(pdf_op_error(&json!({})).is_none());
+        for op in ["page", "extract", "render", "images"] {
+            assert!(
+                pdf_op_error(&json!({ "op": op })).is_none(),
+                "{op} is valid"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod screenshot_quality_tests {
+    use super::screenshot_quality;
+    use serde_json::json;
+
+    /// `as u8` wrapped 300 to 44 and 256 to 0; clamp before the cast.
+    #[test]
+    fn quality_is_clamped_before_the_u8_cast() {
+        assert_eq!(screenshot_quality(&json!({})), 80);
+        assert_eq!(screenshot_quality(&json!({"quality": 300})), 100);
+        assert_eq!(screenshot_quality(&json!({"quality": 256})), 100);
+        assert_eq!(screenshot_quality(&json!({"quality": 0})), 1);
+        assert_eq!(screenshot_quality(&json!({"quality": 55})), 55);
     }
 }
