@@ -231,6 +231,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Brave SERP: a 30-row request returned 2 rows — the organic rows moved and their links are
+  cloaked now.** Brave's 2026-12 build renders organic results as `[data-type="web"]` rows (bare
+  `.snippet` also matches the AI-answer card and the video cluster, which is where the 2 rows came
+  from), and every organic link is `/go/v1#<opaque token>`: the target is decrypted by that page's
+  JS and only exists after the browser follows it. `parse_brave` now reads `[data-type="web"]`
+  (`.snippet` stays the fallback for older builds) and keeps a cloak as `https://search.brave.com/go/v1#…`
+  for a resolver, which follows each cloak in a scratch tab (10 parallel lanes, tab closed after)
+  and replaces it with the real URL before dedupe/relevance filtering. Measured on
+  `--engine brave --limit 30`: **2 results → 30 results**, the right sites (github/reddit/docs.rs),
+  13-15 s wall, and `--page 1` returns a different page of results. A parser test pins the new
+  container and that a cloak survives parsing.
+
 - **Moli docs: screenshots and PDF work in `--lazy` *and* in experimental `--realtime`.** An
   independent macOS report (WebRain 0.22.0, Moli 1.1.29) got a screenshot of real page content and
   a one-page PDF whose text was selectable and JavaScript-generated in **both** modes, while the
