@@ -1190,9 +1190,19 @@ pub fn list_tools() -> Vec<Value> {
             "name": "webrain_watch",
             "description": "Watch a video (URL or local path): download with yt-dlp, extract a timestamped transcript + scene frames, hand them to the LLM to summarize or answer a question about the video. No browser needed.",
             "inputSchema": {"type": "object", "properties": {
-                "url": {"type": "string", "description": "Video URL or local path"},
-                "prompt": {"type": "string", "description": "Optional question to answer from the transcript"}
-            }, "required": ["url"]}
+                "url": {"type": "string", "description": "Video URL or local path (alias: source)"},
+                "sources": {"type": "array", "items": {"type": "string"}, "description": "Batch: several videos; the reply carries results[] with one row per source"},
+                "prompt": {"type": "string", "description": "Optional question to answer from the transcript"},
+                "detail": {"type": "string", "enum": ["transcript", "efficient", "balanced"], "default": "balanced", "description": "transcript = captions only; efficient/balanced add frames within the budget"},
+                "max_frames": {"type": "integer", "description": "Cap on extracted frames (the detail preset's cap still applies)"},
+                "resolution": {"type": "integer", "default": 512, "description": "Frame width in pixels"},
+                "start": {"type": "number", "description": "Start offset in seconds"},
+                "end": {"type": "number", "description": "End offset in seconds"},
+                "out_dir": {"type": "string", "description": "Directory for frame files"},
+                "no_whisper": {"type": "boolean", "description": "Skip local whisper transcription (captions/STT API only)"},
+                "stt_backend": {"type": "string", "enum": ["whisper", "gemini"], "default": "whisper"},
+                "vision": {"type": "boolean", "description": "Send frames to the configured vision model, not just file paths"}
+            }, "required": []}
         }),
         json!({
             "name": "webrain_session",
@@ -5027,7 +5037,7 @@ pub fn watch_from_args(args: &Value) -> Value {
             "results": results
         })
     } else {
-        json!({"status": "error", "message": "source or sources required"})
+        json!({"status": "error", "message": "url/source or sources required"})
     }
 }
 
@@ -5795,5 +5805,46 @@ mod cookie_export_tests {
         assert!(names.contains(&"laravel_session"));
         assert!(names.contains(&"cf_clearance"));
         assert!(!names.contains(&"sessionid"));
+    }
+}
+
+#[cfg(test)]
+mod watch_schema_tests {
+    use super::list_tools;
+
+    /// The handler accepts these; the schema advertised only url+prompt, so an
+    /// MCP client could not pass detail/vision/sources at all.
+    #[test]
+    fn watch_schema_advertises_the_handler_arguments() {
+        let tools = list_tools();
+        let watch = tools
+            .iter()
+            .find(|t| t["name"] == "webrain_watch")
+            .expect("webrain_watch advertised");
+        let props = watch["inputSchema"]["properties"]
+            .as_object()
+            .expect("properties");
+        for key in [
+            "url",
+            "sources",
+            "prompt",
+            "detail",
+            "max_frames",
+            "resolution",
+            "start",
+            "end",
+            "out_dir",
+            "no_whisper",
+            "stt_backend",
+            "vision",
+        ] {
+            assert!(props.contains_key(key), "missing {key}");
+        }
+        assert!(
+            watch["inputSchema"]["required"]
+                .as_array()
+                .is_some_and(|r| r.is_empty()),
+            "url is one of two alternatives (the other is sources)"
+        );
     }
 }
