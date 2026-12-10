@@ -80,16 +80,71 @@ pub fn otp_selector() -> &'static str {
     r#"input[autocomplete="one-time-code"], input[name="code"], input[name="otp"], input[inputmode="numeric"][maxlength="6"]"#
 }
 
+/// Host part of the login target, lowercased — the domain a session cookie must
+/// belong to before its presence proves THIS login.
+fn target_host(url: Option<&str>) -> Option<String> {
+    let raw = url?.trim();
+    let parsed = url::Url::parse(raw)
+        .ok()
+        .or_else(|| url::Url::parse(&format!("https://{raw}")).ok())?;
+    parsed
+        .host_str()
+        .map(|h| h.trim_start_matches('.').to_ascii_lowercase())
+        .filter(|h| !h.is_empty())
+}
+
+/// Does a cookie domain cover `host`? `.example.com` and `example.com` cover
+/// `app.example.com`; `other.example.com` does not, and a suffix match must fall
+/// on a dot boundary (`evil-example.com` is not `example.com`).
+fn cookie_domain_covers(domain: &str, host: &str) -> bool {
+    let d = domain.trim_start_matches('.').to_ascii_lowercase();
+    if d.is_empty() {
+        return false;
+    }
+    host == d || host.ends_with(&format!(".{d}"))
+}
+
+/// Session-ish cookie name. Site-specific names are common
+/// (`scrapingcoursecom_session`, `laravel_session`, `PHPSESSID`, `connect.sid`,
+/// `JSESSIONID`); `datr`/`dpr`/`mid`/`ig_did` are set while logged OUT and stay
+/// out (`SESSION_COOKIES`).
+fn session_cookie_name(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    SESSION_COOKIES.iter().any(|s| s.eq_ignore_ascii_case(name))
+        || n.contains("session")
+        || n.contains("sessid")
+        || n == "connect.sid"
+}
+
+/// A session-ish cookie belonging to the target host. The old check read the
+/// WHOLE profile jar with no host filter, so a `laravel_session`/`PHPSESSID`
+/// cookie left by an earlier visit (or by another tab) reported
+/// `logged_in:true` on a failed login — the false success that then scrapes a
+/// login page as authenticated content.
+pub fn is_session_cookie_for(cookies: &[Value], host: &str) -> bool {
+    let host = host.trim_start_matches('.').to_ascii_lowercase();
+    if host.is_empty() {
+        return false;
+    }
+    cookies.iter().any(|c| {
+        let name = c["name"].as_str().unwrap_or("");
+        let domain = c["domain"].as_str().unwrap_or("");
+        session_cookie_name(name) && cookie_domain_covers(domain, &host)
+    })
+}
+
 /// True when the active page carries a session-ish cookie (HttpOnly-aware).
-/// ponytail: exact-name list + any cookie whose name CONTAINS "session" —
-/// sites name them site-specifically (scrapingcoursecom_session, laravel_session,
-/// PHPSESSID, connect.sid, ...) and a redirect to /dashboard is the real signal.
-async fn has_session(b: &CdpBackend) -> anyhow::Result<bool> {
-    Ok(b.cookies()
-        .await?
-        .iter()
-        .filter_map(|c| c["name"].as_str())
-        .any(|n| SESSION_COOKIES.contains(&n) || n.to_ascii_lowercase().contains("session")))
+/// With no known host the old answer is kept rather than turning a working
+/// login into a false negative; `run_login` almost always knows the host.
+async fn has_session(b: &CdpBackend, host: Option<&str>) -> anyhow::Result<bool> {
+    let cookies = b.cookies().await?;
+    Ok(match host {
+        Some(h) => is_session_cookie_for(&cookies, h),
+        None => cookies
+            .iter()
+            .filter_map(|c| c["name"].as_str())
+            .any(session_cookie_name),
+    })
 }
 
 async fn gate_up(b: &CdpBackend) -> bool {
@@ -143,6 +198,17 @@ pub async fn run_login(
     if let Some(u) = url {
         backend.navigate(u).await?;
     }
+    // The host a session cookie must belong to. The URL argument is the target;
+    // without one, the page the caller already navigated to is the target.
+    let host = match target_host(url) {
+        Some(h) => Some(h),
+        None => backend
+            .evaluate("location.hostname")
+            .await
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_string))
+            .filter(|h| !h.is_empty()),
+    };
     // Auto-bypass any Cloudflare/anti-bot interstitial BEFORE form-fill — the
     // form only exists after the challenge clears. Native poll+reload loop; the
     // 15s reload re-kicks the proof until it clears (90s budget). NO
@@ -188,7 +254,7 @@ pub async fn run_login(
     }
     let t0 = std::time::Instant::now();
     loop {
-        if has_session(backend).await? {
+        if has_session(backend, host.as_deref()).await? {
             return Ok(json!({ "logged_in": true, "submitted": submitted }));
         }
         if captcha_up(backend).await {
@@ -240,15 +306,56 @@ mod tests {
     use super::*;
 
     #[test]
-    fn session_cookies_exclude_login_page_only() {
-        // regression: datr/dpr/mid/ig_did are set on the login page while logged
-        // OUT; having them in SESSION_COOKIES made has_session() report
-        // logged_in:true falsely.
-        assert!(!SESSION_COOKIES.contains(&"datr"));
-        assert!(!SESSION_COOKIES.contains(&"dpr"));
-        assert!(!SESSION_COOKIES.contains(&"mid"));
-        assert!(!SESSION_COOKIES.contains(&"ig_did"));
-        assert!(SESSION_COOKIES.contains(&"sessionid"));
-        assert!(SESSION_COOKIES.contains(&"ds_user_id"));
+    fn session_cookie_must_belong_to_the_login_host() {
+        let c = |name: &str, domain: &str| json!({"name": name, "domain": domain});
+
+        // The regression: a session cookie for ANOTHER site in the shared jar
+        // used to prove this login.
+        assert!(!is_session_cookie_for(
+            &[c("laravel_session", "other.example.com")],
+            "app.example.com"
+        ));
+        assert!(!is_session_cookie_for(
+            &[c("sessionid", "evil-example.com")],
+            "example.com"
+        ));
+        // A parent-domain cookie covers the subdomain; a child cookie does not
+        // cover the parent.
+        assert!(is_session_cookie_for(
+            &[c("laravel_session", ".example.com")],
+            "app.example.com"
+        ));
+        assert!(is_session_cookie_for(
+            &[c("PHPSESSID", "app.example.com")],
+            "app.example.com"
+        ));
+        assert!(!is_session_cookie_for(
+            &[c("session", ".app.example.com")],
+            "example.com"
+        ));
+        // Name alone is never enough — the login-page `datr` false positive.
+        assert!(!is_session_cookie_for(
+            &[c("datr", "example.com")],
+            "example.com"
+        ));
+        // A cookie with no domain cannot be attributed to a host.
+        assert!(!is_session_cookie_for(
+            &[json!({"name": "session"})],
+            "example.com"
+        ));
+    }
+
+    #[test]
+    fn login_target_host_normalises_urls_and_bare_hosts() {
+        assert_eq!(
+            target_host(Some("https://app.example.com/login")),
+            Some("app.example.com".to_string())
+        );
+        assert_eq!(
+            target_host(Some("app.example.com/login")),
+            Some("app.example.com".to_string())
+        );
+        assert_eq!(target_host(None), None);
+        assert_eq!(target_host(Some("not a url")), None);
     }
 }
