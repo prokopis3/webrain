@@ -988,6 +988,7 @@ pub fn list_tools() -> Vec<Value> {
                 "min_occurrences": {"type": "integer", "default": 3, "description": "autoschema: min repeats for a container to count as a pattern"},
                 "max_chars": {"type": "integer", "description": "text cap in characters (default 3000). Raise it to PARSE the page rather than probe it; the reply reports truncated:true when the body was cut."},
                 "full": {"type": "boolean", "default": false, "description": "return the whole body (no 3000-char cap). Use instead of upgrading to a browser when the page is static."},
+                "if_changed": {"type": "boolean", "default": false, "description": "monitoring mode: conditional GET — answers {url, status, changed} and includes `text` only when the page changed since the last check. An unchanged page costs a 304 when the origin sends ETag/Last-Modified, or a body-hash compare when it sends neither, so a recrawl loop pays no tokens for pages it already has."},
                 "proxy": {"type": "string", "description": "HTTP(S)/SOCKS proxy URL for this fetch, including the base_selector and autoschema forms (they fetch the full body over the same agent). Omit to use the WEBRAIN_PROXIES rotation pool."}
             }, "required": ["url"]}
         }),
@@ -4625,6 +4626,24 @@ fn fetch_http_from_args_inner(args: &Value) -> Value {
     let url = args.get("url").and_then(|v| v.as_str()).unwrap_or("");
     if url.is_empty() {
         return json!({"status": "error", "message": "url required"});
+    }
+    // Monitoring: a conditional GET that answers "did it change?" and keeps the
+    // body out of the reply when it did not — the recrawl case, where the body
+    // is already known and the only question is whether it moved.
+    if args
+        .get("if_changed")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+    {
+        let proxy = args
+            .get("proxy")
+            .and_then(|v| v.as_str())
+            .map(String::from)
+            .or_else(webrain_core::proxy::next_proxy);
+        return match webrain_core::engines::http_fetch_if_changed(url, proxy.as_deref()) {
+            Ok(v) => json!({"status": "ok", "result": v}),
+            Err(e) => err(e),
+        };
     }
     // Autoschema first: it PROPOSES a selector, so it is the answer when the
     // caller has none — the case that otherwise sends them to the browser-only

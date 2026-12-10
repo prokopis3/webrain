@@ -4609,6 +4609,43 @@ pub(crate) fn serp_http_get_auth(
 
 /// One GET, returning `(status, etag, last-modified, body)`. Validators are
 /// optional so the same helper serves both the conditional and the plain path.
+/// Conditional GET for recurring monitoring: did the page change since the last
+/// check?
+///
+/// Two signals, in order:
+/// * the stored validators (`If-None-Match` / `If-Modified-Since`) — an
+///   unchanged page costs a `304` and no body at all, which is the cheap path
+///   the revalidation cache exists to produce;
+/// * the stored body hash — for an origin that sends no validator, the only way
+///   to tell "same page" from "new page".
+///
+/// The body is returned only when it changed, so a monitor that just wants "still
+/// the same" pays no tokens for a page it already has.
+pub fn http_fetch_if_changed(url: &str, proxy: Option<&str>) -> anyhow::Result<Value> {
+    guard_url(url)?;
+    let agent = http_agent(proxy)?;
+    let ck = crate::httpcache::key(proxy, url);
+    let validators = crate::httpcache::validators(&ck);
+    let (status, etag, last_modified, body) = get_full(&agent, url, validators.as_ref())?;
+    if status == 304 {
+        // The origin vouches the stored copy is current.
+        crate::httpcache::touch(&ck);
+        return Ok(json!({"url": url, "status": 304, "changed": false, "bytes": 0}));
+    }
+    // Only a 200 is a page worth remembering; an error status is reported as a
+    // change (state unknown, the caller should look) without poisoning the cache.
+    let changed = if status == 200 {
+        crate::httpcache::store(&ck, etag, last_modified, &body)
+    } else {
+        true
+    };
+    let mut out = json!({"url": url, "status": status, "changed": changed, "bytes": body.len()});
+    if changed {
+        out["text"] = json!(body.chars().take(3000).collect::<String>());
+    }
+    Ok(out)
+}
+
 fn get_full(
     agent: &ureq::Agent,
     url: &str,
@@ -6550,6 +6587,93 @@ mod crawl_url_tests {
             2,
             "the throttled URL must be requested twice: {asked:?}"
         );
+    }
+
+    /// `http_fetch_if_changed` answers a monitor's only question: did it change?
+    /// A validator origin answers 304 on the second check; an origin with no
+    /// validators is caught by the stored body hash.
+    #[test]
+    fn http_fetch_if_changed_reports_304_and_body_hash_changes() {
+        use std::io::{Read, Write};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::{Arc, Mutex};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let hits = Arc::new(Mutex::new(Vec::<String>::new()));
+        let hits_srv = hits.clone();
+        let mutable = Arc::new(AtomicUsize::new(0));
+        let mutable_srv = mutable.clone();
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop_srv = stop.clone();
+        let server = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while !stop_srv.load(Ordering::Relaxed) && std::time::Instant::now() < deadline {
+                let Ok((mut s, _)) = listener.accept() else {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    continue;
+                };
+                s.set_nonblocking(false).ok();
+                let mut buf = [0u8; 4096];
+                let n = s.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
+                hits_srv.lock().unwrap().push(path.clone());
+                // `/etag` revalidates, `/stable` has no validators but a fixed
+                // body, `/mutable` has no validators and changes every hit.
+                let (status, extra, body) = if path == "/etag" {
+                    if req.to_ascii_lowercase().contains("if-none-match: \"v1\"") {
+                        ("304 Not Modified", "ETag: \"v1\"\r\n", String::new())
+                    } else {
+                        ("200 OK", "ETag: \"v1\"\r\n", "page one".to_string())
+                    }
+                } else if path == "/stable" {
+                    ("200 OK", "", "stable body".to_string())
+                } else {
+                    let n = mutable_srv.fetch_add(1, Ordering::Relaxed) + 1;
+                    ("200 OK", "", format!("body {n}"))
+                };
+                let resp = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: text/html\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(resp.as_bytes());
+            }
+        });
+
+        let etag_url = format!("http://{addr}/etag");
+        let first = super::http_fetch_if_changed(&etag_url, None).unwrap();
+        assert_eq!(first["changed"], true, "first check is a change: {first}");
+        assert_eq!(first["text"], "page one");
+        let second = super::http_fetch_if_changed(&etag_url, None).unwrap();
+        assert_eq!(second["status"], 304, "{second}");
+        assert_eq!(second["changed"], false, "304 means unchanged: {second}");
+        assert!(
+            second.get("text").is_none(),
+            "an unchanged page must not resend the body: {second}"
+        );
+
+        // No validators at all: the stored body hash is the only signal.
+        let stable = format!("http://{addr}/stable");
+        let s1 = super::http_fetch_if_changed(&stable, None).unwrap();
+        assert_eq!(s1["changed"], true, "first check is a change: {s1}");
+        assert_eq!(s1["text"], "stable body");
+        let s2 = super::http_fetch_if_changed(&stable, None).unwrap();
+        assert_eq!(
+            s2["changed"], false,
+            "the same body without a validator is unchanged: {s2}"
+        );
+
+        // …and a genuinely different body is still detected.
+        let mutable_url = format!("http://{addr}/mutable");
+        let m1 = super::http_fetch_if_changed(&mutable_url, None).unwrap();
+        assert_eq!(m1["changed"], true, "{m1}");
+        let m2 = super::http_fetch_if_changed(&mutable_url, None).unwrap();
+        assert_eq!(m2["changed"], true, "a new body is a change: {m2}");
+
+        stop.store(true, Ordering::Relaxed);
+        let _ = server.join();
     }
 }
 
