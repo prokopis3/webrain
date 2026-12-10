@@ -123,6 +123,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Moli docs: screenshots and PDF work in `--lazy` *and* in experimental `--realtime`.** An
+  independent macOS report (WebRain 0.22.0, Moli 1.1.29) got a screenshot of real page content and
+  a one-page PDF whose text was selectable and JavaScript-generated in **both** modes, while the
+  default `--mock` mode returns the `renderer layout is disabled; start Moli with --lazy or
+  --realtime` error for *both* tools. The paint/layout, screenshot and PDF rows and the Moli
+  section in `docs/concepts/browsers.mdx`, the Moli table row in `AGENTS.md` and the skill's
+  `browser-selection.md` now say both modes work and that the layout error is a property of the
+  default `--mock` mode, not of the tool. `--resource` stays a separate flag in either mode (the
+  report's `--resource` note was confirmed). Skill version **0.13.5** (canonical + `clawhub`
+  mirror).
 - **engines/docs: Lightpanda 1.0.7 parallel tabs, and the heavy-page scaling trap.**
   The docs and code comments still described every Lightpanda build as single-target
   (`TargetAlreadyLoaded`), but 1.0.7 accepts multiple tabs on one connection. Measured
