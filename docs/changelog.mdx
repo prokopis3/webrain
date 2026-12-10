@@ -10,19 +10,37 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ## Unreleased
 
-### Fixed
+### Added
 
-- **engines**: Moli screenshots and PDF work in `--lazy` **and** experimental `--realtime` (macOS
-  report, WebRain 0.22.0 + Moli 1.1.29); the `renderer layout is disabled` error is the default
-  `--mock` mode, not a tool limitation; `--resource` stays a separate flag in either mode.
-- **engines**: Lightpanda 1.0.7 accepts multiple tabs on one connection, but heavy
-  same-origin pages contend there. Through DSH MCP/WSL, 4 CDP connections took
-  **22.2 s** and 6 took **21.6 s** on the 50 Akis pages (50/50, 0 errors); the
-  sixth lane is marginal for this CPU/origin-bound workload. Use tabs for light
-  pages and separate connections for heavy pages; the docs and comments now say so
-  instead of calling every Lightpanda build single-target.
+- **mcp**: `webrain_crawl {render_if_needed:true}` fetches each page over HTTP first and renders
+  only the JS shells, so a static site costs ~100 ms/page instead of a browser tab. Measured on
+  example.com through MCP: 805 ms vs 1 174 ms including process start.
+- **mcp**: `webrain_crawl`'s `dedupe_pages` drops near-duplicates now — SimHash over word 3-grams
+  with a measured 6-bit radius, so a paginated template with one changed number is one row while
+  unrelated pages stay. It used to require byte-identical text.
 
 ### Changed
+
+- **cli/mcp**: `serp --engines a,b,c` (and `webrain_serp {"engines": [...]}`) runs your own engine
+  set at once — HTTP on the pooled agent, browser engines in their own tabs — and fuses the answers
+  with RRF. `--engines google --limit 10` returns 10 rows in 5.3 s (it used to take the HTTP branch
+  and return none); `--engines duckduckgo,yandex` gets both engines answering, yandex through the
+  browser tab and its solved captcha.
+- **mcp/cli**: `auto`'s browser engines render in parallel tabs. The backend gained per-tab
+  `navigate_tab`/`eval_tab`/`html_tab` (defaults keep single-tab backends working), so google and
+  brave no longer cost the sum of two renders: measured `--limit 25`, 30.0 s → 12.3 s, with
+  `google=ok/5` instead of `google=skipped`.
+- **mcp**: `webrain_serp` retries a captcha-walled `baidu`/`yandex` in a browser (attached, else
+  guest-launched) instead of answering from another engine, so a solved SmartCaptcha in the
+  caller's own profile is what the query uses. The first HTTP attempt runs with `fallback: false`
+  — otherwise the chain substituted DuckDuckGo before the retry could fire — and a skipped engine
+  now says why it was skipped instead of a bare name or a hard-coded "challenged".
+- **mcp/cli**: `engine=auto` fuses its engines with Reciprocal Rank Fusion instead of
+  concatenating them in arrival order (whichever answered first used to fill the cap and the
+  rest were discarded), and result identity is canonical — tracking parameters are stripped and
+  AMP/mobile twins fold, but `?v=`/`?id=` pages stay distinct instead of collapsing. Selection is
+  host-capped at two rows, with the overflow topping up any slot the cap leaves empty.
+
 
 - **docs/skills**: added real-browser proxy egress guidance. `WEBRAIN_PROXIES`
   rotates HTTP fetches only; a browser's exit is fixed at process/context creation.
@@ -52,6 +70,38 @@ All notable changes, in reverse chronological order. The full version lives in
   **22.2 s** and the 6-connection run **21.6 s** (50/50, 0 errors); the extra
   lanes were only marginal for this CPU/origin-bound workload. The Lightpanda
   memory row remains the earlier Docker reference.
+
+### Fixed
+
+- **engines**: Moli screenshots and PDF work in `--lazy` **and** experimental `--realtime` (macOS
+  report, WebRain 0.22.0 + Moli 1.1.29); the `renderer layout is disabled` error is the default
+  `--mock` mode, not a tool limitation; `--resource` stays a separate flag in either mode.
+- **mcp**: `webrain_crawl {http_only:true}` and `mode:"sitemap"` run without a CDP endpoint now —
+  the pre-flight connected to a browser for every tool, so the advertised "no browser" modes
+  answered `Cannot connect to browser` on a machine without Chrome.
+- **crawl**: an HTTP crawl honours `429`/`503` + `Retry-After` (capped at 30 s) instead of recording
+  the page as dead, so a rate-limited origin keeps crawling after its first burst; the browserless
+  crawl also returns `title` and body text from the same GET now.
+- **serp**: google's sponsored blocks are no longer emitted as organic results — the "Sponsored"
+  badge and an `/aclk`/`googleadservices.com` link drop the block before extraction, while an
+  organic snippet that merely mentions the word survives. `webrain_serp`'s schema also declares
+  its `http` flag now (it was read but undeclared, so a validating client could not use it).
+- **crawl**: a deadline stop no longer loses a frontier URL (the deadline is checked before the
+  pop, which marks the URL visited); `http_only` crawls read robots.txt per origin instead of
+  applying the seed's rules to every host, and use that origin's `Crawl-delay` as the politeness
+  floor; the browser crawl no longer sleeps the politeness floor twice per page, which had halved
+  every requested rate.
+- **mcp**: `webrain_batch` reports a gated page as an error instead of content. A Cloudflare
+  or captcha interstitial used to come back as a row with `error: null` whose text read like a
+  page; the batch path now runs the same classifier the crawler uses and answers
+  `challenge: cloudflare_challenge`, which `retry`/`retry_on` can act on. The check is
+  strong-marker-only, so a docs page quoting "403 Forbidden" still scrapes.
+- **engines**: Lightpanda 1.0.7 accepts multiple tabs on one connection, but heavy
+  same-origin pages contend there. Through DSH MCP/WSL, 4 CDP connections took
+  **22.2 s** and 6 took **21.6 s** on the 50 Akis pages (50/50, 0 errors); the
+  sixth lane is marginal for this CPU/origin-bound workload. Use tabs for light
+  pages and separate connections for heavy pages; the docs and comments now say so
+  instead of calling every Lightpanda build single-target.
 
 ## v0.23.0 - 2026-12-05
 

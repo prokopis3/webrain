@@ -283,9 +283,9 @@ const HELP: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "serp",
-        "webrain serp \"query\" [--engine duckduckgo|bing|google|brave|yahoo|baidu|yandex|auto]\n    [--limit N] [--page N] [--safe] [--region R] [--http] [--no-fallback] [--json]\n    [--proxy URL] [--headless] [--fresh] [--pipe] [--hold]",
+        "webrain serp \"query\" [--engine duckduckgo|bing|google|brave|yahoo|baidu|yandex|auto]\n    [--engines a,b,c] [--limit N] [--page N] [--safe] [--region R] [--http]\n    [--no-fallback] [--json] [--proxy URL] [--headless] [--fresh] [--pipe] [--hold]",
         "Structured SERP JSON: one query per call, pages fetched sequentially.",
-        "duckduckgo|bing|yahoo|baidu|yandex|auto need no browser. brave uses its keyed\n  API when BRAVE_API_KEY is set, else the connected CDP engine. google auto-launches\n  a Chrome with a persistent profile unless --fresh. --fresh starts a new profile and\n  cookies every run; --pipe makes that launch use --remote-debugging-pipe (no open\n  debugging port); --hold keeps it open afterwards. --http never touches a browser at\n  all: no render, no guest launch, whatever is attached — the plain-HTML engines answer\n  in under a second each that way. Measured ceilings without a browser: bing 10 (its\n  HTML SERP ignores paging), duckduckgo ~20 (two distinct pages,\n  then repeats), yahoo 25+ (pages on b=11,21,...  so a deep limit works), baidu 10\n  before its security check. baidu and yandex are the walled two: baidu serves ~7\n  organic rows and then 302s to wappass.baidu.com (百度安全验证 image captcha), and\n  yandex serves a SmartCaptcha page from a datacenter IP — both are reported as\n  challenges, never as \"0 results\". A real Chrome with a warm profile passes the\n  baidu check; a FRESH or headless profile does not (measured 2026-10-26: guest Chrome\n  7 baidu rows / 0 yandex, fresh + headless both walled). For many queries, issue\n  several calls (or webrain_batch over SERP URLs) — the CLI takes one query.",
+        "duckduckgo|bing|yahoo|baidu|yandex|auto need no browser. brave uses its keyed\n  API when BRAVE_API_KEY is set, else the connected CDP engine. google auto-launches\n  a Chrome with a persistent profile unless --fresh. --fresh starts a new profile and\n  cookies every run; --pipe makes that launch use --remote-debugging-pipe (no open\n  debugging port); --hold keeps it open afterwards. --http never touches a browser at\n  all: no render, no guest launch, whatever is attached — the plain-HTML engines answer\n  in under a second each that way. Measured ceilings without a browser: bing 10 (its\n  HTML SERP ignores paging), duckduckgo ~20 (two distinct pages,\n  then repeats), yahoo 25+ (pages on b=11,21,...  so a deep limit works), baidu 10\n  before its security check. baidu and yandex are the walled two: baidu serves ~7\n  organic rows and then 302s to wappass.baidu.com (百度安全验证 image captcha), and\n  yandex serves a SmartCaptcha page from a datacenter IP — both are reported as\n  challenges, never as \"0 results\". A real Chrome with a warm profile passes the\n  baidu check; a FRESH or headless profile does not (measured 2026-10-26: guest Chrome\n  7 baidu rows / 0 yandex, fresh + headless both walled). For many queries, issue\n  several calls (or webrain_batch over SERP URLs) — the CLI takes one query. --engines\n  a,b,c runs that SET at the same time (HTTP engines on the pooled agent, browser\n  engines in their own tabs) and fuses the answers with RRF, so a page two engines\n  agree on ranks first; a walled baidu/yandex is retried in a browser automatically\n  (the attached engine, else a guest launch) before any fallback answers from\n  another engine.",
     ),
     (
         "watch",
@@ -1467,6 +1467,16 @@ fn main() -> anyhow::Result<()> {
                     .cloned()
             };
             let engine = flag("--engine").unwrap_or_else(|| "auto".to_string());
+            // --engines google,brave,yahoo — the caller's own set, run at the same
+            // time and fused (RRF). Overrides --engine when non-empty.
+            let engine_set: Vec<String> = flag("--engines")
+                .map(|s| {
+                    s.split(',')
+                        .map(|e| e.trim().to_ascii_lowercase())
+                        .filter(|e| !e.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default();
             let limit: usize = flag("--limit")
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(10)
@@ -1644,14 +1654,21 @@ fn main() -> anyhow::Result<()> {
                         Err(e) => return Err(e),
                     }
                 }
-            } else if opts.engine == "auto" {
-                // auto: HTTP engines (ddg+bing) need no browser, but when one is
-                // already attached (CDP_URL / 9222) google+brave join the merge.
-                // Fast probe — connection refused is instant, never launches.
+            } else if opts.engine == "auto" || !engine_set.is_empty() {
+                // auto / --engines: the HTTP engines need no browser, but when one
+                // is already attached (CDP_URL / 9222) the browser engines in the
+                // list join it. Fast probe — connection refused is instant.
                 if !json_out {
-                    println!(
-                        "engine auto: HTTP (ddg+bing, then baidu/yandex/yahoo top-up) — browser join if one is attached"
-                    );
+                    if engine_set.is_empty() {
+                        println!(
+                            "engine auto: HTTP (ddg+bing, then baidu/yandex/yahoo top-up) — browser join if one is attached"
+                        );
+                    } else {
+                        println!(
+                            "engines {}: run at once — browser engines use the attached CDP engine",
+                            engine_set.join(",")
+                        );
+                    }
                 }
                 rt.block_on(CdpBackend::connect_default()).ok()
             } else if http_only {
@@ -1688,7 +1705,16 @@ fn main() -> anyhow::Result<()> {
                     }
                 }
             };
-            match rt.block_on(webrain_core::serp::serp_search(&opts, backend.as_ref())) {
+            let outcome = if engine_set.is_empty() {
+                rt.block_on(webrain_core::serp::serp_search(&opts, backend.as_ref()))
+            } else {
+                rt.block_on(webrain_core::serp::serp_search_set(
+                    &opts,
+                    backend.as_ref(),
+                    &engine_set,
+                ))
+            };
+            match outcome {
                 Ok(r) => {
                     if json_out {
                         println!("{}", serde_json::to_string_pretty(&r)?);

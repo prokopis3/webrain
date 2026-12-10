@@ -128,9 +128,11 @@ Browser/MCP down? Run `webrain doctor` (or read `webrain_guide`) once:
   - the frontier dedupes on path + sorted query and ignores the anchor, so
     `?a=1&b=2` and `?b=2&a=1` are crawled once — a facet permutation is not a
     new page (`#/…` hash routes ARE kept)
-  - `dedupe_pages: true` also drops pages whose visible text repeats and reports
-    `duplicates`. Off by default: it removes rows, so leave it off when every
-    facet or pagination row must come back
+  - `dedupe_pages: true` also drops pages that are **near**-duplicates of one
+    already kept (SimHash over word 3-grams, radius 6), so a paginated template
+    with one changed number is one row; `duplicates` counts what went. Off by
+    default: it removes rows, so leave it off when every facet or pagination row
+    must come back
   - `delay_ms` is per host and is the gap between request starts (`500` = 2 req/s
     for each domain, not 2 shared between them)
 - JSON-LD → `extract(mode=jsonld)`; tables → `extract(mode=table)`
