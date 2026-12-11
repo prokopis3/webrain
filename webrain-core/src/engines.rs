@@ -927,6 +927,25 @@ still code inside the fence</code></pre>
         );
     }
 
+    /// Record-level dedupe: one changed field stays a duplicate, unrelated rows
+    /// do not merge, and the count reports what was dropped.
+    #[test]
+    fn record_dedupe_merges_near_rows_only() {
+        let rows = vec![
+            serde_json::json!({"name": "Widget A", "price": "$10", "brand": "Acme"}),
+            serde_json::json!({"name": "Widget A", "price": "$11", "brand": "Acme"}),
+            serde_json::json!({"name": "Completely different product", "price": "$99", "brand": "Other"}),
+        ];
+        let (kept, dropped) = super::dedupe_records(&rows, super::RECORD_DUPLICATE_RADIUS);
+        assert_eq!(dropped, 1, "one changed number is the same record shape");
+        assert_eq!(kept.len(), 2);
+        assert_eq!(kept[1]["name"], "Completely different product");
+        // Radius 0 merges exact rows only.
+        let (kept, dropped) = super::dedupe_records(&rows, 0);
+        assert_eq!(dropped, 0);
+        assert_eq!(kept.len(), 3);
+    }
+
     #[test]
     fn url_alive_keeps_blocked_and_throttled_pages() {
         assert!(!super::url_alive(None));
@@ -2763,7 +2782,7 @@ impl SpiderEngine {
                             // the browser path checks this, and a browserless crawl
                             // used to record the wall as the site's content.
                             let title = crate::render_need::title(&body);
-                            let text = crate::render_need::body_text(&body);
+                            let text = crate::render_need::main_text(&body);
                             if let Some(kind) = crate::browser::detect_antibot(&title, &text) {
                                 (
                                     Some(title),
@@ -5367,6 +5386,7 @@ pub fn autoschema_candidates(html: &str, min_occurrences: usize) -> Vec<Value> {
         Err(_) => return Vec::new(),
     };
     let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut rich: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     for el in doc.select(&sel) {
         let mut key = el.value().name().to_lowercase();
         for class in el
@@ -5379,38 +5399,64 @@ pub fn autoschema_candidates(html: &str, min_occurrences: usize) -> Vec<Value> {
             key.push('.');
             key.push_str(&css_escape_ident(class));
         }
-        *counts.entry(key).or_insert(0) += 1;
+        *counts.entry(key.clone()).or_insert(0) += 1;
+        // A product/article card carries at least two independent leaf texts
+        // (title + price/date); a nav `li` or layout `div` carries one. Counting
+        // that is the cheap discriminator between a result container and chrome.
+        if leaf_text_count(&el) >= 2 {
+            *rich.entry(key).or_insert(0) += 1;
+        }
     }
     let mut hits: Vec<(String, usize)> = counts
         .into_iter()
         .filter(|(_, n)| *n >= min_occurrences)
         .collect();
-    // Classed candidates first, then count, then the selector.
+    // Richness first, then a named container, then raw count.
     //
-    // Count alone is wrong, and a live run against books.toscrape.com is what
-    // showed it: bare `li` repeats 52 times and buried `article.product_pod` at
-    // 20, so the top proposal selected list chrome and extracted nothing. A bare
-    // tag is usually layout -- `li` is the most repeated element on almost every
-    // page -- so it should not outrank a named container.
-    //
-    // Selector third so equal candidates come back in a stable order; the browser
-    // version leaves ties to hash order, so the same page can propose two
-    // different schemas on two runs.
-    //
-    // ponytail: still a heuristic. The real discriminator is whether a candidate
-    // yields non-empty fields, which the caller can settle by extracting with it.
+    // Count alone is wrong (measured on books.toscrape.com: bare `li` repeats 52
+    // times and buried `article.product_pod` at 20). Classed-first alone still
+    // proposes an empty named shell when a bare tag is the real container. A
+    // candidate whose repeats carry >=2 leaf texts is the one extraction can use;
+    // the classed flag then breaks ties toward the named container, and the
+    // selector string keeps the order stable across runs.
     hits.sort_by(|a, b| {
+        let a_rich = rich.get(&a.0).copied().unwrap_or(0);
+        let b_rich = rich.get(&b.0).copied().unwrap_or(0);
         let a_classed = a.0.contains('.');
         let b_classed = b.0.contains('.');
-        b_classed
-            .cmp(&a_classed)
+        b_rich
+            .cmp(&a_rich)
+            .then_with(|| b_classed.cmp(&a_classed))
             .then_with(|| b.1.cmp(&a.1))
             .then_with(|| a.0.cmp(&b.0))
     });
     hits.truncate(8);
     hits.into_iter()
-        .map(|(selector, count)| json!({"selector": selector, "count": count}))
+        .map(|(selector, count)| {
+            let rich = rich.get(&selector).copied().unwrap_or(0);
+            json!({"selector": selector, "count": count, "rich": rich})
+        })
         .collect()
+}
+
+/// Number of leaf elements with non-empty text under `el` (see the richness note
+/// in `autoschema_candidates`). Capped: a big wrapper need not walk thousands of
+/// nodes to prove it carries content.
+fn leaf_text_count(el: &scraper::ElementRef<'_>) -> usize {
+    let mut n = 0;
+    // `descendent_elements`/`child_elements`, NOT the ego-tree node iterators:
+    // node children include text nodes, so `<h3>P</h3>` looked non-leaf.
+    for node in el.descendent_elements() {
+        if node.child_elements().next().is_none()
+            && !node.text().collect::<String>().trim().is_empty()
+        {
+            n += 1;
+            if n >= 2 {
+                break;
+            }
+        }
+    }
+    n
 }
 
 /// Inner HTML of the FIRST element matching `sel`, truncated to `max` chars.
@@ -5522,6 +5568,34 @@ mod autoschema_report_tests {
 #[cfg(test)]
 mod autoschema_tests {
     use super::*;
+
+    /// Richness (>=2 leaf texts per repeat) outranks a more-repeated bare nav
+    /// tag: count-only buried the product container under list chrome.
+    #[test]
+    fn richness_outranks_a_bare_repeated_tag() {
+        let cards: String = (0..3)
+            .map(|i| format!(r#"<div class="card"><h3>Product {i}</h3><span>${i}</span></div>"#))
+            .collect();
+        let nav: String = (0..10)
+            .map(|i| format!("<li><a>nav {i}</a></li>"))
+            .collect();
+        let html = format!("<html><body><ul>{nav}</ul><section>{cards}</section></body></html>");
+        let found = super::autoschema_candidates(&html, 3);
+        assert!(
+            found[0]["selector"].as_str().unwrap().contains("card"),
+            "{found:?}"
+        );
+        assert_eq!(found[0]["rich"], json!(3));
+        let rows = super::extract_fields(
+            &html,
+            found[0]["selector"].as_str().unwrap(),
+            &[
+                json!({"name": "title", "selector": "h3"}),
+                json!({"name": "price", "selector": "span"}),
+            ],
+        );
+        assert_eq!(rows.len(), 3);
+    }
 
     /// The candidate a caller is handed must be a selector that actually selects
     /// something, so this checks the proposal ROUND-TRIPS through extraction
@@ -6025,6 +6099,33 @@ pub fn bm25_filter(items: &[String], query: &str, top_k: usize) -> Vec<Value> {
         .take(top_k)
         .map(|(s, i)| json!({"index": i, "score": s, "text": items[i]}))
         .collect()
+}
+
+/// How close two extracted ROWS must be to merge. Rows are short, so this is the
+/// literature's 3-bit radius (Manku et al., WWW 2007), not the page radius
+/// (`simhash::DUPLICATE_RADIUS`, tuned on ~120-word pages).
+pub const RECORD_DUPLICATE_RADIUS: u32 = 3;
+
+/// Drop near-duplicate extracted rows by SimHash over the row's JSON shape.
+/// Off by default at the tool boundary: a faceted catalogue legitimately repeats
+/// a row with one changed field, and the caller decides whether that is noise.
+pub fn dedupe_records(rows: &[Value], radius: u32) -> (Vec<Value>, usize) {
+    let mut seen: Vec<u64> = Vec::with_capacity(rows.len());
+    let mut kept = Vec::with_capacity(rows.len());
+    let mut dropped = 0usize;
+    for row in rows {
+        let fp = crate::simhash::fingerprint(&row.to_string());
+        if seen
+            .iter()
+            .any(|s| crate::simhash::hamming(*s, fp) <= radius)
+        {
+            dropped += 1;
+            continue;
+        }
+        seen.push(fp);
+        kept.push(row.clone());
+    }
+    (kept, dropped)
 }
 
 /// A URL is alive when the origin answered it at all. 401/403/429 are live

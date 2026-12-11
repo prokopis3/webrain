@@ -82,6 +82,12 @@ pub fn visible_text_len(html: &str) -> usize {
 /// crawl row built from HTTP should read the same way, or the page `<title>`
 /// leaks into the first line of every extracted page.
 pub fn body_text(html: &str) -> String {
+    visible_text(body_inner(html))
+}
+
+/// Inner HTML of `<body>…</body>` (or the whole document when there is no body
+/// tag). Shared by `body_text` and `main_text` so both read the same region.
+fn body_inner(html: &str) -> &str {
     let l = html.to_ascii_lowercase();
     if let Some(i) = l.find("<body") {
         if let Some(open) = l[i..].find('>').map(|x| i + x + 1) {
@@ -89,10 +95,165 @@ pub fn body_text(html: &str) -> String {
                 .find("</body")
                 .map(|x| open + x)
                 .unwrap_or(html.len());
-            return visible_text(&html[open..end]);
+            return &html[open..end];
         }
     }
-    visible_text(html)
+    html
+}
+
+/// Main content text: boilerplate elements dropped, then the densest
+/// paragraph-ish block kept.
+///
+/// A crawl row's `content` is what a model reads, and nav/footer/sidebar text is
+/// noise that also poisons near-duplicate detection. This is a simplified
+/// Readability (no class/id weights, no sibling merging), kept conservative: when
+/// the best block holds less than a quarter of the visible text — an index or
+/// list page with no dominant article — the whole scrubbed body is returned.
+///
+/// shortcut: no <a> density tuning per tag beyond a flat penalty; upgrade when a
+/// labelled fixture set exists to calibrate thresholds.
+pub fn main_text(html: &str) -> String {
+    const BOILERPLATE: &[&str] = &[
+        "nav", "footer", "aside", "header", "form", "button", "svg", "iframe", "template",
+    ];
+    let scrubbed = strip_elements(body_inner(html), BOILERPLATE);
+    let total = visible_text(&scrubbed);
+    if total.is_empty() {
+        return total;
+    }
+    let mut best = String::new();
+    let mut best_score = 0.0f32;
+    for tag in [
+        "article",
+        "main",
+        "section",
+        "div",
+        "p",
+        "pre",
+        "blockquote",
+        "td",
+    ] {
+        for (start, end) in element_inner_ranges(&scrubbed, tag) {
+            let inner = &scrubbed[start..end];
+            let text = visible_text(inner);
+            let len = text.chars().count();
+            if len < 40 {
+                continue;
+            }
+            let density = link_text_len(inner) as f32 / len as f32;
+            let commas = text.matches(',').count().min(10) as f32;
+            let score = (1.0 + commas + (len as f32 / 100.0).min(3.0)) * (1.0 - density).max(0.05);
+            if score > best_score {
+                best_score = score;
+                best = text;
+            }
+        }
+    }
+    if best.chars().count() * 4 >= total.chars().count() {
+        best
+    } else {
+        total
+    }
+}
+
+/// Remove whole elements (with nested copies) from an HTML string, matching tag
+/// names case-insensitively. String-based because `body_text`/`visible_text`
+/// already are, and this must stay cheap (one crawl page per call).
+fn strip_elements(html: &str, names: &[&str]) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut i = 0usize;
+    while i < html.len() {
+        if let Some((_, open_end, name)) = tag_at(html, i) {
+            if names.contains(&name.as_str()) {
+                if let Some(close_start) = matching_close(html, open_end, &name) {
+                    i = close_start;
+                    continue;
+                }
+            }
+            out.push_str(&html[i..open_end]);
+            i = open_end;
+            continue;
+        }
+        let ch = html[i..].chars().next().unwrap_or(' ');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+/// Sum of visible text inside every `<a>` element of `html`, for link density.
+fn link_text_len(html: &str) -> usize {
+    let mut total = 0usize;
+    for (start, end) in element_inner_ranges(html, "a") {
+        total += visible_text(&html[start..end]).chars().count();
+    }
+    total
+}
+
+/// Byte range of the inner HTML of every `<tag>` element (matching close aware).
+fn element_inner_ranges(html: &str, tag: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while i < html.len() {
+        let Some((open_start, open_end, name)) = tag_at(html, i) else {
+            i += html[i..].chars().next().map(char::len_utf8).unwrap_or(1);
+            continue;
+        };
+        if name == tag
+            && !html[open_start..open_end]
+                .trim_start_matches('<')
+                .starts_with('/')
+            && let Some(close_start) = matching_close(html, open_end, tag)
+        {
+            out.push((open_end, close_start));
+            i = close_start;
+            continue;
+        }
+        i = open_end;
+    }
+    out
+}
+
+/// Parse the tag starting at `i` (must be `<`). Returns (start, end-after-`>`,
+/// lowercase name). Comments and doctypes yield an empty name.
+fn tag_at(html: &str, i: usize) -> Option<(usize, usize, String)> {
+    if !html[i..].starts_with('<') {
+        return None;
+    }
+    let end = i + html[i..].find('>')? + 1;
+    let raw = &html[i + 1..end - 1];
+    let name = raw
+        .trim_start_matches('/')
+        .split(|c: char| c.is_whitespace() || c == '/')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    Some((i, end, name))
+}
+
+/// Start index of the `</tag>` that closes the element opened just before
+/// `from`, counting nested copies of the same tag.
+fn matching_close(html: &str, from: usize, tag: &str) -> Option<usize> {
+    let mut depth = 1usize;
+    let mut i = from;
+    while i < html.len() {
+        let Some((start, end, name)) = tag_at(html, i) else {
+            i += html[i..].chars().next().map(char::len_utf8).unwrap_or(1);
+            continue;
+        };
+        if name == tag {
+            if html[start..end].trim_start_matches('<').starts_with('/') {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(start);
+                }
+            } else if !html[start..end].trim_end_matches('>').ends_with('/') {
+                depth += 1;
+            }
+        }
+        i = end;
+    }
+    None
 }
 
 /// Is this HTTP body a JS shell the browser is needed for?
@@ -202,6 +363,30 @@ mod tests {
             "A real article body. ".repeat(200)
         );
         assert!(!needs_render(&prose));
+    }
+
+    /// Article pages keep the prose and drop nav/footer; an index page with no
+    /// dominant block falls back to the scrubbed body instead of losing rows.
+    #[test]
+    fn main_text_drops_chrome_and_falls_back_for_index_pages() {
+        let article = format!(
+            "<html><body><header><a href='/'>Home</a></header>\
+             <nav><a href='/x'>Products</a></nav>\
+             <article><h1>Title</h1><p>{}</p><p>{}</p></article>\
+             <footer>Privacy policy, terms</footer></body></html>",
+            "The first paragraph explains the topic in detail, with clauses, examples, and numbers, so it reads like prose. ".repeat(3),
+            "A second paragraph continues the explanation, adding context, caveats, and a conclusion. ".repeat(3)
+        );
+        let text = super::main_text(&article);
+        assert!(text.contains("first paragraph"), "{text}");
+        assert!(!text.contains("Privacy"), "footer kept: {text}");
+        assert!(!text.contains("Products"), "nav kept: {text}");
+
+        let index = "<html><body><main><ul><li><a href='/a'>Alpha</a></li>\
+                     <li><a href='/b'>Beta</a></li></ul></main><footer>Privacy</footer></body></html>";
+        let text = super::main_text(index);
+        assert!(text.contains("Alpha") && text.contains("Beta"), "{text}");
+        assert!(!text.contains("Privacy"), "footer kept: {text}");
     }
 
     #[test]

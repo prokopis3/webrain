@@ -102,6 +102,19 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Fixed
 
+- **crawl**: the HTTP crawl's `content` is the article now, not the chrome. A
+  simplified Readability pass drops `nav`/`footer`/`aside`/`header`/`form`/
+  `button` (and SVG/iframe/template), keeps the densest paragraph-ish block when
+  it holds >=25% of the visible text, and falls back to the scrubbed body for an
+  index page with no dominant block (so no rows are lost). Nav/footer text also
+  stopped poisoning near-duplicate detection.
+- **extract**: `mode=jsonld` now returns schema.org microdata (`[itemscope]`/
+  `[itemprop]`) alongside JSON-LD blocks — the tool name and docs promised both
+  while only the `<script>` blocks were read. `mode=schema` accepts
+  `dedupe_rows` to drop near-duplicate rows (SimHash, 3-bit radius) and report
+  `duplicates`. Autoschema candidates now carry a `rich` count (repeats with
+  >=2 leaf texts) and rank it above raw repetition, so a product container beats
+  list chrome.
 - **tabs**: a proxy switch closes the replaced tabs instead of orphaning live
   targets the tab budget no longer counted; `webrain_tab list` reports the
   committed URL (navigation used to leave it at `about:blank`); a crashed/closed
