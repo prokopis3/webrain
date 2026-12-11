@@ -920,6 +920,11 @@ pub struct CdpBackend {
     /// callers could both see an empty `tabs` map and each attach a separate
     /// page target (silently creating a second tab and repointing `active`).
     attach: Arc<Mutex<()>>,
+    /// Browser context this backend's cookie jar belongs to. None = the default
+    /// (unproxied) context. `create_proxied_context` sets it: a proxied session
+    /// has its own jar, so a browser-level `Storage.setCookies` must name the
+    /// context or the import lands where that session's tab cannot see it.
+    browser_context: Arc<Mutex<Option<String>>>,
     /// Latched once the socket is proven dead (writer or reader task exited).
     /// The socket is split and owned by those tasks, so this backend can never
     /// recover — it must be dropped and reconnected. Recording that HERE is what
@@ -1443,6 +1448,7 @@ impl CdpBackend {
             init_scripts: Arc::new(Mutex::new(Vec::new())),
             no_stealth: Arc::new(AtomicBool::new(false)),
             attach: Arc::new(Mutex::new(())),
+            browser_context: Arc::new(Mutex::new(None)),
             dead: Arc::new(AtomicBool::new(false)),
             single_target: Arc::new(AtomicU8::new(0)),
             batch_tabs: Arc::new(AtomicUsize::new(0)),
@@ -1574,6 +1580,7 @@ impl CdpBackend {
             init_scripts: Arc::new(Mutex::new(Vec::new())),
             no_stealth: Arc::new(AtomicBool::new(false)),
             attach: Arc::new(Mutex::new(())),
+            browser_context: Arc::new(Mutex::new(None)),
             dead: Arc::new(AtomicBool::new(false)),
             single_target: Arc::new(AtomicU8::new(0)),
             batch_tabs: Arc::new(AtomicUsize::new(0)),
@@ -1605,12 +1612,15 @@ impl CdpBackend {
     ///
     /// `Network.getCookies` is deprecated and returns empty on recent Chrome
     /// page sessions, so prefer browser-level `Storage.getCookies` first and
-    /// fall back to Network on the active page session.
+    /// fall back to Network on the active page session. On a proxied session the
+    /// tracked context id keeps the read in the same jar the tabs use.
     pub async fn cookies(&self) -> anyhow::Result<Vec<Value>> {
-        if let Ok(r) = self
-            .send_cmd_with(None, "Storage.getCookies", json!({}))
-            .await
-        {
+        let ctx = self.browser_context.lock().await.clone();
+        let mut params = json!({});
+        if let Some(c) = ctx.as_deref() {
+            params["browserContextId"] = json!(c);
+        }
+        if let Ok(r) = self.send_cmd_with(None, "Storage.getCookies", params).await {
             let c = r["cookies"].as_array().cloned().unwrap_or_default();
             if !c.is_empty() {
                 return Ok(c);
@@ -1620,14 +1630,60 @@ impl CdpBackend {
         Ok(r["cookies"].as_array().cloned().unwrap_or_default())
     }
 
-    /// Set cookies (Network.setCookies) — cross-browser session migration:
-    /// log in in Chrome, export via `cookies()`, import into obscura/lightpanda
-    /// with this. Only the fields setCookies accepts are forwarded.
+    /// Set cookies — the ONE write path for every cookie import (MCP
+    /// `webrain_setcookies`, `restore_state`, CLI `setcookies`).
+    ///
+    /// `Storage.setCookies` first: it is browser-scoped, so it works before any
+    /// page is attached, and it takes the `browserContextId` a proxied session's
+    /// jar lives in. `Network` is a PAGE domain — sending `Network.setCookies`
+    /// browser-level (what happened with no tab) answered
+    /// `-32601 'Network.setCookies' wasn't found`, which is the bug this closes.
+    /// Engines that do not implement the Storage command (obscura/lightpanda)
+    /// fall back to the page-scoped command after attaching one page.
     pub async fn set_cookies(&self, cookies: &[Value]) -> anyhow::Result<()> {
         let clean: Vec<Value> = cookies.iter().map(Self::cookie_param).collect();
-        self.send_cmd("Network.setCookies", json!({ "cookies": clean }))
-            .await?;
-        Ok(())
+        let ctx = self.browser_context.lock().await.clone();
+        match self
+            .send_cmd_with(
+                None,
+                "Storage.setCookies",
+                Self::cookies_params(&clean, ctx.as_deref()),
+            )
+            .await
+        {
+            Ok(_) => Ok(()),
+            // Only an unknown METHOD means "this engine wants the page-scoped
+            // command"; any other failure is a real error and must not be retried
+            // through a path that hides it.
+            Err(e) if !Self::is_method_missing(&e) => Err(e),
+            Err(_) => {
+                // Network needs a page session, so attach one first. The tab of a
+                // proxied session is created inside its context, so the page-scoped
+                // write still lands in the right jar.
+                self.ensure_page_attached().await?;
+                self.send_cmd("Network.setCookies", Self::cookies_params(&clean, None))
+                    .await?;
+                Ok(())
+            }
+        }
+    }
+
+    /// `Storage.setCookies`/`getCookies` params: the cookies plus the context
+    /// id when this backend has one. The page-scoped `Network` command takes no
+    /// context id (the attached tab already names it), so callers pass `None`.
+    fn cookies_params(cookies: &[Value], browser_context: Option<&str>) -> Value {
+        let mut params = json!({ "cookies": cookies });
+        if let Some(ctx) = browser_context {
+            params["browserContextId"] = json!(ctx);
+        }
+        params
+    }
+
+    /// Did the browser reject the COMMAND (unknown method) rather than its
+    /// arguments? `-32601` is CDP's "method not found".
+    fn is_method_missing(err: &anyhow::Error) -> bool {
+        let msg = err.to_string();
+        msg.contains("-32601") || msg.contains("wasn't found") || msg.contains("was not found")
     }
 
     /// The `Network.setCookies` fields for one exported cookie. `partitionKey` is
@@ -1911,6 +1967,9 @@ impl CdpBackend {
                 "engine has no per-context proxy (Target.createBrowserContext returned no browserContextId)"
             );
         }
+        // Track it BEFORE creating the tab: a cookie import that races the tab is
+        // still a jar write, and it must go to THIS context, not the default one.
+        *self.browser_context.lock().await = Some(ctx_id.clone());
         let t = self
             .send_cmd_with(
                 None,
@@ -1989,6 +2048,12 @@ impl CdpBackend {
 
     /// Dispose a context created by `create_proxied_context`, closing its tabs.
     pub async fn dispose_browser_context(&self, context_id: &str) -> anyhow::Result<()> {
+        {
+            let mut tracked = self.browser_context.lock().await;
+            if tracked.as_deref() == Some(context_id) {
+                *tracked = None;
+            }
+        }
         self.send_cmd_with(
             None,
             "Target.disposeBrowserContext",
@@ -5400,6 +5465,35 @@ mod tests {
         assert_eq!(param["name"], "a");
     }
 
+    /// The import is browser-scoped (`Storage`, works with zero tabs) and names
+    /// the proxied session's context; only an unknown METHOD may fall back to the
+    /// page-scoped command. Sending `Network.setCookies` browser-level is the
+    /// `-32601 'Network.setCookies' wasn't found` this fix closes.
+    #[test]
+    fn cookie_import_is_browser_scoped_and_context_aware() {
+        let cookies = vec![json!({"name": "a", "value": "v", "domain": "x"})];
+        let default = super::CdpBackend::cookies_params(&cookies, None);
+        assert!(
+            default.get("browserContextId").is_none(),
+            "the default context must not be named explicitly: {default}"
+        );
+        let proxied = super::CdpBackend::cookies_params(&cookies, Some("ctx-7"));
+        assert_eq!(proxied["browserContextId"], "ctx-7");
+
+        assert!(super::CdpBackend::is_method_missing(&anyhow::anyhow!(
+            "CDP error [Storage.setCookies]: {{\"code\":-32601,\"message\":\"'Storage.setCookies' wasn't found\"}}"
+        )));
+        assert!(
+            !super::CdpBackend::is_method_missing(&anyhow::anyhow!(
+                "CDP error [Storage.setCookies]: {{\"code\":-32000,\"message\":\"Database error\"}}"
+            )),
+            "a real failure must not be retried page-scoped"
+        );
+        assert!(!super::CdpBackend::is_method_missing(&anyhow::anyhow!(
+            "CDP command Storage.setCookies timed out after 30s"
+        )));
+    }
+
     /// An unsolved captcha widget is not a cleared block: the old predicate said
     /// "cleared" on any page that was not `/sorry`, so login submitted an empty
     /// token and then blamed the credentials.
@@ -5611,6 +5705,83 @@ mod tests {
             }
         });
         (addr, stop)
+    }
+
+    /// Live: a cookie import must succeed on a FRESH connection with no page
+    /// attached (the `restore_state` / `setcookies`-before-navigation case), and
+    /// the page attached afterwards must see the jar. Before the fix the import
+    /// answered `-32601 'Network.setCookies' wasn't found`.
+    /// Run manually: `$env:CDP_URL="http://127.0.0.1:9222"; cargo test -p
+    /// webrain-core --lib -- --ignored live_cookie_import_needs_no_page_session`.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs a real Chrome at CDP_URL"]
+    async fn live_cookie_import_needs_no_page_session() {
+        let cdp = std::env::var("CDP_URL").unwrap_or_else(|_| "http://127.0.0.1:9222".into());
+        let b = super::CdpBackend::connect_with_url(&cdp)
+            .await
+            .expect("connect to CDP_URL");
+        assert!(
+            b.tabs.lock().await.is_empty(),
+            "a fresh connection has no page attached — that is the case under test"
+        );
+        assert!(b.browser_context.lock().await.is_none(), "default context");
+        b.set_cookies(&[json!({
+            "name": "wb_probe", "value": "1", "domain": "127.0.0.1", "path": "/"
+        })])
+        .await
+        .expect("a no-page import must not hit -32601");
+        let jar = b.cookies().await.expect("readback");
+        assert!(
+            jar.iter().any(|c| c["name"] == "wb_probe"),
+            "imported cookie missing from the jar: {jar:?}"
+        );
+    }
+
+    /// Live: an import on a proxied session must land in THAT session's context
+    /// jar, not the default one. The proxy points at a dead port on purpose —
+    /// the context (and its jar) is created regardless, and nothing navigates.
+    /// Run manually: `$env:CDP_URL="http://127.0.0.1:9222"; cargo test -p
+    /// webrain-core --lib -- --ignored live_cookie_import_lands_in_the_proxied_context`.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs a real Chrome at CDP_URL"]
+    async fn live_cookie_import_lands_in_the_proxied_context() {
+        let cdp = std::env::var("CDP_URL").unwrap_or_else(|_| "http://127.0.0.1:9222".into());
+        let b = super::CdpBackend::connect_with_url(&cdp)
+            .await
+            .expect("connect to CDP_URL");
+        // Port 9 (discard) is never a working proxy, but the context is real.
+        let ctx = b
+            .create_proxied_context("http://127.0.0.1:9")
+            .await
+            .expect("create a proxied context");
+        b.set_cookies(&[json!({
+            "name": "wb_ctx_probe", "value": "1", "domain": "example.test", "path": "/"
+        })])
+        .await
+        .expect("import must go to the tracked context");
+        let in_ctx = b
+            .send_cmd_with(None, "Storage.getCookies", json!({"browserContextId": ctx}))
+            .await
+            .expect("read the context jar");
+        assert!(
+            in_ctx["cookies"]
+                .as_array()
+                .map(|c| c.iter().any(|c| c["name"] == "wb_ctx_probe"))
+                .unwrap_or(false),
+            "context jar = {in_ctx}"
+        );
+        let default = b
+            .send_cmd_with(None, "Storage.getCookies", json!({}))
+            .await
+            .expect("read the default jar");
+        assert!(
+            !default["cookies"]
+                .as_array()
+                .map(|c| c.iter().any(|c| c["name"] == "wb_ctx_probe"))
+                .unwrap_or(false),
+            "the default jar must not receive a proxied session's cookie: {default}"
+        );
+        let _ = b.dispose_browser_context(&ctx).await;
     }
 
     /// Live: a redirect must be visible as the committed URL, not the request.
@@ -6081,6 +6252,7 @@ r.querySelector('#inner').addEventListener('click', () => { document.title = 'CL
             init_scripts: Default::default(),
             no_stealth: Default::default(),
             attach: Default::default(),
+            browser_context: Default::default(),
             dead: Default::default(),
             single_target: Default::default(),
             batch_tabs: Default::default(),

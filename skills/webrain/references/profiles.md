@@ -76,11 +76,14 @@ they are, when to create vs reuse, and how they carry authentication.
    classic false positive.
 6. Alternative portable state: `webrain_session(op=save_state)` /
    `webrain_session(op=restore_state)` (cookies + localStorage JSON per profile).
-   On obscura this path does NOT work: `restore_state` calls `Network.setCookies`,
-   which obscura does not implement (`-32601 'Network.setCookies' wasn't found`),
-   and when it does succeed against a `cdp_url` it fills *that* connection's jar,
-   not the navigating session's (measured: `cookies_restored: 86`, navigating
-   session still 403). Use `op=setcookies` with `session_id` instead.
+   The import is **browser-scoped** (`Storage.setCookies`): it works before any
+   page is attached, and on a proxied session it fills that session's browser
+   context instead of the default jar. Engines that do not implement the Storage
+   command (obscura/lightpanda) fall back to page-scoped `Network.setCookies`
+   after one page is attached — no `-32601` on either path. It still fills the
+   jar of the connection it ran on, not another session's (measured 2026-11-21:
+   `cookies_restored: 86` on one connection, navigating session on another still
+   403) — use `op=setcookies` with `session_id` when they differ.
 
 ⚠️ **Clearance import is a best-effort transfer.** An anti-bot token
 (`cf_clearance`, DataDome, `_abck`) is bound to the minting browser's TLS/JA4

@@ -333,6 +333,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Cookie import works with no page attached, and into a proxied session's context.**
+  `webrain_setcookies` / `restore_state` / `webrain setcookies` answered
+  `CDP error [Network.setCookies]: -32601 'Network.setCookies' wasn't found` whenever the
+  connection had no page yet (a fresh `restore_state`, an import before the first navigation):
+  `Network` is a page-target domain, and `set_cookies` sent it browser-level. The write now goes
+  through browser-scoped `Storage.setCookies` first (works at zero tabs, takes the proxied
+  session's `browserContextId`), falling back to page-scoped `Network.setCookies` — after
+  attaching one page — only when the engine rejects the Storage command as an unknown method
+  (obscura/lightpanda). The backend tracks the context `create_proxied_context` built, so a
+  proxied session's import lands in *its* jar and the readback reads the same jar. Verified live:
+  no-tab import `ok` (was `-32601`), a 403→200 pair after importing an auth cookie, and a
+  proxied-context import present in that context and absent from the default one.
 - **An `http_only` crawl now respects `concurrency`.** The HTTP crawl was one
   serial loop, so `concurrency` (default 4) silently did nothing on the fast
   browserless path. It now keeps `concurrency` fetches in flight in a sliding
