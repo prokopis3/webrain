@@ -190,7 +190,8 @@ a writable `agent_helpers.js`, a skill, and one tool is the closest analogue to
 Browser Harness without Python. **Decision: do not build it now.** The measured
 cost/benefit does not clear the bar:
 
-- The current release binary is **27.9 MB**. Independent probes measured
+- The local default-feature release build is **27.9 MB**. Independent probes
+  measured
   **`rquickjs` at 1.5 MB artifact / 3.5 MB RSS** and **Boa at 10.6 MB / 10.7 MB**
   (Runx's deterministic-engine ADR). `rquickjs` is the cheaper option, but it is
   a C engine: its build enters the release matrix (Linux/macOS/Windows/musl) and
@@ -331,7 +332,7 @@ not a capability claim.
 | Candidate | Artifact | Probe RSS | Build/target cost | Verdict |
 |---|---:|---:|---|---|
 | `rquickjs` (QuickJS) | **1.5 MB** | **3.5 MB** | C toolchain on every release target (musl/Windows/macOS) | Cheapest engine, but cross-target risk |
-| `boa_engine` | **10.6 MB** | **10.7 MB** | pure Rust, no C step | +38 % on the current 27.9 MB release; slower probe |
+| `boa_engine` | **10.6 MB** | **10.7 MB** | pure Rust, no C step | +38 % on the local 27.9 MB release; slower probe |
 | No engine: JSON steps + `webrain_cdp` + CLI skill | 0 MB | 0 | none | Covers composition via shell/CLI; no in-process loop |
 
 The probes are from an independent deterministic-engine ADR (not webrain). The
