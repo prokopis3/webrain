@@ -32,7 +32,7 @@ WebSocket to the engine); a handful of tools skip the browser entirely.
 | Tool (selector) | Selector values (→ legacy arm) | Browser? |
 |---|---|---|
 | `webrain_navigate` | navigate · page state + challenge detection | ✅ CDP |
-| `webrain_observe` (`what=…`) | state · a11y · semantic · html · images · assets (every link internal+external+non-http, images incl. CSS `background-image`, video sources+embeds in one pass; `only`+`max`) · console · flatten · fit · clean · screenshot (`format`+`quality`) · pixel (`tiles_dir`) · page_info · annotate · media | ✅ CDP |
+| `webrain_observe` (`what=…`) | state · a11y · semantic · html · images · assets (every link internal+external+non-http, images incl. CSS `background-image`, video sources+embeds in one pass; `only`+`max`) · console · flatten · fit · clean · screenshot (`format`+`quality`) · pixel (`tiles_dir`, `format`+`quality`) · page_info · annotate · media | ✅ CDP |
 | `webrain_network` (`op=…`) | log (arm capture, optional `url`+`wait_ms` → every request with id/method/type/status/mime/bytes/ms) · request (`id` → that response body) · requests (last log) · har (HAR 1.2) · clear | ✅ CDP |
 | `webrain_interact` (`action=…`) | click · click_coords · hold · drag · drag_path · type · press · scroll · nav · tab · select · hover · check · dialog · wait · upload · dismiss_overlays · add_init_script | ✅ CDP |
 | `webrain_extract` (`mode=…`) | schema · regex · jsonld · table · autoschema · bm25 | ✅ CDP (in-page, zero-LLM) |
@@ -209,6 +209,14 @@ identical pixels), and **avif at speed 6 is not smaller than webp** — its
 advantage needs a much slower encode. Use `webp` unless a client needs a
 specific type. The reply reports `format` (what was actually produced) and
 `requested_format`, so a silent fallback is visible.
+
+**Tiles accept the same `format`/`quality`.** `what=pixel` previously ignored it
+and always returned PNG; a cropped tile is re-encoded in-process, so its bytes
+never match a screenshot of the same rect. Measured on one 360×381 crop: png
+145,408 B, lossless webp 130,896 B (90%), jpeg q75 26,781 B (18%). Lossless webp
+keeps colour and edge fidelity (masks, OCR, curve tracing); jpeg is the size win
+at the cost of sharpness. `avif` remains screenshot-only and is an error for
+tiles rather than a silent PNG.
 
 The reply also lands the image as an MCP `image` content block next to the JSON,
 so a client that renders images shows it directly instead of handing the model a

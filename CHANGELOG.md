@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`observe{what:"pixel"}` honours `format`/`quality`.** Tiles were hard-wired to PNG: `format`
+  was documented as screenshot-only because a *cropped* tile has to be re-encoded in-process (CDP's
+  `Page.captureScreenshot` only encodes a capture it makes itself), and the payload field is still
+  named `png_b64`. `TileEngine` now carries format+quality, re-encodes each tile, writes the matching
+  extension and returns the requested bytes; `vision.rs` keeps PNG for the embedder path. Measured on
+  one 360×381 puzzle crop: png 145,408 B, lossless webp 130,896 B (90%), jpeg q75 26,781 B (18%) —
+  lossless webp preserves colour/edge fidelity for masks and OCR, jpeg is the size win but blurs.
+  `avif` stays screenshot-only and is now an explicit error for tiles rather than a silent PNG.
 - **`webrain_interact action=drag_path` — one trusted press-and-paint stroke.** Draw-the-curve
   CAPTCHAs (Baidu's `svcp_stk` gate) reject a two-point `drag`, separate strokes (each release
   resets the trace) and JS-dispatched events (`isTrusted` is not forgeable). `drag_path` takes
@@ -345,6 +353,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   proxied session's import lands in *its* jar and the readback reads the same jar. Verified live:
   no-tab import `ok` (was `-32601`), a 403→200 pair after importing an auth cookie, and a
   proxied-context import present in that context and absent from the default one.
+- **Curve-captcha guidance corrected against a measured Baidu pass.** Two claims in
+  `workflows/captcha-solve.md` were wrong and each cost a live retry: (1) "Verifying…" was described
+  as acceptance — it only means the stroke was *registered*, and a rejected stroke shows it too; the
+  widget's own redirect (`svcp_stk` on `/s?wd=…`, title `<query>_百度搜索`) is the sole truth.
+  (2) The pale/white start cap being `points[0]` is decisive, not cosmetic: the same 19 points at
+  `ms=200`, ordered from the far end, reached "Verifying" and were rejected; reversed to start at the
+  pale cap they redirected with a valid token first try. The section now also states that the guide is
+  an open self-crossing arc (angle-sorting the mask registers and fails), gives symptom-based triage
+  (never-started-on-cap / order / expired), records the capture default (`pixel`+`clip`+`webp`+
+  `tiles_dir`), the variant tell by canvas count (draw ≈ 5, slider ≈ 17) and the 0.23.0 build skew
+  (`drag_path`/`hold`/`frame_box` absent from the shipped binary). `clawhub` mirror synced.
 - **An `http_only` crawl now respects `concurrency`.** The HTTP crawl was one
   serial loop, so `concurrency` (default 4) silently did nothing on the fast
   browserless path. It now keeps `concurrency` fetches in flight in a sliding
