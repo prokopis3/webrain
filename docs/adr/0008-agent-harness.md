@@ -1,6 +1,8 @@
 # ADR-008: an agent-harness path for the 19-tool surface
 
 - **Status:** Proposed (draft PR, no code in this change)
+- **Revision:** 2026-12-11 — the four open questions are resolved in
+  [Resolved questions](#resolved-questions-2026-12-11); step 5 is deferred.
 - **Project:** webrain
 - **Date:** 2026-12-11
 - **Related:** ADR-002 (intent tool surface and central dispatch), ADR-003
@@ -101,12 +103,14 @@ hypothesis cheaply before committing to a large runtime.
 | C. Skill-first CLI harness (no new tool) | Reuses the CLI, tools, `@file.js`; zero prompt schemas for CLI agents; fastest | Only helps shell-capable agents; no persistent helper registry; still per-command | 2–3 days / low | **Start here** |
 | D. One MCP `webrain_exec` step program | One schema; one call per procedure; reuses `call_tool`; opt-in | JSON steps cannot express loops/conditionals; still a DSL | 1–2 weeks / medium | **Next** |
 | E. `webrain_cdp` raw escape hatch | Real CDP freedom; covers the long tail | Security/approval burden; per-call, not code | 3–5 days / medium-high | **After D** |
-| F. Embedded JS runtime + editable helpers | Closest to Browser Harness; true code mode; no Python | New dependency (`rquickjs`/`boa`), sandbox, async CDP bindings, long tail | 4–6 weeks / high | **Only if E/D metrics justify** |
+| F. Embedded JS runtime + editable helpers | Closest to Browser Harness; true code mode; no Python | +1.5 MB (`rquickjs`) or +10.6 MB (`boa`) artifact in measured probes, async CDP bindings, sandbox, cross-target C builds for `rquickjs` | 4–6 weeks / high | **Deferred — see Q3; only a feature-gated `rquickjs` if step 6 demands it** |
 | G. Replace MCP with CLI-only | Simplest harness story | Breaks MCP clients; loses webrain's main distribution | Large / high | Reject |
 
-**Decision:** pursue **C → D → E → (F if measured)**. Do not remove or rename the
-19 tools. Additions are opt-in (`WEBRAIN_MCP_MODE=exec` or a preset) and share the
-same dispatcher. Nothing in this ADR ships code; each step is its own PR.
+**Decision:** pursue **C → D → E**. F is explicitly deferred until the step-6
+evidence shows a long-tail task that CLI + `webrain_exec` + `webrain_cdp` cannot
+express. Do not remove or rename the 19 tools. Additions are opt-in
+(`WEBRAIN_MCP_MODE=exec` or a preset) and share the same dispatcher. Nothing in
+this ADR ships code; each step is its own PR.
 
 ## The plan, smallest first
 
@@ -148,6 +152,11 @@ one result row per step, existing response budget applied. Reuse
 - Page JS via `{op:"eval", args:{js:"@file.js"}}`; the step program cannot loop or
   branch — that is intentional (D is not F).
 - Errors are per-step and never lost; a failed step stops the program by default.
+- **Session:** the whole program runs on the call's routed backend — the
+  `Mcp-Session-Id` header session, or the top-level `session_id` argument. A
+  `session_id` inside a step is rejected (no mid-program backend switch). Steps
+  therefore share tabs and cookies by design; isolation is per transport session,
+  not per step (Q1).
 
 **Acceptance:** 20-task experiment (below) shows ≥30 % prompt-token reduction and
 non-inferior success with no more tool calls per task; the 19-tool mode still
@@ -156,29 +165,50 @@ worse menu; measure before investing further.
 
 ### Step 4 — `webrain_cdp`: one raw CDP method call (3–5 days)
 
-`{ method, params, session_id? }` exposed via MCP and `webrain cdp`, default-off,
-allowlist/denylist, redaction of secrets, approval + audit log. This is the
-long-tail escape hatch for cross-origin iframes, shadow DOM, network
-interception, and `Emulation.*` without adding tools per feature.
+`{ method, params }` exposed via MCP and `webrain cdp` — **default-off and not
+advertised** unless `WEBRAIN_CDP=1`. No separate install flag: the binary always
+contains the code, so an install-time switch is not a security boundary; the
+boundary is whether the tool is reachable and routed. Enforce a method
+allowlist/denylist (deny `Browser.close`, `Browser.crash`, process/OS-level and
+unknown experimental domains by default), redact secrets in the reply, write an
+audit line, and keep the HTTP transport loopback-only. This is the long-tail
+escape hatch for cross-origin iframes, shadow DOM, network interception, and
+`Emulation.*` without adding a tool per feature.
 
 **Acceptance:** a documented real task that the 19 tools cannot do (e.g.
 cross-origin iframe click, `Network.setBlockedURLs`) works; dangerous methods are
 denied with a clear error; a security review signs off. **Risk:** raw CDP can
-exfiltrate page state; treat it like `run_shell`, not like `navigate`.
+read cookies and execute script — treat it like `run_shell`, not like `navigate`.
+The server cannot enforce the host's per-call consent; `WEBRAIN_CDP=1` plus the
+hidden tool is the operator's opt-in, and the host agent remains responsible for
+approval (Q2).
 
-### Step 5 — Full code harness (4–6 weeks, conditional)
+### Step 5 — Full code harness (deferred; not funded by this ADR)
 
-An embedded JS runtime (evaluate `rquickjs` vs `boa`) with async bindings
-(`cdp`, `page`, `tabs`, `waitFor`), a writable `agent_helpers.js`, a skill, and
-one tool. This is the real Browser Harness analogue without Python. It only
-starts if steps 3–4 show the same token/composition benefit on webrain tasks.
+An embedded JS runtime with async bindings (`cdp`, `page`, `tabs`, `waitFor`),
+a writable `agent_helpers.js`, a skill, and one tool is the closest analogue to
+Browser Harness without Python. **Decision: do not build it now.** The measured
+cost/benefit does not clear the bar:
 
-**Acceptance:** the Browser-Harness-style task set (upload, iframe, shadow DOM,
-network interception) passes with persisted helpers; sandbox/timeouts and a
-security review are in place; no Python dependency. **Risk:** highest
-maintenance and attack surface in this list.
+- The current release binary is **27.9 MB**. Independent probes measured
+  **`rquickjs` at 1.5 MB artifact / 3.5 MB RSS** and **Boa at 10.6 MB / 10.7 MB**
+  (Runx's deterministic-engine ADR). `rquickjs` is the cheaper option, but it is
+  a C engine: its build enters the release matrix (Linux/macOS/Windows/musl) and
+  needs a C toolchain per target. Boa is pure Rust but adds ~38 % to this binary
+  and was slower in the same probe.
+- The capability gap over `webrain_exec` + `webrain_cdp` is **loops, branching and
+  local state**. Shell-capable agents already get those from the step-2 skill and
+  the CLI; MCP-only clients get them only if they adopt the new tool anyway.
+- The security surface is the largest in this ADR: an in-process interpreter
+  holding a live CDP connection with cookies and sessions.
 
-### Step 6 — Measure and decide (3–5 days, gates 3–6)
+**Re-open criteria:** step-6 shows a long-tail task that cannot be expressed by
+the CLI skill, `webrain_exec` or `webrain_cdp`; the operator accepts a
+feature-gated `rquickjs` (never Boa) with a separate `webrain-js` feature,
+explicit time/memory limits and a sandbox review. Until then this step is a
+non-goal (Q3).
+
+### Step 6 — Measure and decide (3–5 days, gates 3–5)
 
 Experiment, not vibes:
 
@@ -188,11 +218,15 @@ Experiment, not vibes:
   skill. 3 repetitions per task, paired by task.
 - **Metrics:** input tokens per solved task, tool calls, success, wall time, cost.
 - **Decision rule:** adopt D by default if tokens drop ≥30 % and success is
-  non-inferior (paired CI); proceed to E if the long-tail tasks still fail; stop
-  at C if neither holds.
+  non-inferior (paired CI); add E to the default surface if the long-tail tasks
+  still fail; stop at C if neither holds. Re-open F only under the criteria above.
 
-Publish the raw JSON under `docs/benchmarks/` and link it from the PR, the way the
-harness-bakeoff JSON is published.
+**CI policy:** the merge-blocking suite uses a **hermetic subset** (5 tasks) served
+by a local fixture server plus committed HTML/HAR snapshots with provenance. No
+PR check touches a third-party site. The full 20-task run is manual/nightly, gated
+by `WEBRAIN_LIVE_BENCH=1`, restricted to an allowlist of public pages, robots-
+respecting and rate-limited, with no login, PII or CAPTCHA. Publish the raw JSON
+under `docs/benchmarks/` and link it from the PR (Q4).
 
 ## Success metrics
 
@@ -202,17 +236,20 @@ harness-bakeoff JSON is published.
 | Tool calls per multi-step task | measured in step 6 | −30 % |
 | Task success | current 19 tools | non-inferior (paired CI) |
 | p95 wall time | measured | no worse than +10 % |
-| Security findings | — | none unresolved before step 4/5 merge |
+| Security findings | — | none unresolved before step 4 merge |
 
 ## Consequences
 
 **Positive:** a measured, reversible route to composition; no big-bang MCP
 rewrite; the 19 tools remain for existing clients; the skill layer ships
-immediately; the prompt drift is fixed regardless.
+immediately; the prompt drift is fixed regardless; the session and CDP decisions
+are checkable against the current router rather than invented.
 
 **Negative / risks:** `webrain_exec` may not beat the menu on token cost; raw CDP
-and embedded code are security-sensitive; two surfaces (classic + exec) must be
-documented and tested; effort estimates are engineering estimates, not
+is shell-equivalent and must stay default-off; two surfaces (classic + exec) must
+be documented and tested; **step 5 is deferred, so MCP-only clients get
+composition but not an in-process code loop** — shell-capable agents get the loop
+from the CLI skill instead; effort estimates are engineering estimates, not
 commitments; the agent loop remains external (Copilot SDK), so loop-level gains
 like Browser Harness's +4.6 cannot be claimed without replacing the loop — out of
 scope.
@@ -221,19 +258,117 @@ scope.
 
 - Removing the 19 tools or changing their semantics.
 - Python in the codebase (AGENTS.md rule 3).
+- An embedded JS engine in this plan (step 5 is deferred; Q3).
+- Third-party live sites in merge-blocking CI (Q4).
 - Cloud browser provisioning, recordings/video, or tab ownership in this plan.
 - Custom-model fine-tuning or a Browser Use-style cloud benchmark.
 - Replacing `webrain chat`'s Copilot runtime.
 
-## Open questions
 
-1. Should `webrain_exec` steps share one browser session by default, and what is
-   the isolation story for parallel agents?
-2. Is `webrain_cdp` acceptable as a default-off tool, or does it require a
-   separate install flag?
-3. For step 5, is an embedded JS engine worth the binary size versus a
-   JSON-step DSL plus `webrain_cdp`?
-4. Which benchmark tasks are allowed to hit real third-party sites in CI?
+## Resolved questions (2026-12-11)
+
+### Q1 — Should `webrain_exec` steps share one session, and how are parallel agents isolated?
+
+**Decision: one session per exec call, inherited from the transport route;
+`session_id` inside a step is rejected. Isolation is per MCP transport session,
+not per step.**
+
+Evidence from the current router (`webrain-mcp/src/lib.rs`):
+
+- HTTP sessions are 128-bit random bearer ids (`new_session_id`), and each
+  `SessionMeta` owns exactly **one `CdpBackend`** (tabs, cookies, profile). A
+  non-management call routes to `arguments.session_id` first, then the
+  `Mcp-Session-Id` header, then `default` (`session_key_for`). An unknown id is
+  rejected with 404, never minted. `default` is created on demand for header-less
+  single-user clients.
+- stdio has **one connection and one backend**. `webrain_open_session` only
+  re-points that backend at another `cdp_url`; `list_sessions` always reports
+  `"stdio"`. Two agents on one stdio server therefore **share** the browser.
+
+Consequences for `webrain_exec`:
+
+| Situation | Isolation |
+|---|---|
+| HTTP, one `Mcp-Session-Id` per agent | Separate `CdpBackend` per agent (separate cookies/tabs); recommended for parallel agents |
+| HTTP, same session id shared by agents | Same browser, same tabs — intentional only for a single cooperating task |
+| stdio | One process per agent; otherwise shared. Documented, not enforced |
+| Per-step `session_id` | Rejected: a mid-program backend switch would make step order and cleanup ambiguous |
+
+Steps share tabs and cookies **by design** — a procedure often needs a tab it
+opened earlier. Tab ownership/handoff is not solved here (it stays a non-goal).
+The route is fixed before dispatch, so the implementation cannot accidentally
+switch backends mid-program.
+
+### Q2 — Is `webrain_cdp` acceptable as a default-off tool, or does it need a separate install flag?
+
+**Decision: default-off, hidden unless `WEBRAIN_CDP=1`; no install flag.** An
+install-time switch is not a security boundary because the code is compiled into
+every release; what matters is whether the tool is advertised and reachable. The
+operator's env is the opt-in, and the host agent owns per-call consent.
+
+Required controls (part of step 4, not later):
+
+- `list_tools` omits `webrain_cdp` unless `WEBRAIN_CDP=1`; `call_tool` also
+  refuses it when the flag is off (defence in depth, not just a hidden schema).
+- A method allowlist, not a blocklist alone: browse/read/DOM/network/emulation
+  methods are allowed; `Browser.close`, `Browser.crash`, process-level and
+  unknown experimental domains are denied by default; the deny rule wins.
+- Secret redaction in replies and an audit line (method, target, caller session,
+  outcome) on every call.
+- The HTTP transport is already loopback-only with Host/Origin checks; raw CDP
+  does not change that boundary.
+- Threat model: raw CDP is **shell-equivalent** (cookies, `Runtime.evaluate`,
+  network interception). Default-off is the safety property; per-call approval
+  is the client's responsibility because MCP has no universal consent primitive
+  in this deployment ([MCP security best practices](https://modelcontextprotocol.io/docs/2025-11-25/tutorials/security/security_best_practices.md)).
+
+### Q3 — Is an embedded JS engine worth its binary size versus the JSON-step DSL plus `webrain_cdp`?
+
+**Decision: no, not now. Step 5 is deferred; use `webrain_exec` + `webrain_cdp`
+and re-open only with the criteria in step 5.** This is a cost/benefit rejection,
+not a capability claim.
+
+| Candidate | Artifact | Probe RSS | Build/target cost | Verdict |
+|---|---:|---:|---|---|
+| `rquickjs` (QuickJS) | **1.5 MB** | **3.5 MB** | C toolchain on every release target (musl/Windows/macOS) | Cheapest engine, but cross-target risk |
+| `boa_engine` | **10.6 MB** | **10.7 MB** | pure Rust, no C step | +38 % on the current 27.9 MB release; slower probe |
+| No engine: JSON steps + `webrain_cdp` + CLI skill | 0 MB | 0 | none | Covers composition via shell/CLI; no in-process loop |
+
+The probes are from an independent deterministic-engine ADR (not webrain). The
+decision math is simple: the marginal capability is loops/branching, which
+shell-capable agents already have through the step-2 skill and CLI; an embedded
+engine adds a permanent language runtime, sandbox and release-matrix cost on top
+of the CDP surface. If step 6 proves the gap is real, use `rquickjs` behind a
+separate `webrain-js` Cargo feature — not Boa, and not in the default build.
+
+### Q4 — Which benchmark tasks may hit real third-party sites in CI?
+
+**Decision: none in merge-blocking CI. CI is hermetic; live sites are
+manual/nightly and opt-in.**
+
+- The repository already prefers local fixtures: 18 `TcpListener`-based tests and
+  only a handful of `#[ignore]` live tests (`live_*`, `needs a real Chrome`).
+  `skills/webrain/evals/` is a behavioural checklist, not a runner.
+- **CI subset (5 tasks):** served by a local fixture server plus committed
+  HTML/HAR snapshots with provenance (source URL, capture date, hash). Covers
+  static extract, pagination/batch, JS SPA, iframe/shadow DOM and a simulated
+  consent/challenge wall. No network, no auth, no PII.
+- **Full 20-task run:** `WEBRAIN_LIVE_BENCH=1`, manual or nightly, allowlisted
+  public pages, `robots.txt` respected, rate-limited, no login/PII/CAPTCHA. Each
+  result stores the URL + timestamp; drift is expected and reported, not hidden.
+- This keeps PR signal deterministic and avoids using third-party sites as an
+  unpaid, unstable test harness. The exact task list is frozen in the benchmark
+  PR, not in this ADR.
+
+### Residual open questions (non-blocking)
+
+- Tab ownership/handoff for parallel agents is still absent; per-session
+  isolation is the current answer, and it is enough for the planned steps.
+- Whether `webrain_exec` should ship as an MCP *mode* or a separate server
+  binary is an implementation choice for step 3 (mode keeps one dispatcher).
+- The step-6 task list is a product decision; the ADR fixes the constraints, not
+  the exact URLs.
+
 
 ## References
 
@@ -245,3 +380,10 @@ scope.
   [BU Bench bake-off JSON](https://browser-use.com/benchmarks/harness-bakeoff-2026-11.json)
 - [CodeAct: Executable Code Actions Elicit Better LLM Agents](https://arxiv.org/abs/2402.01030)
 - [Microsoft Agent Framework — Agent Harness](https://learn.microsoft.com/en-us/agent-framework/concepts/harness)
+- [MCP security best practices](https://modelcontextprotocol.io/docs/2025-11-25/tutorials/security/security_best_practices.md)
+- [Runx — deterministic module engine ADR](https://github.com/runxhq/runx/blob/bc91888fe1c4689e064214f8c0a464aed6c629c9/docs/architecture/deterministic-module-engine.md)
+  — the 1.5 MB `rquickjs` / 10.6 MB Boa probe numbers (independent, not webrain)
+- Current router: `webrain-mcp/src/lib.rs` (`SessionMeta`, `new_session_id`,
+  `session_key_for`, stdio session management); `webrain-mcp/src/tools.rs`
+  (`SESSION_ROUTED_TOOLS`, `keep_tools`, `js_arg`); CI:
+  `.github/workflows/ci.yml` and `.github/workflows/changelog-enforce.yml`
