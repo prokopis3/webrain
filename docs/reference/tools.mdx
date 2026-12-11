@@ -451,6 +451,8 @@ Crawl a website from a seed URL (BFS / DFS / BestFirst). `allow`/`deny` URL-rege
 
 Two link-discovery fast paths: `http_only:true` fetches each page with the pooled HTTP agent and parses `<a>/<area>` with `scraper` — no tab, no JS, no settle, and **no CDP connection at all** (it runs on a machine with no browser; `mode=sitemap` is browserless too). Use it for static sites and browserless link audits. `seed_from_sitemap:true` seeds the frontier from robots.txt/sitemap.xml (child sitemaps fetched in parallel; a docs subpath falls back to the origin's robots/sitemap) before BFS, so a site with a sitemap does not have to rediscover its own pages. `no_content:true` skips text extraction and returns links only. `render_if_needed:true` fetches every page over HTTP and renders only the bodies that are JS shells. Use the browser path (omit `http_only`) for JS-rendered pages; both paths use the shared `PAGE_LINKS_JS` extractor (resolved, deduped http(s) `<a>/<area>`, external links kept for the domain filters).
 
+`http_only` and `render_if_needed` run the HTTP crawler, which does not implement `crawldir`, `cache_dir` or `autothrottle`; those combinations are refused with an error instead of being silently ignored. A crawl reply is bounded: each page's text is capped at 3 000 chars (`content_truncated_pages`), and rows past `WEBRAIN_RESPONSE_BUDGET` (default 8 MB) lose their payload but keep `url`/`title`/`error` (`rows_truncated`, `bytes_returned`). Dedupe runs on the full text before either cap.
+
 The politeness knobs are per **origin**, not per crawl. `respect_robots:true` fetches each origin's robots.txt (cached per origin) and applies a real policy — `Allow`/`Disallow` on path+query with longest-match precedence (`Allow` wins a tie), `*` wildcards, a trailing `$` anchor — with `Crawl-delay`/`Request-rate` as a floor under `delay_ms`, never an override. `retry` (0–5) covers anti-bot **challenge** pages as well as load failures: 500 ms → 1 s → 2 s → 4 s, capped at 30 s, raised to the origin's `Retry-After` (delay-seconds or HTTP-date); a page still gated is recorded with `error: "challenge: <kind>"` instead of being parsed as content. `concurrency_per_domain` (0–32, default `0` = off) holds one host to N in-flight requests while `concurrency` still governs the worker count — a capped URL waits in the frontier and is picked up by the next free worker, never dropped, and DFS order is unchanged. `cache_dir` + `cache_ttl_secs` replay successful pages (title, text, links) from one JSON file per URL instead of fetching: no polite delay, no retry spent, failures never cached, and an expired entry is deleted so the refetch replaces it. The reply's `stats` explains the crawl rather than just counting it: `links_seen`, `links_offsite`, `links_filtered`, `links_robots`, `links_duplicate`, `challenged`, `retries`, `cache_hits`, `cache_misses` — the usual answer to "why only N pages?".
 </Accordion>
 
@@ -463,7 +465,10 @@ Auto-scroll the page to trigger infinite-scroll / load-more content. Returns `{s
 </Accordion>
 
 <Accordion title="webrain_validate_urls">
-Validate a list of URLs — alive vs dead. Filters 404s/5xx/errors. HEAD first, GET fallback. Use before batch extraction.
+Validate a list of URLs — alive vs dead. HEAD first, GET fallback. Each row is
+`{url, alive, status}`: 404/5xx/transport failures are dead, while 401/403/429 stay
+`alive:true` with their status (auth-gated, blocked or throttled is not gone), so a
+rate limiter cannot make a validate pass delete real pages.
 </Accordion>
 
 <Accordion title="webrain_fetch_http">
@@ -627,10 +632,14 @@ List vault profiles (service, profile, username, created_at) — names only, nev
 
 <Accordion title="webrain_cookies">
 Read all cookies (incl. HttpOnly) from the session backend. Use with `webrain_setcookies` for cross-browser session migration.
+Pass `url` or `domain` to export only that site's cookies (`scope` in the reply); without one the whole profile jar is
+returned (`scope: null`) — it can hold other sites' tokens, so scope it when you can.
 </Accordion>
 
 <Accordion title="webrain_setcookies">
 Import cookies into the session backend for cross-browser auth. MUST be followed by `webrain_batch` WITHOUT `cdp_urls` so set + batch share one connection.
+The reply's `accepted` is how many of the sent cookies the jar actually holds (name + domain), while `readback` is the
+whole jar; neither proves authentication — confirm with an authenticated endpoint (200 vs 403).
 </Accordion>
 
 <Accordion title="webrain_save_state">

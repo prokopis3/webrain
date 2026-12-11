@@ -136,8 +136,10 @@ uniform grid.
 
 1. The media never went through `watch` (captured by hand with `webrain_download`),
    so no frames exist on disk.
-2. Your tool set has **no direct image viewer** — `webrain_vision ask` reads *the
-   current page's pixels*, so local files must be rendered into a page first.
+2. Your tool set has **no direct image viewer** — `webrain_vision{op:"ask",
+   images:["<path>", …]}` reads image files straight from disk (no page, no
+   navigate), so point it at the frames; use a montage only for one call across
+   N videos (case 3).
 3. You need **one call for N videos** and a one-sentence answer per video suffices.
 
 ```bash

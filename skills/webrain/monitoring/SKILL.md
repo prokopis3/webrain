@@ -87,8 +87,11 @@ one tolerance, and write the tolerance down before you start.
 ## Step 3 — interval > 30 s
 
 ```cron
-*/5 * * * * cd /path && webrain eval --url https://example.com/x --js-file tick.js >> series.jsonl
+*/5 * * * * cd /path && webrain tool webrain_eval @tick.json --url https://example.com/x >> series.jsonl
 ```
+
+`tick.json` holds the tool's args — `{"js":"…"}` — because the CLI `eval` verb
+takes one positional expression and has no `--url`/`--js-file`.
 
 or a `systemd` timer calling the same CLI. Append one JSON line per run; that file is
 the history webrain does not keep. For an MCP-only host, call the MCP server from the
@@ -175,7 +178,7 @@ For a whole site in one call:
 webrain_batch { op: "assets", urls: [...], max: 20, concurrency: 4 }
 ```
 
-`max` defaults to **20** in batch on purpose: counts plus a sample. Measured on 20
+`max` defaults to **200** in batch; pass `max: 20` deliberately for counts plus a sample. Measured on 20
 SERP-discovered news sites (real Chrome, concurrency 4): **20/20 pages, 0 errors,
 35.9 s wall**, and one page carried **116 CSS background images** while `<img>` alone
 showed 98 — the backgrounds are not a rounding error.

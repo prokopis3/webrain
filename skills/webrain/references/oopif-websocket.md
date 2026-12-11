@@ -1,3 +1,8 @@
+---
+name: oopif-websocket
+description: Cross-origin OOPIF CAPTCHA widgets — the manual WebSocket path and the three coordinate spaces.
+---
+
 # Cross-origin OOPIFs — when `eval_in_frame` returns `null`
 
 > **Current builds:** `webrain_eval_in_frame {url_contains, js, pick:"largest"}`

@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Anti-bot detection now covers the non-Cloudflare gates.** The browser path
+  probes the DOM for markup-only signals that never reach `innerText`
+  (`#challenge-form`, Turnstile/reCAPTCHA/hCaptcha widgets, PerimeterX,
+  DataDome, Imperva, Kasada) and adds vendor block-page copy; a login form that
+  carries a CAPTCHA widget is not a block. The browserless paths classify too:
+  `cf-mitigated: challenge` plus the block body, so `webrain_scrape`,
+  `webrain_read`/batch `op=read` and `webrain_crawl`'s HTTP paths say
+  `challenge: <kind>` instead of returning the gate as content. Detection, not
+  bypass: an interactive challenge still needs real Chrome + a persistent
+  profile + a session.
+- **Browserless HTTP reads decode with the response charset and a 32 MB bound.**
+  Every fetch was `String::from_utf8_lossy` (a Shift_JIS/GBK/windows-1252 page
+  was silent mojibake) and ureq's default 10 MB body cap turned a big page into
+  "nothing readable". The extraction paths now decode via BOM / `Content-Type`
+  charset / UTF-8 and read up to 32 MB (`engines::decode_http_text`,
+  `http_body_text`).
+
 - **Bench recovery code path.** `webrain_pdf` extraction now marks a low-text
   result with `ocr_needed: true` so a scanned manual is routed to `op=render` +
   vision instead of being read as “no match”. Opt-in metadata only; no default
@@ -88,6 +105,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Crawl/read correctness fixes.** An unreachable robots.txt (5xx or transport
+  failure) now means complete disallow per RFC 9309 instead of allow-all;
+  consecutive `User-agent` lines keep their group's rules; `Retry-After` is
+  capped at 30 s in the browser path (a `86400` could sleep a day inside one
+  page); `validate` reports 401/403/429 as `alive:true` with a `status` instead
+  of dead; sitemap `<loc>` XML entities/CDATA and `.xml.gz` are decoded;
+  `<base href>` is honoured by the HTTP link extractor. `webrain read` no longer
+  invents a `.md` route for a URL with a query string (it returned a different
+  document while looking successful). `base_selector`/adaptive selectors survive
+  backslashes (Tailwind `md:flex`), autoschema CSS-escapes class names, and
+  `wait_selector_state=attached` no longer treats a failed poll as attached.
 - **A short single-engine reply is now filled to `--limit` from the other HTTP engines.** Paging
   alone cannot honour a deep limit when the requested engine stops serving: brave's HTML SERP
   yields 2 rows then repeats, bing can be GeoIP-locked to one SERP (~10), duckduckgo ~13. A
@@ -258,6 +286,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Cookie export can be scoped to a site, and import readback is honest.**
+  `op=cookies` with `url`/`domain` returns only that host's cookies (`scope` in
+  the reply); without one the whole profile jar is returned with `scope: null`,
+  which makes the cross-site exposure explicit. `op=setcookies` adds `accepted`
+  (sent cookies the jar actually holds by name + domain) beside the whole-jar
+  `readback`, so a fully rejected import no longer looks like a success.
+- **`webrain_navigate` reports the document that committed, and fails a
+  navigation that did not.** The URL was copied from the request, so a redirect
+  hid where the caller landed, and a download/204/aborted navigation returned the
+  PREVIOUS page's text under the new URL. The CDP reply's `errorText`/`loaderId`
+  now decide commit/failure, `location.href` is the reported URL, and a redirect
+  or page-authored click to a link-local/metadata target is refused before any
+  content is returned.
+- **Crawl text is kept whole for dedupe and bounded in the reply.** The parallel
+  and HTTP crawls truncated each page to 3 000 chars at collection time, so
+  `dedupe_pages` fingerprinted a prefix and merged distinct pages that shared a
+  header; the cap now runs after dedupe, the reply honours
+  `WEBRAIN_RESPONSE_BUDGET` (`rows_truncated`/`bytes_returned`), and
+  `content_truncated_pages` says how many pages were cut. `http_only`/
+  `render_if_needed` refuse `crawldir`/`cache_dir`/`autothrottle` instead of
+  silently ignoring them.
+- **`webrain_batch op=interact` returns a structured JS result in `data`.**
+  An array/object return was read as a string, seen as empty, and replaced by the
+  whole page innerText — the list an interaction collected was thrown away.
+- **`login` proves the session on the login host, not on some other site.** The
+  session check read the whole profile jar and matched cookie names only, so a
+  `laravel_session`/`PHPSESSID` left by an earlier visit (or another tab) made a
+  failed login report `logged_in:true`. Cookies are now attributed to the target
+  host (parent-domain rules, dot-boundary suffix match) before they count.
+- **A CAPTCHA widget that never populates is no longer "cleared" after 2 s.**
+  The wait predicate was true on every page that was not `/sorry`, so login
+  submitted an empty token and then blamed the credentials. It now requires the
+  widget to be gone, and TOTP verification accepts the RFC 6238 ±1 step;
+  `otpauth://` provisioning URIs are accepted as seeds.
+- **`seed_from_sitemap` no longer downloads the whole inventory first.** The
+  sitemap walk is bounded by `max_pages` on the seed path (`mode=sitemap` still
+  returns everything), so a publisher's 100k-URL index cannot stall a 20-page
+  crawl.
+- **`guard_url` blocks legacy IPv4 spellings of the metadata address.**
+  `2852039166`, hex/octal parts and short forms like `169.254.43518` resolve to
+  the same address Chrome would dial; they are now resolved before the
+  link-local check, alongside `[::ffff:169.254.169.254]`.
+
+- **`serp --engine brave` (and brave in an `engines` set) no longer opens or leaves a CDP
+  connection it does not need.** Brave was scheduled as a browser engine unconditionally, so a
+  keyed run still attached/launched a browser, and an unkeyed run against no attached browser
+  guest-launched Chrome on 9222 and `mem::forget`d the handle — "warm session", which for a
+  one-page brave render means the CDP endpoint and the Chrome process outlive the command. Now:
+  with `BRAVE_API_KEY` set the search is one HTTPS call and the CLI never touches CDP; without a
+  key, brave is **attach-only** (like bing, yandex, baidu, duckduckgo, yahoo) and an attached
+  browser renders it, while a guest Chrome is held (killed at exit) only if one was actually
+  launched. `browser_engine()` follows the same rule for engine sets, routing a keyed brave
+  through the HTTP phase (`brave_api_search`) instead of a tab, and the MCP `webrain_serp` path
+  matches: no guest launch for brave without a key, so serving `engine: "brave"` with no browser
+  answers from the HTTP fallback chain (`skipped: brave`) instead of spawning Chrome.
 
 - **Moli docs: screenshots and PDF work in `--lazy` *and* in experimental `--realtime`.** An
   independent macOS report (WebRain 0.22.0, Moli 1.1.29) got a screenshot of real page content and

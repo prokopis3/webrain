@@ -22,8 +22,11 @@ The challenge is part of the browser's page state. Profile + session + cookies
 (cf_clearance) are what survive and let you through on re-navigate.
 
 ## 4. Capability (runtime-dependent)
-- obscura / lightpanda CANNOT pass interactive challenges (the challenge JS
-  crashes). Non-interactive Turnstile may pass (verified).
+- obscura / lightpanda CANNOT pass interactive challenges: the TLS profile is
+  fixed, `canvas.getContext('webgl')` is null, and the challenge JS hangs (issue
+  #389). A clearance import helps only the non-interactive case, best-effort
+  (`profiles.md`); an interactive challenge still needs real Chrome + persistent
+  profile.
 - real Chrome + persistent profile: native `webrain_session(op=login)` /
   `webrain launch` + `webrain login` auto-waits challenges and claims
   Turnstile/reCAPTCHA/hCaptcha widgets; TOTP auto-fill from the vault; a 2FA /

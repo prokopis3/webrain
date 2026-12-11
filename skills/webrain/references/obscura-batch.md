@@ -1,3 +1,8 @@
+---
+name: obscura-batch
+description: Obscura batch throughput, the version gate, consent handling, and the best-effort Chrome-to-obscura clearance import.
+---
+
 # Obscura batch: real concurrency, measured
 
 How to get maximum throughput from an obscura engine with `webrain_batch`. The
@@ -157,11 +162,13 @@ connection. It does **not** block `__NEXT_DATA__` extraction (server-rendered
 payload is already in the document), only DOM/visual extraction — use the
 `op=interact` form above when you need the rendered cards.
 
-## 5b. Cloudflare-gated sites: Chrome-solved clearance → obscura (verified)
+## 5b. Cloudflare-gated sites: Chrome-solved clearance → obscura (best-effort, verified)
 
 Cold obscura and headless Chrome are both detected (`crippled: true`, "Just a
-moment…"); **headed** real Chrome passes. The clearance can then be moved to
-obscura stealth, so the batch runs on obscura:
+moment…"); **headed** real Chrome passes. The clearance *can* then be imported
+into obscura stealth — best-effort, non-interactive case only; the canonical rule
+is `profiles.md`, and an interactive challenge still needs real Chrome +
+persistent profile. When the import works, the batch runs on obscura:
 
 1. Start obscura **v0.2.7+ `--stealth`** with a UA that matches the minting
    Chrome, e.g.
@@ -203,9 +210,11 @@ Limits that matter:
   minted the cookie. If it still shows "Just a moment…", re-check the UA
   (`--user-agent`), the exit IP, and the cookie domain; otherwise batch on
   Chrome — the supported path.
-- `challenge` is `null` on the Cloudflare interstitial too (it is a
-  `crippled:true` block page). Judge success by the **title** (not
-  "Just a moment…") and by extracted fields.
+- `challenge` is **not** `null` on the Cloudflare interstitial: "Just a moment" /
+  "checking your browser" / "verify you are human" map to `cloudflare_challenge`
+  (`webrain-core/src/browser.rs`). `crippled:true` is the separate hard-block
+  signal (`challenges.md` §5b). A `challenge:null` interstitial means the
+  classifier missed it — report it, do not extract.
 
 ## 6. Verification checklist
 

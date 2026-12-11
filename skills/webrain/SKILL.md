@@ -1,6 +1,6 @@
 ---
 name: webrain
-description: Drive the webrain MCP scraping tools (mcp_webrain-*) like a pro — pick the right browser (real Chrome vs obscura vs lightpanda vs fetch_http), treat profile/session as execution state, handle anti-bot challenges natively (persistent profile + real Chrome + session via webrain_session, vault + TOTP — no Python sidecar), and choose the right extractor (webrain_extract{mode=autoschema|json|regex|table|jsonld|bm25}, webrain_pdf for PDFs, webrain_batch / webrain_crawl for many URLs). Use when scraping, browser automation, structured extraction, authenticated sites, or hitting anti-bot challenges.
+description: Drive the webrain MCP scraping tools (mcp_webrain-*) like a pro — pick the right browser (real Chrome vs obscura vs lightpanda vs fetch_http), treat profile/session as execution state, handle anti-bot challenges natively (persistent profile + real Chrome + session via webrain_session, vault + TOTP — no Python sidecar), and choose the right extractor (webrain_extract{mode=schema|regex|jsonld|table|autoschema|bm25}, webrain_pdf for PDFs, webrain_batch / webrain_crawl for many URLs). Use when scraping, browser automation, structured extraction, authenticated sites, or hitting anti-bot challenges.
 license: MIT
 compatibility: Requires the webrain binary on the host plus an MCP-capable client (or the webrain CLI); browser engines are installed by `webrain install` and need network access on first run.
 allowed-tools: Bash Read
@@ -159,21 +159,12 @@ session_id=X)`, then navigate with `session_id=X`). A CLI `webrain setcookies
 the SPA bounces to `/login`, and the shell HTML still answers 200. Verify from the
 same session with an authenticated endpoint (200 vs 403), never with `readback: N`.
 
-Cookie transfer moves **login state**, and — verified 2026-11-25 — it can also
-move **Cloudflare clearance**: `cf_clearance` is normally bound to the minting
-browser's TLS fingerprint, so the safe default is to keep a gated site on the
-Chrome that solved it. But with the **obscura v0.2.7 stealth build** (BoringSSL
-TLS impersonation) launched with `--user-agent` matching the minting Chrome and
-the same egress IP, Cloudflare accepts an imported `cf_clearance`:
-`webrain_session(op=cookies)` on the Chrome → `webrain_session(op=setcookies)`
-**without `session_id`** (writes the MCP default connection) → `webrain_batch`
-**without `cdp_urls`** (same connection). Do not expect parallel obscura
-connections to inherit it: duplicated `cdp_urls` and a `--storage-dir` profile
-were both still challenged. The cleared batch stays on that one connection, but
-its tabs run concurrently (K≈6 for light pages): 20 recipes = 4.6–9.7 s and
-50 recipe pages at K=6 = **10.5 s** (23.9 s serial), while Chrome shares its
-profile cookies across tabs (20 recipes = 4.6 s at `concurrency: 6`). If it
-still shows "Just a moment…", keep the batch on Chrome.
+Cookie transfer moves **login state** reliably. **Clearance import is a
+best-effort transfer for the non-interactive case** (obscura v0.2.7 stealth,
+matching UA + egress IP); an interactive challenge still needs real Chrome +
+persistent profile. Verify the `challenge` field afterwards. The rule and its
+evidence: `references/profiles.md`; batch procedure and measured numbers:
+`references/obscura-batch.md` §5b.
 For an obscura/lightpanda identity, `--storage-dir` persists cookies across a
 server restart (it does NOT give a live jar to another connection).
 
@@ -280,11 +271,14 @@ same URL; if the human tab works, it is our injection, not the site.
 
 ## Crawl knobs (`mode:"spider"`)
 
-Defaults are safe for a small crawl; these are the arguments that change its
-behaviour, and the ones worth setting deliberately on a real site.
+Defaults are safe for a small crawl; the full set is the tool schema, and these
+are the ones that change cost and behaviour on a real site.
 
 | Argument | Default | What it changes |
 |---|---|---|
+| `render_if_needed` | `false` | HTTP first, render **only** JS shells: a static site costs ~100 ms/page instead of a tab; ignored with `http_only`. |
+| `http_only` | `false` | Every page over the pooled HTTP agent — no tab, no JS; ideal for link discovery on static sites. |
+| `seed_from_sitemap` | `false` | Seed the frontier from robots.txt/sitemap.xml first (falls back to `seed_url`). |
 | `respect_robots` | `false` | Fetch **each origin's** robots.txt (cached per origin) and honour `Allow`/`Disallow` (longest match, `Allow` wins ties, `*`/`$` patterns) plus `Crawl-delay`/`Request-rate` as a **floor** under `delay_ms`. A slow host is never crawled at the seed's speed. |
 | `retry` | `0` (max 5) | Re-fetch a page that failed **or returned an anti-bot challenge**: 500 ms → 1 s → 2 s → 4 s (cap 30 s), raised to the origin's `Retry-After` when sent. A page still blocked is recorded as `challenge: <kind>` and counted in `stats.challenged`. |
 | `concurrency` | `4` | Worker tabs. Multi-target engines only (Chrome/obscura); lightpanda serialises. |
@@ -298,6 +292,12 @@ behaviour, and the ones worth setting deliberately on a real site.
 Read the reply's `stats` before re-running: `challenged`, `retries`, and the
 `links_*` counters say **why** pages were skipped, which is usually the answer to
 "why only N pages?".
+
+`http_only` and `render_if_needed` run the HTTP crawler, which does not implement
+`crawldir`, `cache_dir` or `autothrottle` — those combinations are refused, so
+omit them or run the browser crawl. The crawl reply is bounded: at most 3 000
+chars of text per page (`content_truncated_pages`) and `WEBRAIN_RESPONSE_BUDGET`
+overall (`rows_truncated`, `bytes_returned`); dedupe runs on the full text first.
 
 ## Proxies (egress)
 
@@ -335,11 +335,11 @@ Rules:
   `--proxy-server`; `webrain serp "q" --proxy URL` sets it per request.
 - `webrain_watch` has **no** proxy argument. For a proxied video: fetch it with
   `webrain_download{engine:"ytdlp", args:["--proxy","…"]}`, then
-  `webrain_watch{source:"<local file>"}` — the second call touches no network.
-- `webrain_batch` has no per-call proxy either: its exit is the browser's, so use
-  `cdp_urls` (one process per exit) or a session opened with a `proxy`. For a
-  full lane recipe, affinity rules, health checks, and anti-patterns, load
-  `references/proxies.md`.
+  `webrain_watch{url:"<local file>"}` — the second call touches no network.
+- `webrain_batch` takes a per-call `proxy` only for the browserless ops
+  (`op=scrape|read`); browser ops take their exit from the browser — `cdp_urls`
+  (one process per exit) or a session opened with a `proxy`. Full lane recipe,
+  affinity rules, health checks, and anti-patterns: `references/proxies.md`.
 - `webrain proxy-lanes [--engine chrome|obscura|lightpanda] [--start-port N]
   [--json]` reads `WEBRAIN_PROXIES` and prints one lane per exit, the exact
   launch commands, and a ready `cdp_urls` payload. It does not launch anything.

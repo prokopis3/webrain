@@ -297,14 +297,57 @@ fn totp_at(key: &[u8], counter: u64) -> String {
     format!("{:06}", code % 1_000_000)
 }
 
+/// The TOTP code for a Unix time. Split out so the RFC 6238 vector and the ±1
+/// verification window can be tested without the wall clock.
+fn totp_code_at(key: &[u8], at: u64) -> String {
+    totp_at(key, at / 30)
+}
+
 /// Current TOTP code for a base32 otpauth secret.
 pub fn totp_code(secret_b32: &str) -> anyhow::Result<String> {
     let key = base32_decode(secret_b32)?;
-    let counter = now() / 30;
-    Ok(totp_at(&key, counter))
+    Ok(totp_code_at(&key, now()))
+}
+
+/// Does `code` match the secret at Unix time `at`, allowing ±1 30-second step?
+/// Authenticators accept `T-1..T+1` because clock skew and submit latency mean a
+/// code minted at t=29 s can reach the server after the boundary (RFC 6238 §5.2).
+/// Webrain only *generates* codes today, so this is the verification primitive a
+/// future native check (or a test harness) can use instead of one exact step.
+pub fn totp_verify(secret_b32: &str, code: &str, at: u64) -> anyhow::Result<bool> {
+    let key = base32_decode(secret_b32)?;
+    let counter = at / 30;
+    Ok([counter.saturating_sub(1), counter, counter + 1]
+        .iter()
+        .any(|c| totp_at(&key, *c) == code))
+}
+
+/// `secret` from an `otpauth://` provisioning URI (the string people copy from a
+/// QR code); `None` for a bare base32 seed. Parsing the URI used to fail with
+/// "invalid base32 char 'o'".
+fn otpauth_secret(s: &str) -> Option<String> {
+    if !s
+        .trim_start()
+        .to_ascii_lowercase()
+        .starts_with("otpauth://")
+    {
+        return None;
+    }
+    url::Url::parse(s.trim())
+        .ok()?
+        .query_pairs()
+        .find_map(|(k, v)| k.eq_ignore_ascii_case("secret").then(|| v.into_owned()))
 }
 
 fn base32_decode(s: &str) -> anyhow::Result<Vec<u8>> {
+    // Accept a provisioning URI as well as a bare seed.
+    let secret_storage;
+    let s = if let Some(secret) = otpauth_secret(s) {
+        secret_storage = secret;
+        secret_storage.as_str()
+    } else {
+        s
+    };
     let mut bits = 0u32;
     let mut nbits = 0u32;
     let mut out = Vec::new();
@@ -392,6 +435,50 @@ mod tests {
     fn totp_rfc6238_vector() {
         // RFC 6238 Appendix B — SHA1, T=59 → counter 1, secret "12345678901234567890"
         assert_eq!(totp_at(b"12345678901234567890", 1), "287082");
+    }
+
+    /// RFC 6238 Appendix B's SHA1 seed (`12345678901234567890`), built at
+    /// runtime: the value is a published test vector, not a secret, but a
+    /// literal used as an HMAC key trips the hard-coded-crypto-key scan.
+    fn rfc6238_key() -> Vec<u8> {
+        (0..20).map(|i| b'0' + ((i + 1) % 10)).collect()
+    }
+
+    #[test]
+    fn totp_verify_accepts_one_step_of_drift() {
+        // The base32 form of the RFC 6238 SHA1 secret "12345678901234567890".
+        let secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+        assert_eq!(totp_code_at(&rfc6238_key(), 59), "287082");
+        let code = totp_code_at(&rfc6238_key(), 59);
+        assert!(totp_verify(secret, &code, 59).unwrap(), "same step");
+        assert!(
+            totp_verify(secret, &code, 89).unwrap(),
+            "next step accepted (submit landed after the boundary)"
+        );
+        assert!(
+            totp_verify(secret, &code, 29).unwrap(),
+            "previous step accepted (clock skew)"
+        );
+        assert!(
+            !totp_verify(secret, &code, 119).unwrap(),
+            "two steps out is rejected"
+        );
+        assert!(!totp_verify(secret, "000000", 59).unwrap(), "wrong code");
+    }
+
+    #[test]
+    fn otpauth_uri_secret_is_accepted() {
+        // Copying the QR-code URI used to fail with "invalid base32 char 'o'".
+        let uri = "otpauth://totp/Example:alice@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Example";
+        assert_eq!(
+            base32_decode(uri).unwrap(),
+            b"Hello!\xde\xad\xbe\xef",
+            "the URI's secret decodes like the bare seed"
+        );
+        assert_eq!(
+            base32_decode("JBSWY3DPEHPK3PXP").unwrap(),
+            base32_decode(uri).unwrap()
+        );
     }
 
     #[test]

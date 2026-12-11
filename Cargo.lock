@@ -4175,6 +4175,7 @@ dependencies = [
  "async-trait",
  "base64 0.23.1",
  "criterion",
+ "encoding_rs",
  "flate2",
  "futures-util",
  "getrandom 0.4.3",

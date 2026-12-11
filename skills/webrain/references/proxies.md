@@ -1,7 +1,12 @@
+---
+name: proxies
+description: Proxy egress for real browsers — lanes, session context switching, multi-exit batch fan-out, and health rules.
+---
+
 # Proxy egress for real browsers
 
 `WEBRAIN_PROXIES` rotates the **no-browser HTTP** paths only (`webrain_serp`,
-`webrain_scrape`, `webrain_read`, `webrain_download`, and crawl
+`webrain_scrape`, `webrain_batch{op:"read"}`, `webrain_download`, and crawl
 `sitemap`/`validate`). It does **not** apply to `webrain_navigate` or a browser
 batch.
 

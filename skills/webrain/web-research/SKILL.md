@@ -122,8 +122,9 @@ deliverable files. Keep it next to the data so the run is reproducible.
   Return the data you acted for; fall back to innerText only when you return
   nothing. If a site's data only appears after clicks/scroll, put the clicks and
   the read in the *same* JS and use `op=eval`.
-- **`cdp_urls` runs backends sequentially** — adding browsers does not speed a
-  job up, `concurrency` does.
+- **`cdp_urls` runs one batch per backend, concurrently** — one browser per
+  exit gives parallel browsers (never sequentially); `concurrency` gives
+  parallel tabs on each.
 - **`needs_js: true` from `webrain_scrape`** means the visible text is the app
   shell; switch engines, don't parse it.
 - **SPA wait pattern:** `wait_selector` on a card element (e.g. `odsc-tile`,

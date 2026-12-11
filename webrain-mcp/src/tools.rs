@@ -63,7 +63,7 @@ fn semantic_tree_text(nodes: &Value) -> String {
 /// can fetch it (webrain_guide). Mirrors docs/guides/agent-decision-guide.mdx.
 pub const AGENT_GUIDE: &str = r#"webrain — agent decision guide (call this first when unsure how to proceed)
 
-19 TOOLS — match the request to a boundary:
+19 TOOLS — match the request to a boundary (FULL product list; this server advertises only the WEBRAIN_MCP_TOOLS subset):
   webrain_navigate   go to a URL (THE entry point; read `challenge` every time)
   webrain_observe    read the CURRENT page (what: state|a11y|semantic|html|images|
                      assets|console|flatten|fit|clean|screenshot|pixel|page_info|
@@ -142,13 +142,13 @@ BROWSER / PROFILE / SESSION / CHALLENGE MODEL
       75s, `getResponse()` is undefined and observe(console) logs nothing — a
       silent no-op, not a slow solver. Real Chrome, same URL and same flags,
       returns a 730+ char token. Do not wait longer; see the obscura bullet below.
-- COOKIE TRANSFER MOVES LOGIN STATE, NOT BOT CLEARANCE. cf_clearance / DataDome /
-  _abck are bound to the minting browser's TLS fingerprint, so importing them into
-  another engine fails even with a byte-identical UA. VERIFIED 2026-11-01
-  (skroutz.gr): lightpanda (--cookie preloaded, --user-agent = Chrome's) and
-  obscura (--user-agent, 4/4 cookies, 46s wait) both stayed on "Just a moment...",
-  while the Chrome that minted the cookie returned 200. Batch gated pages on THAT
-  Chrome (batch with cdp_urls=["http://127.0.0.1:9222"]); do not call it a cookie bug.
+- COOKIE TRANSFER MOVES LOGIN STATE; BOT CLEARANCE IS BEST-EFFORT. cf_clearance /
+  DataDome / _abck are bound to the minting browser's TLS fingerprint, so the
+  default is to keep a gated site on the Chrome that solved it (batch with
+  cdp_urls=["http://127.0.0.1:9222"]). A clearance import into the obscura v0.2.7
+  stealth build can work when the UA and egress IP match the minting Chrome
+  (measured 2026-11-25) — verify the `challenge` field afterwards; never assume it.
+  Canonical rule: `skills/webrain/references/profiles.md`.
 - A COOKIE BRIDGE IS PER-CONNECTION. `setcookies` fills the jar of the connection
   that wrote it: a CLI `webrain setcookies --port N` and the MCP session are two
   different jars, so the page bounces to /login while the shell HTML still answers
@@ -183,13 +183,15 @@ BROWSER / PROFILE / SESSION / CHALLENGE MODEL
   It is still not an engine: bulk `webrain_batch` / `webrain_crawl` belong on real
   Chrome, obscura or lightpanda — a queue in the clearance profile is how the
   clearance gets burned.
-- obscura will NEVER pass a Turnstile/Cloudflare challenge — upstream lists
-  "Cloudflare interactive challenges" under "what stealth does not handle". Its
-  stealth TLS is a fixed wreq Profile::Chrome145 while navigator reports Chrome/143,
-  so do NOT point --user-agent at another version (Chrome/156 to match a Chrome
-  clearance only widens the TLS-vs-JS mismatch that is checked as a bot signal);
-  canvas.getContext('webgl') is null; and Turnstile's own JS hangs there (issue #389).
-  `--storage-dir` persists cookies, it does not make the browser convincingly Chrome.
+- obscura will NEVER pass an INTERACTIVE Turnstile/Cloudflare challenge — upstream
+  lists "Cloudflare interactive challenges" under "what stealth does not handle".
+  Its stealth TLS is a fixed wreq Profile::Chrome145 while navigator reports
+  Chrome/143, `canvas.getContext('webgl')` is null, and Turnstile's own JS hangs
+  there (issue #389). Pointing `--user-agent` at an unrelated version only widens
+  the TLS-vs-JS mismatch for an interactive check; the one exception is a
+  clearance import, which is best-effort with the minting Chrome's exact UA and
+  egress (`skills/webrain/references/profiles.md`). `--storage-dir` persists
+  cookies, it does not make the browser convincingly Chrome.
   Batch gated pages in real Chrome; use obscura for unchallenged pages only.
 - Never report success on a challenge/login/consent page — verify the target
   content before returning results.
@@ -773,6 +775,61 @@ fn apply_response_budget(payload: &mut Value) -> (usize, usize) {
     (bytes, truncated)
 }
 
+/// Per-page text cap on a crawl reply. The crawler keeps the WHOLE page text
+/// until after `dedupe_pages` (SimHash on a 3000-char prefix merged distinct
+/// pages that shared a header); the reply applies the cap here instead.
+const CRAWL_CONTENT_CAP: usize = 3000;
+
+/// Cap each crawl row's text, counting what was cut. Runs after dedupe so the
+/// fingerprint saw the full page.
+fn cap_crawl_content(results: &mut [webrain_core::engines::SpiderResult]) -> usize {
+    let mut truncated = 0usize;
+    for r in results.iter_mut() {
+        if let Some(content) = r.page.content.as_mut()
+            && content.chars().count() > CRAWL_CONTENT_CAP
+        {
+            *content = content.chars().take(CRAWL_CONTENT_CAP).collect();
+            truncated += 1;
+        }
+    }
+    truncated
+}
+
+/// Blank `page.content`/`links` on crawl rows past the budget, keeping
+/// url/title/error so the caller sees that the row ran. The batch budget could
+/// not see the crawl row shape, so a large crawl had no backpressure at all.
+fn apply_crawl_budget_with(payload: &mut Value, budget: usize) -> (usize, usize) {
+    let Some(rows) = payload.get_mut("results").and_then(|v| v.as_array_mut()) else {
+        return (0, 0);
+    };
+    let (mut bytes, mut truncated) = (0usize, 0usize);
+    for row in rows.iter_mut() {
+        let content_len = row
+            .get("page")
+            .and_then(|p| p.get("content"))
+            .and_then(|v| v.as_str())
+            .map(str::len)
+            .unwrap_or(0);
+        let links_len = row.get("links").map(|v| v.to_string().len()).unwrap_or(0);
+        if bytes + content_len + links_len > budget {
+            if let Some(page) = row.get_mut("page").and_then(|p| p.as_object_mut()) {
+                page.insert("content".to_string(), json!(""));
+            }
+            if let Some(obj) = row.as_object_mut() {
+                obj.insert("links".to_string(), json!([]));
+            }
+            truncated += 1;
+        } else {
+            bytes += content_len + links_len;
+        }
+    }
+    (bytes, truncated)
+}
+
+fn apply_crawl_budget(payload: &mut Value) -> (usize, usize) {
+    apply_crawl_budget_with(payload, response_budget())
+}
+
 /// Concurrency a batch really had: the tabs it measured, never the number it
 /// asked for. 0 when every row failed — `effective_concurrency: 4` next to
 /// `ok: 0` was the contradiction the guest-mode Chrome exposed.
@@ -1133,9 +1190,19 @@ pub fn list_tools() -> Vec<Value> {
             "name": "webrain_watch",
             "description": "Watch a video (URL or local path): download with yt-dlp, extract a timestamped transcript + scene frames, hand them to the LLM to summarize or answer a question about the video. No browser needed.",
             "inputSchema": {"type": "object", "properties": {
-                "url": {"type": "string", "description": "Video URL or local path"},
-                "prompt": {"type": "string", "description": "Optional question to answer from the transcript"}
-            }, "required": ["url"]}
+                "url": {"type": "string", "description": "Video URL or local path (alias: source)"},
+                "sources": {"type": "array", "items": {"type": "string"}, "description": "Batch: several videos; the reply carries results[] with one row per source"},
+                "prompt": {"type": "string", "description": "Optional question to answer from the transcript"},
+                "detail": {"type": "string", "enum": ["transcript", "efficient", "balanced"], "default": "balanced", "description": "transcript = captions only; efficient/balanced add frames within the budget"},
+                "max_frames": {"type": "integer", "description": "Cap on extracted frames (the detail preset's cap still applies)"},
+                "resolution": {"type": "integer", "default": 512, "description": "Frame width in pixels"},
+                "start": {"type": "number", "description": "Start offset in seconds"},
+                "end": {"type": "number", "description": "End offset in seconds"},
+                "out_dir": {"type": "string", "description": "Directory for frame files"},
+                "no_whisper": {"type": "boolean", "description": "Skip local whisper transcription (captions/STT API only)"},
+                "stt_backend": {"type": "string", "enum": ["whisper", "gemini"], "default": "whisper"},
+                "vision": {"type": "boolean", "description": "Send frames to the configured vision model, not just file paths"}
+            }, "required": []}
         }),
         json!({
             "name": "webrain_session",
@@ -2077,12 +2144,19 @@ pub async fn browserless_tool(name: &str, args: &Value) -> Option<Value> {
         );
     }
     let folded = match name {
-        "webrain_pdf" => match args.get("op").and_then(|v| v.as_str()) {
-            Some("extract") => "webrain_pdf_extract",
-            Some("render") => "webrain_pdf_render",
-            Some("images") => "webrain_pdf_images",
-            _ => return None,
-        },
+        "webrain_pdf" => {
+            // An unknown op is a caller typo, not "page": answer it without a
+            // browser (the MCP path does the same in `lib::handle_tools_call`).
+            if let Some(message) = pdf_op_error(args) {
+                return Some(json!({"status": "error", "message": message}));
+            }
+            match args.get("op").and_then(|v| v.as_str()) {
+                Some("extract") => "webrain_pdf_extract",
+                Some("render") => "webrain_pdf_render",
+                Some("images") => "webrain_pdf_images",
+                _ => return None,
+            }
+        }
         _ => name,
     };
     pdf_surface(folded, args).await
@@ -2119,7 +2193,24 @@ fn pdf_result_needs_ocr(result: &Value) -> bool {
     text < 40
 }
 
+/// A non-empty `webrain_pdf` op outside the four real sub-ops is a caller typo,
+/// not the legacy page capture: `{"op":"extractt"}` used to fall through to
+/// `backend.pdf()` and save the CURRENT page instead of erroring.
+pub(crate) fn pdf_op_error(args: &Value) -> Option<String> {
+    let op = args
+        .get("op")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())?;
+    (!matches!(op, "page" | "extract" | "render" | "images"))
+        .then(|| format!("unknown pdf op '{op}' — use page|extract|render|images"))
+}
+
 async fn pdf_surface(name: &str, args: &Value) -> Option<Value> {
+    if name == "webrain_pdf" {
+        if let Some(message) = pdf_op_error(args) {
+            return Some(json!({"status": "error", "message": message}));
+        }
+    }
     let path = args.get("path").and_then(|v| v.as_str()).unwrap_or("");
     let pages: Option<Vec<u32>> = args.get("pages").and_then(|v| v.as_array()).map(|a| {
         a.iter()
@@ -2318,7 +2409,11 @@ async fn call_tool_inner(backend: &CdpBackend, name: &str, args: &Value) -> Valu
 /// Kept as data rather than as literal patterns inside `call_tool`, because a
 /// 61-arm dispatcher has one silent failure mode: a tool that is advertised
 /// and dispatched nowhere. `every_advertised_tool_has_a_family` holds that.
-fn family_of(name: &str) -> Option<&'static str> {
+///
+/// `pub(crate)` so the shared-instance guard in `lib.rs` can ask the same table
+/// which names are session/state — a legacy executor spelled directly must not
+/// slip past a guard that only knows the umbrella.
+pub(crate) fn family_of(name: &str) -> Option<&'static str> {
     Some(match name {
         "webrain_navigate"
         | "webrain_eval"
@@ -2335,7 +2430,8 @@ fn family_of(name: &str) -> Option<&'static str> {
         | "webrain_setcookies"
         | "webrain_open_session"
         | "webrain_close_session"
-        | "webrain_list_sessions" => "session",
+        | "webrain_list_sessions"
+        | "webrain_close_launch" => "session",
         "webrain_spider" | "webrain_sitemap" | "webrain_snapshot" => "crawl",
         "webrain_pixel"
         | "webrain_extract_json"
@@ -2373,6 +2469,15 @@ fn family_of(name: &str) -> Option<&'static str> {
         | "webrain_login" => "toolbox",
         _ => return None,
     })
+}
+
+/// Screenshot `quality` reaches the encoder as a u8, and `as u8` wrapped 300 to
+/// 44 and 256 to 0; clamp at the boundary instead. Absent keeps the schema's 80.
+fn screenshot_quality(args: &Value) -> u8 {
+    match args.get("quality").and_then(|v| v.as_u64()) {
+        Some(q) => q.clamp(1, 100) as u8,
+        None => 80,
+    }
 }
 
 async fn call_page(backend: &CdpBackend, name: &str, args: &Value) -> Value {
@@ -2416,7 +2521,7 @@ async fn call_page(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 .and_then(|v| v.as_str())
                 .unwrap_or("png")
                 .to_string();
-            let quality = args.get("quality").and_then(|v| v.as_u64()).unwrap_or(80) as u8;
+            let quality = screenshot_quality(args);
             match backend.screenshot_fmt(full, &format, quality).await {
                 Ok(img) => {
                     use base64::Engine;
@@ -2601,6 +2706,38 @@ async fn call_page(backend: &CdpBackend, name: &str, args: &Value) -> Value {
     }
 }
 
+/// `url`/`domain` on `op=cookies`: export only that site's cookies. Without one
+/// the historical whole-profile export stays (compat), but the reply says
+/// `scope: null` so a caller can see it is not attributed.
+fn cookie_export_host(args: &Value) -> Option<String> {
+    let raw = args
+        .get("domain")
+        .or_else(|| args.get("url"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())?;
+    let after = raw.split_once("://").map_or(raw, |(_, rest)| rest);
+    let host = after
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .trim_start_matches('.')
+        .to_ascii_lowercase();
+    (!host.is_empty()).then_some(host)
+}
+
+fn cookie_export_reply(jar: Vec<Value>, scope: Option<&str>) -> Value {
+    match scope {
+        Some(host) => {
+            let cookies = webrain_core::browser::cookies_for_host(&jar, host);
+            json!({"status": "ok", "scope": host, "count": cookies.len(), "cookies": cookies})
+        }
+        None => json!({"status": "ok", "scope": null, "count": jar.len(), "cookies": jar}),
+    }
+}
+
 async fn call_session(backend: &CdpBackend, name: &str, args: &Value) -> Value {
     let err = |e: anyhow::Error| json!({"status": "error", "message": e.to_string()});
     match name {
@@ -2633,6 +2770,19 @@ async fn call_session(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 "connected": true
             }]})
         }
+        // Offline twin of the MCP arm for the same folded name: the launched-
+        // Chrome registry is process-global and `close_launched` lives in this
+        // module, so `webrain tool webrain_session '{"op":"close_launch"}'` can
+        // reach it instead of answering "Unknown tool".
+        "webrain_close_launch" => {
+            let service = args.get("service").and_then(|v| v.as_str()).unwrap_or("");
+            let profile = args.get("profile").and_then(|v| v.as_str()).unwrap_or("");
+            if service.is_empty() || profile.is_empty() {
+                return json!({"status": "error", "message": "service and profile required"});
+            }
+            let key = format!("{service}:{profile}");
+            json!({"status": "ok", "closed": close_launched(&key)})
+        }
         // Cross-browser session migration: read/write cookies ON THE SESSION
         // BACKEND. Set + batch on the same connection so per-connection
         // isolated browsers (obscura stealth) share the imported session.
@@ -2647,22 +2797,25 @@ async fn call_session(backend: &CdpBackend, name: &str, args: &Value) -> Value {
         // the session backend while the caller passed `cdp_url`, the gateway
         // would clear its own cross-tenant guard on the strength of an argument
         // the worker ignores -- and then read whatever Chrome the session held.
-        "webrain_cookies" => match crate::caller_cdp(args) {
-            Some(target) => match CdpBackend::connect_with_url(&target).await {
-                Ok(b) => match b.cookies().await {
-                    Ok(c) => json!({"status": "ok", "count": c.len(), "cookies": c}),
+        "webrain_cookies" => {
+            let scope = cookie_export_host(args);
+            match crate::caller_cdp(args) {
+                Some(target) => match CdpBackend::connect_with_url(&target).await {
+                    Ok(b) => match b.cookies().await {
+                        Ok(c) => cookie_export_reply(c, scope.as_deref()),
+                        Err(e) => err(e),
+                    },
+                    Err(e) => json!({
+                        "status": "error",
+                        "message": format!("cannot connect to {target}: {e}")
+                    }),
+                },
+                None => match backend.cookies().await {
+                    Ok(c) => cookie_export_reply(c, scope.as_deref()),
                     Err(e) => err(e),
                 },
-                Err(e) => json!({
-                    "status": "error",
-                    "message": format!("cannot connect to {target}: {e}")
-                }),
-            },
-            None => match backend.cookies().await {
-                Ok(c) => json!({"status": "ok", "count": c.len(), "cookies": c}),
-                Err(e) => err(e),
-            },
-        },
+            }
+        }
         "webrain_setcookies" => {
             let cookies = args
                 .get("cookies")
@@ -2676,11 +2829,13 @@ async fn call_session(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 Some(target) => match CdpBackend::connect_with_url(&target).await {
                     Ok(b) => match b.set_cookies(&cookies).await {
                         Ok(_) => {
-                            let back = match b.cookies().await {
-                                Ok(c) => c.len(),
-                                Err(_) => 0,
-                            };
-                            json!({"status": "ok", "set": cookies.len(), "readback": back})
+                            let jar = b.cookies().await.unwrap_or_default();
+                            json!({
+                                "status": "ok",
+                                "set": cookies.len(),
+                                "accepted": webrain_core::browser::imported_cookie_count(&jar, &cookies),
+                                "readback": jar.len(),
+                            })
                         }
                         Err(e) => err(e),
                     },
@@ -2691,17 +2846,79 @@ async fn call_session(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 },
                 None => match backend.set_cookies(&cookies).await {
                     Ok(_) => {
-                        let back = match backend.cookies().await {
-                            Ok(c) => c.len(),
-                            Err(_) => 0,
-                        };
-                        json!({"status": "ok", "set": cookies.len(), "readback": back})
+                        let jar = backend.cookies().await.unwrap_or_default();
+                        json!({
+                            "status": "ok",
+                            "set": cookies.len(),
+                            "accepted": webrain_core::browser::imported_cookie_count(&jar, &cookies),
+                            "readback": jar.len(),
+                        })
                     }
                     Err(e) => err(e),
                 },
             }
         }
         _ => json!({"error": format!("Unknown tool: {name}")}),
+    }
+}
+
+/// `max_pages`/`max_depth` as the spider takes them. A JSON integer arrives via
+/// `as_i64`, so `-1 as usize` wrapped to `usize::MAX` — one call could ask for an
+/// unbounded crawl. Zero/absent `max_pages` keeps the documented default; every
+/// other value is clamped, and both the browser and the http_only path use this.
+fn crawl_limits(args: &Value) -> (usize, usize) {
+    let depth = args
+        .get("max_depth")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(2)
+        .clamp(0, 32) as usize;
+    let pages = match args.get("max_pages").and_then(|v| v.as_i64()) {
+        Some(0) | None => 20,
+        Some(n) => n.clamp(1, 10_000) as usize,
+    };
+    (depth, pages)
+}
+
+/// `http_only`/`render_if_needed` run the HTTP crawler, which does not implement
+/// `crawldir`, `cache_dir` or `autothrottle`. Silently ignoring them broke the
+/// documented resume/cache contract, so the combination is refused instead of
+/// pretending those knobs worked.
+fn http_only_knob_error(args: &Value) -> Option<String> {
+    let http_path = args
+        .get("http_only")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+        || args
+            .get("render_if_needed")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+    if !http_path {
+        return None;
+    }
+    let mut unsupported = Vec::new();
+    for key in ["crawldir", "cache_dir"] {
+        if args
+            .get(key)
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| !s.is_empty())
+        {
+            unsupported.push(key);
+        }
+    }
+    if args
+        .get("autothrottle")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+    {
+        unsupported.push("autothrottle");
+    }
+    if unsupported.is_empty() {
+        None
+    } else {
+        Some(format!(
+            "{} not supported with http_only/render_if_needed - the HTTP crawler does not implement it; omit it or run the browser crawl",
+            unsupported.join(", ")
+        ))
     }
 }
 
@@ -2713,8 +2930,10 @@ async fn call_crawl(backend: Option<&CdpBackend>, name: &str, args: &Value) -> V
             if seed.is_empty() {
                 return json!({"status": "error", "message": "seed_url required"});
             }
-            let depth = args.get("max_depth").and_then(|v| v.as_i64()).unwrap_or(2) as usize;
-            let pages = args.get("max_pages").and_then(|v| v.as_i64()).unwrap_or(20) as usize;
+            if let Some(message) = http_only_knob_error(args) {
+                return json!({"status": "error", "message": message});
+            }
+            let (depth, pages) = crawl_limits(args);
             let strategy = match args
                 .get("strategy")
                 .and_then(|v| v.as_str())
@@ -2910,6 +3129,8 @@ async fn call_crawl(backend: Option<&CdpBackend>, name: &str, args: &Value) -> V
                 });
                 duplicates = before - results.len();
             }
+            // Dedupe saw the full text; the reply is capped afterwards.
+            let content_truncated_pages = cap_crawl_content(&mut results);
             // ponytail: spider stats — consistent with the batch stats block; the
             // LLM sees elapsed + ok/err at a glance for a long crawl.
             let total_ms = t0.elapsed().as_millis() as u64;
@@ -2931,11 +3152,16 @@ async fn call_crawl(backend: Option<&CdpBackend>, name: &str, args: &Value) -> V
                     dst.insert(k, v);
                 }
             }
-            json!({
+            let mut reply = json!({
                 "status": "ok", "pages": results.len(), "results": results,
                 "duplicates": duplicates,
                 "stats": stats
-            })
+            });
+            let (bytes_returned, rows_truncated) = apply_crawl_budget(&mut reply);
+            reply["content_truncated_pages"] = json!(content_truncated_pages);
+            reply["rows_truncated"] = json!(rows_truncated);
+            reply["bytes_returned"] = json!(bytes_returned);
+            reply
         }
         "webrain_sitemap" => {
             let url = args.get("url").and_then(|v| v.as_str()).unwrap_or("");
@@ -3417,10 +3643,43 @@ async fn call_read(backend: &CdpBackend, name: &str, args: &Value) -> Value {
     }
 }
 
+/// The batch op whitelist. The inner dispatcher's catch-all arm is `fetch`, so an
+/// unknown op used to run a fetch silently; an explicitly named op must match.
+/// Empty/absent still means `fetch` (that is the documented default).
+fn batch_op(args: &Value) -> Result<&str, String> {
+    const OPS: &[&str] = &[
+        "fetch",
+        "markdown",
+        "extract",
+        "scrape",
+        "read",
+        "interact",
+        "eval",
+        "screenshot",
+        "autoschema",
+        "assets",
+        "network",
+    ];
+    let op = match args.get("op").and_then(|v| v.as_str()) {
+        None | Some("") => "fetch",
+        Some(op) => op,
+    };
+    if OPS.contains(&op) {
+        Ok(op)
+    } else {
+        Err(format!(
+            "unknown batch op '{op}' — use fetch|markdown|extract|scrape|read|interact|eval|assets|network|screenshot|autoschema"
+        ))
+    }
+}
+
 async fn call_batch(backend: &CdpBackend, name: &str, args: &Value) -> Value {
     match name {
         "webrain_batch" => {
-            let op = args.get("op").and_then(|v| v.as_str()).unwrap_or("fetch");
+            let op = match batch_op(args) {
+                Ok(op) => op,
+                Err(message) => return json!({"status": "error", "message": message}),
+            };
             let urls: Vec<String> = args
                 .get("urls")
                 .and_then(|v| v.as_array())
@@ -4778,7 +5037,7 @@ pub fn watch_from_args(args: &Value) -> Value {
             "results": results
         })
     } else {
-        json!({"status": "error", "message": "source or sources required"})
+        json!({"status": "error", "message": "url/source or sources required"})
     }
 }
 
@@ -5135,6 +5394,18 @@ mod surface_tests {
         );
     }
 
+    /// The legacy session executors that the umbrella folds into need a family
+    /// arm or `webrain tool webrain_session '{"op":"close_launch"}'` answers
+    /// "Unknown tool". `save_state`/`restore_state` still have none: their
+    /// handlers are inline in `lib::handle_tools_call` over lib-local helpers, so
+    /// they are only reachable on the MCP transport.
+    #[test]
+    fn legacy_close_launch_is_dispatched_like_its_siblings() {
+        assert_eq!(family_of("webrain_close_launch"), Some("session"));
+        assert_eq!(family_of("webrain_save_state"), None);
+        assert_eq!(family_of("webrain_restore_state"), None);
+    }
+
     #[test]
     fn single_tool_names_pass_through() {
         assert!(map_surface("webrain_scrape", &json!({"url": "x"})).is_some());
@@ -5310,5 +5581,270 @@ mod crawl_without_browser_tests {
             None
         );
         assert_eq!(browserless_crawl("webrain_navigate", &json!({})), None);
+    }
+}
+
+#[cfg(test)]
+mod crawl_budget_tests {
+    use super::crawl_limits;
+    use serde_json::json;
+
+    /// A JSON `-1` arrives as `as_i64` and used to wrap through `as usize` to
+    /// `usize::MAX` — an unbounded crawl. Zero/absent keeps the advertised 20.
+    #[test]
+    fn crawl_budgets_are_clamped_and_never_wrap() {
+        assert_eq!(crawl_limits(&json!({"max_pages": -1})), (2, 1));
+        assert_eq!(crawl_limits(&json!({"max_pages": 0})), (2, 20));
+        assert_eq!(crawl_limits(&json!({})), (2, 20));
+        assert_eq!(crawl_limits(&json!({"max_pages": 50_000})).1, 10_000);
+        assert_eq!(crawl_limits(&json!({"max_depth": 40})).0, 32);
+        assert_eq!(crawl_limits(&json!({"max_depth": -5})).0, 0);
+        assert_eq!(
+            crawl_limits(&json!({"max_depth": 3, "max_pages": 7})),
+            (3, 7)
+        );
+    }
+}
+
+#[cfg(test)]
+mod batch_op_tests {
+    use super::batch_op;
+    use serde_json::json;
+
+    /// `op` used to fall through to `fetch` on a typo, so the caller read plain
+    /// text for a `markdown`/`assets` request that never ran.
+    #[test]
+    fn unknown_batch_op_is_refused_and_empty_stays_fetch() {
+        assert_eq!(batch_op(&json!({})).unwrap(), "fetch");
+        assert_eq!(batch_op(&json!({"op": ""})).unwrap(), "fetch");
+        assert_eq!(batch_op(&json!({"op": "markdown"})).unwrap(), "markdown");
+        let message = batch_op(&json!({"op": "markdwn"})).unwrap_err();
+        assert!(message.contains("markdwn"), "{message}");
+        assert!(
+            message.contains("screenshot"),
+            "names the valid ops: {message}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod pdf_op_tests {
+    use super::pdf_op_error;
+    use serde_json::json;
+
+    /// Verified: `webrain_pdf {"op":"extractt"}` skipped the pdf surface, stayed
+    /// `webrain_pdf`, and saved the CURRENT page as a PDF instead of erroring.
+    #[test]
+    fn unknown_pdf_op_is_refused_but_empty_stays_page_capture() {
+        let message = pdf_op_error(&json!({"op": "extractt"})).expect("typo must error");
+        assert!(message.contains("extractt"), "{message}");
+        assert!(message.contains("page|extract|render|images"), "{message}");
+        assert!(pdf_op_error(&json!({"op": ""})).is_none());
+        assert!(pdf_op_error(&json!({})).is_none());
+        for op in ["page", "extract", "render", "images"] {
+            assert!(
+                pdf_op_error(&json!({ "op": op })).is_none(),
+                "{op} is valid"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod screenshot_quality_tests {
+    use super::screenshot_quality;
+    use serde_json::json;
+
+    /// `as u8` wrapped 300 to 44 and 256 to 0; clamp before the cast.
+    #[test]
+    fn quality_is_clamped_before_the_u8_cast() {
+        assert_eq!(screenshot_quality(&json!({})), 80);
+        assert_eq!(screenshot_quality(&json!({"quality": 300})), 100);
+        assert_eq!(screenshot_quality(&json!({"quality": 256})), 100);
+        assert_eq!(screenshot_quality(&json!({"quality": 0})), 1);
+        assert_eq!(screenshot_quality(&json!({"quality": 55})), 55);
+    }
+}
+
+#[cfg(test)]
+mod crawl_reply_budget_tests {
+    use super::{CRAWL_CONTENT_CAP, apply_crawl_budget_with, cap_crawl_content};
+    use serde_json::json;
+    use webrain_core::browser::PageResult;
+    use webrain_core::engines::SpiderResult;
+
+    fn row(content: &str) -> serde_json::Value {
+        json!({
+            "page": {
+                "url": "https://x/", "title": null, "content": content,
+                "error": null, "duration_ms": 0
+            },
+            "depth": 0,
+            "links": []
+        })
+    }
+
+    /// Rows past the budget lose their payload but keep identity, so the caller
+    /// still sees that the page ran (the crawl reply used to have no bound at all).
+    #[test]
+    fn crawl_rows_past_the_budget_keep_identity_but_lose_payload() {
+        // Each row costs content (4) + serialized links ("[]", 2) = 6 bytes.
+        let mut payload = json!({"results": [row("aaaa"), row("bbbb"), row("cccc")]});
+        let (bytes, truncated) = apply_crawl_budget_with(&mut payload, 12);
+        assert_eq!(truncated, 1);
+        assert_eq!(bytes, 12);
+        assert_eq!(payload["results"][0]["page"]["content"], "aaaa");
+        assert_eq!(payload["results"][1]["page"]["content"], "bbbb");
+        assert_eq!(payload["results"][2]["page"]["content"], "");
+        assert_eq!(payload["results"][2]["page"]["url"], "https://x/");
+    }
+
+    /// The reply cap runs after dedupe, so it must not change what SimHash saw;
+    /// it only bounds the returned text.
+    #[test]
+    fn crawl_content_is_capped_only_in_the_reply() {
+        let long = "a".repeat(CRAWL_CONTENT_CAP + 500);
+        let mut results = vec![
+            SpiderResult {
+                page: PageResult {
+                    url: "https://x/long".into(),
+                    title: None,
+                    content: Some(long),
+                    error: None,
+                    duration_ms: 0,
+                },
+                depth: 0,
+                links: vec![],
+            },
+            SpiderResult {
+                page: PageResult {
+                    url: "https://x/short".into(),
+                    title: None,
+                    content: Some("short".into()),
+                    error: None,
+                    duration_ms: 0,
+                },
+                depth: 0,
+                links: vec![],
+            },
+        ];
+        assert_eq!(cap_crawl_content(&mut results), 1);
+        assert_eq!(
+            results[0].page.content.as_ref().unwrap().chars().count(),
+            CRAWL_CONTENT_CAP
+        );
+        assert_eq!(results[1].page.content.as_deref(), Some("short"));
+    }
+}
+
+#[cfg(test)]
+mod crawl_knob_tests {
+    use super::http_only_knob_error;
+    use serde_json::json;
+
+    /// The HTTP crawler does not implement these knobs; refusing the combination
+    /// is honest, while silently ignoring it broke the documented contract.
+    #[test]
+    fn http_path_refuses_knobs_it_does_not_implement() {
+        assert!(http_only_knob_error(&json!({"http_only": true, "crawldir": "c"})).is_some());
+        assert!(
+            http_only_knob_error(&json!({"render_if_needed": true, "cache_dir": "c"})).is_some()
+        );
+        assert!(http_only_knob_error(&json!({"http_only": true, "autothrottle": true})).is_some());
+        assert!(http_only_knob_error(&json!({"http_only": true})).is_none());
+        // The browser crawl still accepts them.
+        assert!(http_only_knob_error(&json!({"crawldir": "c", "autothrottle": true})).is_none());
+    }
+}
+
+#[cfg(test)]
+mod cookie_export_tests {
+    use super::{cookie_export_host, cookie_export_reply};
+    use serde_json::json;
+
+    fn c(name: &str, domain: &str) -> serde_json::Value {
+        json!({"name": name, "value": "v", "domain": domain, "path": "/"})
+    }
+
+    #[test]
+    fn export_scope_accepts_url_or_domain() {
+        assert_eq!(
+            cookie_export_host(&json!({"url": "https://app.example.com/login"})),
+            Some("app.example.com".to_string())
+        );
+        assert_eq!(
+            cookie_export_host(&json!({"domain": ".example.com"})),
+            Some("example.com".to_string())
+        );
+        assert_eq!(
+            cookie_export_host(&json!({"url": "app.example.com:8443/x"})),
+            Some("app.example.com".to_string())
+        );
+        assert_eq!(cookie_export_host(&json!({})), None);
+    }
+
+    /// A scoped export must not carry another site's HttpOnly tokens.
+    #[test]
+    fn scoped_export_filters_by_host() {
+        let jar = vec![
+            c("laravel_session", ".example.com"),
+            c("sessionid", "other.example.org"),
+            c("cf_clearance", "example.com"),
+        ];
+        let reply = cookie_export_reply(
+            jar,
+            cookie_export_host(&json!({"url": "https://app.example.com/"})).as_deref(),
+        );
+        assert_eq!(reply["count"], 2);
+        let names: Vec<&str> = reply["cookies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["name"].as_str().unwrap())
+            .collect();
+        assert!(names.contains(&"laravel_session"));
+        assert!(names.contains(&"cf_clearance"));
+        assert!(!names.contains(&"sessionid"));
+    }
+}
+
+#[cfg(test)]
+mod watch_schema_tests {
+    use super::list_tools;
+
+    /// The handler accepts these; the schema advertised only url+prompt, so an
+    /// MCP client could not pass detail/vision/sources at all.
+    #[test]
+    fn watch_schema_advertises_the_handler_arguments() {
+        let tools = list_tools();
+        let watch = tools
+            .iter()
+            .find(|t| t["name"] == "webrain_watch")
+            .expect("webrain_watch advertised");
+        let props = watch["inputSchema"]["properties"]
+            .as_object()
+            .expect("properties");
+        for key in [
+            "url",
+            "sources",
+            "prompt",
+            "detail",
+            "max_frames",
+            "resolution",
+            "start",
+            "end",
+            "out_dir",
+            "no_whisper",
+            "stt_backend",
+            "vision",
+        ] {
+            assert!(props.contains_key(key), "missing {key}");
+        }
+        assert!(
+            watch["inputSchema"]["required"]
+                .as_array()
+                .is_some_and(|r| r.is_empty()),
+            "url is one of two alternatives (the other is sources)"
+        );
     }
 }

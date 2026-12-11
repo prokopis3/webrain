@@ -11,7 +11,7 @@ A site's `/rss/` path is often a WAF-blocked decoy. Find the real feed:
 2. `webrain_eval` on the loaded page:
    `JSON.stringify([...document.querySelectorAll('link[rel="alternate"]')].map(l=>({type:l.type,href:l.href})))`
    → keep entries whose `type` is rss/atom/xml.
-3. Confirm it's the only one: `webrain_crawl(mode=spider, seed=homepage,
+3. Confirm it's the only one: `webrain_crawl(mode=spider, seed_url=homepage,
    allow=["(?i)rss|feed|atom|\\.xml"], no_content=true, max_pages=8)`.
 4. The real feed often lives OFF-domain (FeedBurner/CDN) — that's why it is not
    blocked: on one news site, `/rss/` was an absent path that was ALSO
@@ -24,13 +24,14 @@ A site's `/rss/` path is often a WAF-blocked decoy. Find the real feed:
 |---|---|
 | Plain XML, no auth | `webrain_download(engine=http, urls=[feed])` → file → parse locally |
 | Many feeds at once | `webrain_batch(op=fetch, urls=[...])` → raw XML in `text`. CSS selectors FAIL on namespaced XML DOM — do NOT use `op=extract` here |
-| Non-namespaced feeds (BBC/Guardian/NPR) | `webrain_batch(op=extract, base_selector="item", fields=[{title,date,link}])` → structured `data` |
+| Non-namespaced feeds (BBC/Guardian/NPR) | `webrain_batch(op=extract, base_selector="item", fields=[{name:"title",selector:"title",type:"text"},{name:"date",selector:"pubDate",type:"text"},{name:"link",selector:"link",type:"text"}])` → structured `data` |
 | Namespaced feeds (Al Jazeera/MEE) | `op=extract` returns `[]` (selector doesn't match) → `op=fetch` + parse XML locally |
 
-`webrain_batch` needs a CDP browser: start one first
-(`chrome --remote-debugging-port=9222 --user-data-dir=...`) or it errors
-"CDP endpoint not reachable". Navigating a URL first (same session) also warms
-it — `navigate` → `batch` is the reliable recipe.
+`op=fetch|extract|interact|eval|screenshot|assets|network` need a CDP browser:
+start one first (`chrome --remote-debugging-port=9222 --user-data-dir=...`) or it
+errors "CDP endpoint not reachable". `op=scrape|read` are browserless — for a
+plain XML feed use `op=scrape, full=true` (raw XML in `text`; `op=pdf` is
+`webrain_pdf`).
 
 ## C. Parse locally (fast, no browser)
 ```powershell

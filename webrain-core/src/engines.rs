@@ -290,6 +290,26 @@ mod tests {
 
     // ponytail: one check for the tile grid + local crop — the whole point of
     // capturing once is that these rects land on the same pixels as N clips.
+    /// A structured interaction return must reach `data`, not be replaced by the
+    /// whole page innerText (the batch twin of `batch_eval`'s shape handling).
+    #[test]
+    fn batch_interact_structured_returns_are_data() {
+        let (text, data) = super::interaction_payload(&serde_json::json!([{"a": 1}]));
+        assert!(text.is_empty());
+        assert_eq!(data.unwrap()[0]["a"], 1);
+        let (text, data) = super::interaction_payload(&serde_json::json!({"count": 3}));
+        assert!(text.is_empty());
+        assert_eq!(data.unwrap()["count"], 3);
+        // A JSON string is parsed into data, exactly as before.
+        let (text, data) = super::interaction_payload(&serde_json::json!("[\"x\"]"));
+        assert!(text.is_empty());
+        assert_eq!(data.unwrap()[0], "x");
+        // Plain text stays the text payload.
+        let (text, data) = super::interaction_payload(&serde_json::json!("plain text"));
+        assert_eq!(text, "plain text");
+        assert!(data.is_none());
+    }
+
     #[test]
     fn tile_rects_tile_the_page_and_respect_the_cap() {
         let r = super::tile_rects(400.0, 600.0, 200.0, 200.0, 99);
@@ -908,6 +928,223 @@ still code inside the fence</code></pre>
     }
 
     #[test]
+    fn url_alive_keeps_blocked_and_throttled_pages() {
+        assert!(!super::url_alive(None));
+        assert!(super::url_alive(Some(200)));
+        assert!(super::url_alive(Some(403)), "blocked is not dead");
+        assert!(super::url_alive(Some(429)), "throttled is not dead");
+        assert!(!super::url_alive(Some(404)));
+        assert!(!super::url_alive(Some(500)));
+    }
+
+    #[test]
+    fn schema_fetches_keep_gates_and_errors_as_errors() {
+        assert!(super::html_gate_error(200, "<html>ok</html>").is_none());
+        let gate = super::html_gate_error(403, "<div class=\"g-recaptcha\"></div>").unwrap();
+        assert!(gate.to_string().starts_with("challenge: captcha"), "{gate}");
+        let dead = super::html_gate_error(404, "<html>missing</html>").unwrap();
+        assert_eq!(dead.to_string(), "http status: 404");
+    }
+
+    #[test]
+    fn http_text_decode_honours_the_content_type_charset() {
+        let (bytes, _, _) = encoding_rs::SHIFT_JIS.encode("日本語のページ");
+        assert_eq!(
+            super::decode_http_text(&bytes, "text/html; charset=shift_jis"),
+            "日本語のページ"
+        );
+        assert_eq!(
+            super::decode_http_text(b"plain ascii", "text/html"),
+            "plain ascii"
+        );
+    }
+
+    #[test]
+    fn a_robots_group_with_two_user_agents_keeps_its_rules() {
+        // The canonical AdSense snippet: only the last UA line used to win, so
+        // the Disallow (and the delay) of the whole group were dropped.
+        let r = super::RobotsRules::parse(
+            "User-agent: *\nUser-agent: Mediapartners-Google\nDisallow: /search\nCrawl-delay: 2\n",
+        );
+        assert!(!r.allows("/search/results"));
+        assert_eq!(r.delay_floor_ms(), 2_000);
+    }
+
+    #[test]
+    fn an_unreachable_robots_txt_means_disallow() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            if let Ok((mut s, _)) = listener.accept() {
+                let mut buf = [0u8; 1024];
+                let _ = s.read(&mut buf);
+                let _ = s.write_all(
+                    b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
+            }
+        });
+        let engine = super::SpiderEngine::new(1, 1).with_respect_robots(true);
+        let cache: super::RobotsCache =
+            std::sync::Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new()));
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let rules = rt.block_on(engine.robots_for_origin(&format!("http://{addr}"), &cache));
+        assert!(
+            !rules.allows("/anything"),
+            "RFC 9309 §2.3.1.4: an unreachable robots.txt means complete disallow"
+        );
+    }
+
+    #[test]
+    fn an_http_crawl_records_a_block_page_as_a_challenge() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            if let Ok((mut s, _)) = listener.accept() {
+                let mut buf = [0u8; 2048];
+                let _ = s.read(&mut buf);
+                let body = "<html><head><title>Just a moment...</title></head><body>\
+                            Performing security verification. Ray ID: abc</body></html>";
+                let resp = format!(
+                    "HTTP/1.1 403 Forbidden\r\nContent-Type: text/html\r\n\
+                     cf-mitigated: challenge\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(resp.as_bytes());
+            }
+        });
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let engine = super::SpiderEngine::new(1, 1).with_delay_ms(0);
+        let seed = format!("http://{addr}/");
+        let out = rt.block_on(engine.crawl_http(&seed, Vec::new(), None));
+        let page = out.iter().find(|r| r.page.url == seed).unwrap();
+        assert_eq!(
+            page.page.error.as_deref(),
+            Some("challenge: cloudflare_challenge")
+        );
+        assert!(page.page.content.is_none(), "the block page is not content");
+        assert_eq!(
+            super::stats_from_results(&out).challenged,
+            1,
+            "a recorded gate must reach stats.challenged on the HTTP path too"
+        );
+    }
+
+    #[test]
+    fn sitemap_locs_decode_xml_entities_and_cdata() {
+        let xml = "<urlset><url><loc>https://x.example/f?c=1&amp;c2=2</loc></url>\
+                   <url><loc><![CDATA[https://x.example/p]]></loc></url>\
+                   <url><loc> https://x.example/plain </loc></url></urlset>";
+        assert_eq!(
+            super::sitemap_locs(xml),
+            vec![
+                "https://x.example/f?c=1&c2=2".to_string(),
+                "https://x.example/p".to_string(),
+                "https://x.example/plain".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn link_resolution_honours_a_base_tag() {
+        let html = r#"<html><head><base href="https://example.com/app/"></head>
+                      <body><a href="page.aspx?id=1">x</a></body></html>"#;
+        assert_eq!(
+            super::parse_links_from_html(html, "https://example.com/other/index").unwrap(),
+            vec!["https://example.com/app/page.aspx?id=1".to_string()]
+        );
+    }
+
+    #[test]
+    fn tailwind_classes_are_escaped_in_autoschema_selectors() {
+        assert_eq!(super::css_escape_ident("md:flex"), "md\\:flex");
+        let html = r#"<div class="md:flex"><h3>A</h3></div>
+                      <div class="md:flex"><h3>B</h3></div>
+                      <div class="md:flex"><h3>C</h3></div>"#;
+        let candidate = super::autoschema_candidates(html, 3);
+        let selector = candidate[0]["selector"].as_str().unwrap();
+        assert!(selector.contains("md\\:flex"), "{selector}");
+        let rows = super::extract_fields(
+            html,
+            selector,
+            &[serde_json::json!({"name": "title", "selector": "h3"})],
+        );
+        assert_eq!(rows.len(), 3, "the escaped candidate must actually match");
+    }
+
+    #[test]
+    fn a_backslash_selector_survives_the_generated_js_string() {
+        // `.md\:flex` must reach querySelectorAll with its backslash intact; the
+        // old escape only handled the quote, so JS ate it and threw.
+        let js = super::build_extract_js("div.md\\:flex", &[], &[]);
+        assert!(js.contains(r"querySelectorAll('div.md\\:flex')"), "{js}");
+    }
+
+    #[test]
+    fn sitemap_seed_limit_bounds_the_inventory() {
+        use std::io::{Read, Write};
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_srv = stop.clone();
+        let server = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while !stop_srv.load(Ordering::Relaxed) && std::time::Instant::now() < deadline {
+                let Ok((mut s, _)) = listener.accept() else {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    continue;
+                };
+                s.set_nonblocking(false).ok();
+                let mut buf = [0u8; 4096];
+                let n = s.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
+                let body = if path == "/sitemap.xml" {
+                    format!(
+                        "<sitemapindex><sitemap><loc>http://{addr}/leaf.xml</loc></sitemap></sitemapindex>"
+                    )
+                } else {
+                    let mut leaf = String::from("<urlset>");
+                    for i in 0..6 {
+                        leaf.push_str(&format!("<url><loc>http://{addr}/page-{i}</loc></url>"));
+                    }
+                    leaf.push_str("</urlset>");
+                    leaf
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(resp.as_bytes());
+            }
+        });
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let seed = format!("http://{addr}/sitemap.xml");
+        let out = rt
+            .block_on(async {
+                tokio::task::spawn_blocking(move || {
+                    super::sitemap_urls_limited(&seed, None, Some(3))
+                })
+                .await
+            })
+            .unwrap()
+            .unwrap();
+        stop.store(true, Ordering::Relaxed);
+        let _ = server.join();
+        assert_eq!(out["count"].as_u64(), Some(3), "{out}");
+        assert_eq!(out["urls"].as_array().map(|a| a.len()), Some(3));
+    }
+
+    #[test]
     fn retry_after_ms_reads_a_live_retry_after_header() {
         // A real HEAD against a 429 stub: proves the probe reads the header, not
         // just the parser. std listener + one-shot thread, no test framework.
@@ -965,7 +1202,13 @@ impl RobotsRules {
     /// `User-agent`, which is how a one-group file is usually written).
     pub fn parse(txt: &str) -> Self {
         let mut out = Self::default();
-        let mut applies = true;
+        // A group is one or more `User-agent` lines followed by its rules.
+        // `applies` is OR-ed across those lines, so the canonical snippet
+        // `User-agent: *` + `User-agent: Mediapartners-Google` keeps its rules
+        // (the old code overwrote `applies` per line and dropped them).
+        let mut applies = false;
+        let mut in_group = false;
+        let mut saw_rule = false;
         for raw in txt.lines() {
             let line = raw.split('#').next().unwrap_or("").trim();
             let Some((k, v)) = line.split_once(':') else {
@@ -973,11 +1216,34 @@ impl RobotsRules {
             };
             let key = k.trim().to_ascii_lowercase();
             let val = v.trim().to_ascii_lowercase();
+            if key == "user-agent" {
+                if saw_rule {
+                    // A rule ended the previous group; this line starts a new one.
+                    applies = false;
+                    saw_rule = false;
+                }
+                in_group = true;
+                if val == "*" || val.is_empty() {
+                    applies = true;
+                }
+                continue;
+            }
+            // Rules before the first User-agent belong to no group (RFC 9309
+            // §2.2.1) and are ignored.
+            if !in_group {
+                continue;
+            }
             match key.as_str() {
-                "user-agent" => applies = val == "*" || val.is_empty(),
-                "allow" if applies && !val.is_empty() => out.rules.push((true, val)),
-                "disallow" if applies && !val.is_empty() => out.rules.push((false, val)),
+                "allow" if applies && !val.is_empty() => {
+                    out.rules.push((true, val));
+                    saw_rule = true;
+                }
+                "disallow" if applies && !val.is_empty() => {
+                    out.rules.push((false, val));
+                    saw_rule = true;
+                }
                 "crawl-delay" if applies => {
+                    saw_rule = true;
                     if let Ok(secs) = val.parse::<f64>() {
                         if secs.is_finite() && secs > 0.0 {
                             out.crawl_delay_ms = (secs * 1000.0).round() as u64;
@@ -985,6 +1251,7 @@ impl RobotsRules {
                     }
                 }
                 "request-rate" if applies => {
+                    saw_rule = true;
                     if let Some((n, s)) = val.split_once('/') {
                         if let (Ok(n), Ok(s)) = (n.trim().parse::<u32>(), s.trim().parse::<u64>())
                             && n > 0
@@ -994,10 +1261,21 @@ impl RobotsRules {
                         }
                     }
                 }
+                "allow" | "disallow" | "crawl-delay" | "request-rate" => saw_rule = true,
                 _ => {}
             }
         }
         out
+    }
+
+    /// The RFC 9309 §2.3.1.4 answer for an unreachable robots.txt (5xx or a
+    /// transport failure): assume complete disallow rather than the old
+    /// allow-everything default.
+    pub fn disallow_all() -> Self {
+        Self {
+            rules: vec![(false, "/".to_string())],
+            ..Self::default()
+        }
     }
 
     /// Is anything forbidden? An empty rule set must not slow a crawl down.
@@ -1063,6 +1341,10 @@ fn robots_pattern_matches(pat: &str, path: &str) -> bool {
 
 /// PATH + QUERY of a link, lowercased — what robots rules are matched against.
 /// Relative links fall back to the whole string.
+///
+/// Lowercasing is deliberate though RFC 9309 says matching SHOULD be case
+/// sensitive: over-blocking is the safe direction for politeness, and a rule
+/// `Disallow: /Admin` is more likely a case mistake than an intentional carve-out.
 fn robots_path(link: &str) -> String {
     url::Url::parse(link)
         .map(|u| {
@@ -1391,6 +1673,18 @@ impl CrawlStats {
             self.challenged += 1;
         }
     }
+}
+
+/// The counters the browserless crawl can honestly report: it has results, not
+/// the frontier instrumentation. Without this both HTTP paths returned
+/// `CrawlStats::default()`, so `stats.challenged` was always 0 even when every
+/// row was a recorded gate.
+fn stats_from_results(results: &[SpiderResult]) -> CrawlStats {
+    let mut stats = CrawlStats::default();
+    for r in results {
+        stats.record_page(&r.page);
+    }
+    stats
 }
 
 /// Shared frontier/result state for the concurrent (multi-tab) crawl path. All
@@ -1875,10 +2169,9 @@ impl SpiderEngine {
         } else {
             Vec::new()
         };
-        (
-            self.crawl_http(seed_url, sitemap_seeds, None).await,
-            CrawlStats::default(),
-        )
+        let results = self.crawl_http(seed_url, sitemap_seeds, None).await;
+        let stats = stats_from_results(&results);
+        (results, stats)
     }
 
     pub async fn crawl_with_stats(
@@ -1897,10 +2190,9 @@ impl SpiderEngine {
         // static sites and for `webrain_crawl {no_content:true,http_only:true}`;
         // a JS-rendered site still needs the browser path below.
         if self.http_only {
-            return (
-                self.crawl_http(seed_url, sitemap_seeds, None).await,
-                CrawlStats::default(),
-            );
+            let results = self.crawl_http(seed_url, sitemap_seeds, None).await;
+            let stats = stats_from_results(&results);
+            return (results, stats);
         }
         // Render-if-needed: the same HTTP crawl, but a JS shell in the body pays
         // for ONE browser render instead of every URL paying for one. Measured
@@ -1908,11 +2200,11 @@ impl SpiderEngine {
         // pooled GET returns in ~100 ms; the 17,160-site study behind
         // render-if-needed measured 20 % faster with no coverage loss.
         if self.render_if_needed {
-            return (
-                self.crawl_http(seed_url, sitemap_seeds, Some(browser))
-                    .await,
-                CrawlStats::default(),
-            );
+            let results = self
+                .crawl_http(seed_url, sitemap_seeds, Some(browser))
+                .await;
+            let stats = stats_from_results(&results);
+            return (results, stats);
         }
         // Multi-tab concurrent crawl (real Chrome/obscura/Lightpanda 1.0.7+)
         // when concurrency > 1 on a multi-target backend. Legacy single-target
@@ -2125,8 +2417,11 @@ impl SpiderEngine {
                             // retry budget lasts, instead of crawling the gate.
                             if let Some(kind) = &state.challenge {
                                 if attempts < self.retry {
+                                    // Capped like the HTTP path: a `Retry-After: 86400`
+                                    // must not sleep a day inside one page (the crawl
+                                    // deadline is only checked between pages).
                                     let wait = retry_backoff_ms(attempts)
-                                        .max(retry_after_ms(&url).await.unwrap_or(0));
+                                        .max(retry_after_ms(&url).await.unwrap_or(0).min(30_000));
                                     attempts += 1;
                                     stats.retries += 1;
                                     tokio::time::sleep(std::time::Duration::from_millis(wait))
@@ -2158,7 +2453,7 @@ impl SpiderEngine {
                                 break;
                             }
                             let wait = retry_backoff_ms(attempts)
-                                .max(retry_after_ms(&url).await.unwrap_or(0));
+                                .max(retry_after_ms(&url).await.unwrap_or(0).min(30_000));
                             attempts += 1;
                             stats.retries += 1;
                             tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
@@ -2282,15 +2577,33 @@ impl SpiderEngine {
     /// than a bare list of `Disallow` prefixes.
     async fn fetch_robots(&self, seed_origin: &str) -> RobotsRules {
         let robots_url = format!("{seed_origin}/robots.txt");
-        let robots = tokio::task::spawn_blocking(move || {
-            browser_req(browser_agent().get(&robots_url))
-                .call()
-                .ok()
-                .and_then(|r| r.into_body().read_to_string().ok())
+        let fetched = tokio::task::spawn_blocking(move || -> anyhow::Result<(u16, String)> {
+            let resp = browser_req(browser_agent().get(&robots_url))
+                .config()
+                .http_status_as_error(false)
+                .build()
+                .call()?;
+            let status = resp.status().as_u16();
+            let content_type = resp
+                .headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("text/plain")
+                .to_string();
+            let body = http_body_text(resp, &content_type)?;
+            Ok((status, body))
         })
         .await
-        .unwrap_or(None);
-        robots.map(|s| RobotsRules::parse(&s)).unwrap_or_default()
+        .unwrap_or_else(|e| Err(anyhow::anyhow!("robots task failed: {e}")));
+        match fetched {
+            Ok((status, body)) if (200..300).contains(&status) => RobotsRules::parse(&body),
+            // RFC 9309 §2.3.1.3: a 4xx robots.txt is unavailable, not a refusal.
+            Ok((status, _)) if (400..500).contains(&status) => RobotsRules::default(),
+            // RFC 9309 §2.3.1.4: 5xx or unreachable MUST mean complete disallow.
+            // The old `.ok()` turned both into allow-all, the exact inverse, on
+            // the WAF hosts where `respect_robots` matters most.
+            Ok(_) | Err(_) => RobotsRules::disallow_all(),
+        }
     }
 
     /// RFC 9309 robots match against PATH + QUERY for a link. Shared by both
@@ -2307,22 +2620,25 @@ impl SpiderEngine {
     /// what the origin asked for (capped at 30 s, the same cap the browser path
     /// uses) or the shared backoff when the header is absent/an HTTP-date, and
     /// retries up to `self.retry`; transport errors retry with the same backoff.
-    async fn http_get_with_retry(&self, url: &str) -> anyhow::Result<(u16, String)> {
+    async fn http_get_with_retry(
+        &self,
+        url: &str,
+    ) -> anyhow::Result<(u16, String, String, Option<String>)> {
         let mut attempt = 0u32;
         loop {
             match http_get_body(url) {
-                Ok((status, retry_after, body)) => {
-                    let throttled = matches!(status, 429 | 503);
-                    if throttled && attempt < self.retry {
+                Ok((status, retry_after, content_type, body, gate)) => {
+                    let retryable = matches!(status, 429 | 503) || gate.is_some();
+                    if retryable && attempt < self.retry {
                         let wait = retry_after
                             .map(|s| s.saturating_mul(1000).min(30_000))
                             .unwrap_or_else(|| retry_backoff_ms(attempt));
-                        tracing::debug!(url, status, wait, "crawl http throttled — retrying");
+                        tracing::debug!(url, status, wait, "crawl http throttled/gated — retrying");
                         tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
                         attempt += 1;
                         continue;
                     }
-                    return Ok((status, body));
+                    return Ok((status, content_type, body, gate));
                 }
                 Err(e) => {
                     if attempt < self.retry {
@@ -2413,51 +2729,65 @@ impl SpiderEngine {
             // One HTML fetch per URL; the browser is only consulted when that
             // body is a JS shell (and only when the caller allowed a render).
             let (title, content, links, error) = match self.http_get_with_retry(&url).await {
-                Ok((status, body)) if (200..400).contains(&status) => {
-                    // The render decision only applies when a browser was
-                    // supplied: a browserless crawl parses whatever HTML it got
-                    // (links at least) instead of calling a short page an error.
-                    let shell = browser.is_some() && crate::render_need::needs_render(&body);
-                    if shell {
-                        let b = browser.expect("checked above");
-                        match b.navigate_opts(&url, &self.nav_opts).await {
-                            Ok(st) if st.challenge.is_none() => (
-                                Some(st.title),
-                                Some(st.text.chars().take(3000).collect()),
-                                st.links,
-                                None,
-                            ),
-                            Ok(st) => (
-                                Some(st.title),
-                                None,
-                                Vec::new(),
-                                Some(format!(
-                                    "challenge: {}",
-                                    st.challenge.unwrap_or_else(|| "blocked".into())
-                                )),
-                            ),
-                            Err(e) => (None, None, Vec::new(), Some(e.to_string())),
-                        }
-                    } else {
+                Ok((status, _content_type, body, gate)) => {
+                    if let Some(kind) = gate {
+                        // A block/challenge body is not content, and its links
+                        // are not the site's links.
+                        (None, None, Vec::new(), Some(format!("challenge: {kind}")))
+                    } else if !(200..400).contains(&status) {
                         (
-                            Some(crate::render_need::title(&body)),
-                            Some(
-                                crate::render_need::body_text(&body)
-                                    .chars()
-                                    .take(3000)
-                                    .collect(),
-                            ),
-                            parse_links_from_html(&body, &url).unwrap_or_default(),
                             None,
+                            None,
+                            Vec::new(),
+                            Some(format!("GET {url} -> {status}")),
                         )
+                    } else {
+                        // The render decision only applies when a browser was
+                        // supplied: a browserless crawl parses whatever HTML it
+                        // got (links at least) instead of calling a short page an
+                        // error.
+                        let shell = browser.is_some() && crate::render_need::needs_render(&body);
+                        if shell {
+                            let b = browser.expect("checked above");
+                            match b.navigate_opts(&url, &self.nav_opts).await {
+                                Ok(st) if st.challenge.is_none() => {
+                                    (Some(st.title), Some(st.text), st.links, None)
+                                }
+                                Ok(st) => (
+                                    Some(st.title),
+                                    None,
+                                    Vec::new(),
+                                    Some(format!(
+                                        "challenge: {}",
+                                        st.challenge.unwrap_or_else(|| "blocked".into())
+                                    )),
+                                ),
+                                Err(e) => (None, None, Vec::new(), Some(e.to_string())),
+                            }
+                        } else {
+                            // A 200-status consent/challenge wall is still a gate;
+                            // the browser path checks this, and a browserless crawl
+                            // used to record the wall as the site's content.
+                            let title = crate::render_need::title(&body);
+                            let text = crate::render_need::body_text(&body);
+                            if let Some(kind) = crate::browser::detect_antibot(&title, &text) {
+                                (
+                                    Some(title),
+                                    None,
+                                    Vec::new(),
+                                    Some(format!("challenge: {kind}")),
+                                )
+                            } else {
+                                (
+                                    Some(title),
+                                    Some(text),
+                                    parse_links_from_html(&body, &url).unwrap_or_default(),
+                                    None,
+                                )
+                            }
+                        }
                     }
                 }
-                Ok((status, _)) => (
-                    None,
-                    None,
-                    Vec::new(),
-                    Some(format!("GET {url} -> {status}")),
-                ),
                 Err(e) => (None, None, Vec::new(), Some(e.to_string())),
             };
             results.push(SpiderResult {
@@ -2490,7 +2820,7 @@ impl SpiderEngine {
     /// The published URL inventory: robots.txt → sitemap index → leaves. Empty
     /// when the site exposes no sitemap, so callers can fall back to BFS.
     fn sitemap_seed_urls(&self, seed_url: &str) -> Vec<String> {
-        match sitemap_urls(seed_url, None) {
+        match sitemap_urls_limited(seed_url, None, Some(self.max_pages)) {
             Ok(v) => v
                 .get("urls")
                 .and_then(|a| a.as_array())
@@ -2755,7 +3085,7 @@ impl SpiderEngine {
                     page = PageResult {
                         url: url.to_string(),
                         title: Some(title),
-                        content: Some(text.chars().take(3000).collect()),
+                        content: Some(text),
                         error: None,
                         duration_ms: start.elapsed().as_millis() as u64,
                     };
@@ -2767,8 +3097,9 @@ impl SpiderEngine {
                         page.duration_ms = start.elapsed().as_millis() as u64;
                         break;
                     }
-                    let wait =
-                        retry_backoff_ms(attempts).max(retry_after_ms(url).await.unwrap_or(0));
+                    // Same 30 s cap as the other retry sites.
+                    let wait = retry_backoff_ms(attempts)
+                        .max(retry_after_ms(url).await.unwrap_or(0).min(30_000));
                     attempts += 1;
                     retries_used += 1;
                     tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
@@ -3148,9 +3479,34 @@ mod spider_checkpoint_tests {
 /// `base_fields` extracts attributes from the container element (e.g. href from <a>).
 /// `source` on a field targets the next sibling element (`+ tr`) instead of the container.
 /// ponytail: all JS stays in-page via evaluate(), zero deps, zero serialisation overhead.
+/// Escape a value for a single-quoted JS string literal. A CSS selector such as
+/// `.md\:flex` already carries a backslash; without this the JS string eats it
+/// and `querySelectorAll` throws. The field builders had the right escape; the
+/// base/adaptive builders only escaped the quote.
+fn js_str_escape(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('\'', "\\'")
+}
+
+/// CSS-escape one class name for use in a selector. Tailwind classes
+/// (`md:flex`, `w-1/2`, `hover:bg-[red]`) are not valid identifiers as written,
+/// so `div.md:flex` is a parse error that returns 0 rows.
+fn css_escape_ident(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for (i, c) in s.chars().enumerate() {
+        let alnum = c.is_ascii_alphanumeric() && !(i == 0 && c.is_ascii_digit());
+        if alnum || c == '-' || c == '_' {
+            out.push(c);
+        } else {
+            out.push('\\');
+            out.push(c);
+        }
+    }
+    out
+}
+
 fn build_field_js(base_fields: &[Value], fields: &[Value]) -> String {
     fn esc(s: &str) -> String {
-        s.replace('\\', "\\\\").replace('\'', "\\'")
+        js_str_escape(s)
     }
     fn js_name(f: &Value, i: usize) -> String {
         f.get("name")
@@ -3290,7 +3646,7 @@ fn build_field_js(base_fields: &[Value], fields: &[Value]) -> String {
 /// Exact CSS extraction: `JSON.stringify(Array.from(document.querySelectorAll(base)).map(extract))`.
 pub fn build_extract_js(base_selector: &str, base_fields: &[Value], fields: &[Value]) -> String {
     let field_js = build_field_js(base_fields, fields);
-    let base = base_selector.replace('\'', "\\'");
+    let base = js_str_escape(base_selector);
     format!(
         "JSON.stringify(Array.from(document.querySelectorAll('{base}')).map(el => ({{ {field_js} }})))"
     )
@@ -3477,12 +3833,12 @@ pub fn build_adaptive_extract_js(
     fields: &[Value],
 ) -> String {
     let field_js = build_field_js(base_fields, fields);
-    let base = base_selector.replace('\'', "\\'");
+    let base = js_str_escape(base_selector);
     let sels: Vec<String> = fields
         .iter()
         .filter_map(|f| f.get("selector").and_then(|v| v.as_str()))
         .filter(|s| !s.is_empty())
-        .map(|s| s.replace('\'', "\\'"))
+        .map(js_str_escape)
         .collect();
     let sel_js = sels
         .iter()
@@ -4408,6 +4764,11 @@ pub async fn batch_interact(
             let ret = b.eval_session(&sid, &interaction).await?;
             let raw = if !extract_js.is_empty() {
                 b.eval_session(&sid, &extract_js).await?
+            } else if matches!(&ret, Value::Array(_) | Value::Object(_)) {
+                // A structured interaction return IS the payload. The old
+                // string-only read treated it as empty and answered with the whole
+                // page innerText instead (batch_eval already handled this shape).
+                ret
             } else {
                 // ponytail: the interaction's own return value is the cheapest
                 // payload — it already holds what the agent acted for. Falling
@@ -4421,20 +4782,31 @@ pub async fn batch_interact(
                     ret
                 }
             };
+            let (text, data) = interaction_payload(&raw);
+            Ok((String::new(), text, data))
+        }
+    })
+    .await
+}
+
+/// Shape one `batch_interact` return: a structured value is `data`, never
+/// duplicated into `text`; a JSON string is parsed into `data`; anything else is
+/// the text payload.
+fn interaction_payload(raw: &Value) -> (String, Option<Value>) {
+    match raw {
+        Value::Array(_) | Value::Object(_) => (String::new(), Some(raw.clone())),
+        _ => {
             let data = raw
                 .as_str()
                 .and_then(|s| serde_json::from_str::<Value>(s).ok());
-            // ponytail: schema extract → `data` is the payload; don't duplicate it
-            // into text. No schema → text carries the raw innerText, data stays None.
             let text = if data.is_some() {
                 String::new()
             } else {
                 raw.as_str().unwrap_or("").to_string()
             };
-            Ok((String::new(), text, data))
+            (text, data)
         }
-    })
-    .await
+    }
 }
 
 /// Batch screenshots: save a full-page PNG per URL into `dir`, concurrently
@@ -4528,6 +4900,50 @@ fn browser_req<B>(mut req: ureq::RequestBuilder<B>) -> ureq::RequestBuilder<B> {
         req = req.header(&k, &v);
     }
     req
+}
+
+/// Largest body the browserless extraction paths read. ureq's own default is
+/// 10 MB: a bigger server-rendered page failed with `BodyExceedsLimit`, which the
+/// caller saw as "nothing readable". 32 MB keeps the bound while covering real
+/// pages.
+const MAX_HTTP_BODY: u64 = 32 * 1024 * 1024;
+
+/// Read a response body as text with an explicit bound and the body's charset.
+fn http_body_text(
+    resp: ureq::http::Response<ureq::Body>,
+    content_type: &str,
+) -> anyhow::Result<String> {
+    let bytes = resp
+        .into_body()
+        .into_with_config()
+        .limit(MAX_HTTP_BODY)
+        .read_to_vec()?;
+    Ok(decode_http_text(&bytes, content_type))
+}
+
+/// WHATWG decode order for a response: BOM, then the Content-Type charset, then
+/// UTF-8 with replacement. A Shift_JIS/GBK/windows-1252 page was silent mojibake
+/// because every fetch used `String::from_utf8_lossy`.
+fn decode_http_text(bytes: &[u8], content_type: &str) -> String {
+    if let Some((enc, bom_len)) = encoding_rs::Encoding::for_bom(bytes) {
+        return enc
+            .decode_without_bom_handling(&bytes[bom_len..])
+            .0
+            .into_owned();
+    }
+    let label = content_type
+        .split(';')
+        .skip(1)
+        .find_map(|p| {
+            let p = p.trim();
+            p.strip_prefix("charset=")
+                .or_else(|| p.strip_prefix("Charset="))
+        })
+        .map(|s| s.trim().trim_matches('"'));
+    let enc = label
+        .and_then(|l| encoding_rs::Encoding::for_label(l.as_bytes()))
+        .unwrap_or(encoding_rs::UTF_8);
+    enc.decode(bytes).0.into_owned()
 }
 
 /// Full raw HTML GET for SERP parsing — `http_fetch` truncates HTML text to
@@ -4768,7 +5184,13 @@ pub fn http_fetch_capped_proxied(
     max_chars: usize,
     proxy: Option<&str>,
 ) -> anyhow::Result<Value> {
-    let resp = browser_req(http_agent(proxy)?.get(url)).call()?;
+    // Status as data, not as a ureq error: the block page's status AND body are
+    // what tell a caller "this is an anti-bot gate" instead of "http status: 403".
+    let resp = browser_req(http_agent(proxy)?.get(url))
+        .config()
+        .http_status_as_error(false)
+        .build()
+        .call()?;
     let status = resp.status().as_u16();
     let content_type = resp
         .headers()
@@ -4776,6 +5198,11 @@ pub fn http_fetch_capped_proxied(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .to_string();
+    let cf_mitigated = resp
+        .headers()
+        .get("cf-mitigated")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
     // Pagination / total signals, if the server exposes them (capture before
     // consuming the body).
     let mut hdrs = serde_json::Map::new();
@@ -4784,7 +5211,15 @@ pub fn http_fetch_capped_proxied(
             hdrs.insert(name.to_string(), serde_json::Value::String(val.to_string()));
         }
     }
-    let text = resp.into_body().read_to_string()?;
+    let text = http_body_text(resp, &content_type)?;
+    if let Some(kind) = crate::browser::classify_http_gate(status, cf_mitigated.as_deref(), &text) {
+        anyhow::bail!(
+            "challenge: {kind} (HTTP {status}) - an anti-bot gate, not content; retry with webrain_navigate on real Chrome + a persistent profile"
+        );
+    }
+    if !(200..400).contains(&status) {
+        anyhow::bail!("http status: {status}");
+    }
     let full_len = text.len();
     let is_json = content_type.contains("json") || text.trim_start().starts_with(['{', '[']);
     let out_text = if is_json || max_chars == 0 {
@@ -4824,6 +5259,17 @@ fn http_get_full(url: &str, proxy: Option<&str>) -> anyhow::Result<(u16, String,
 /// negotiation is only honest if the request says what it accepts, and the
 /// browser default (`text/html,...`) would make a server send HTML even when it
 /// has markdown for that URL.
+/// A non-2xx HTML reply for the schema/autoschema paths: a classified gate is
+/// named (the caller can re-route to real Chrome), any other status keeps the
+/// old `http status: NNN` error instead of returning zero rows as success.
+fn html_gate_error(status: u16, body: &str) -> Option<anyhow::Error> {
+    if let Some(kind) = crate::browser::classify_http_gate(status, None, body) {
+        return Some(anyhow::anyhow!(
+            "challenge: {kind} (HTTP {status}) - an anti-bot gate, not content; retry with webrain_navigate on real Chrome + a persistent profile"
+        ));
+    }
+    (!(200..300).contains(&status)).then(|| anyhow::anyhow!("http status: {status}"))
+}
 pub fn http_get_accept(
     url: &str,
     accept: Option<&str>,
@@ -4836,7 +5282,9 @@ pub fn http_get_accept(
     if let Some(a) = accept {
         req = req.header("accept", a);
     }
-    let resp = req.call()?;
+    // A 4xx/5xx is data here: `read` must be able to say "403, here is the block
+    // page" instead of collapsing it into a transport error.
+    let resp = req.config().http_status_as_error(false).build().call()?;
     let status = resp.status().as_u16();
     let content_type = resp
         .headers()
@@ -4844,7 +5292,7 @@ pub fn http_get_accept(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .to_string();
-    let body = resp.into_body().read_to_string()?;
+    let body = http_body_text(resp, &content_type)?;
     Ok((status, content_type, body))
 }
 
@@ -4860,6 +5308,9 @@ pub fn http_fetch_extract(
     proxy: Option<&str>,
 ) -> anyhow::Result<Value> {
     let (status, content_type, html) = http_get_full(url, proxy)?;
+    if let Some(e) = html_gate_error(status, &html) {
+        return Err(e);
+    }
     let rows = extract_fields(&html, base_selector, fields);
     Ok(json!({
         "url": url,
@@ -4909,7 +5360,7 @@ pub fn autoschema_candidates(html: &str, min_occurrences: usize) -> Vec<Value> {
             .take(2)
         {
             key.push('.');
-            key.push_str(class);
+            key.push_str(&css_escape_ident(class));
         }
         *counts.entry(key).or_insert(0) += 1;
     }
@@ -4970,6 +5421,9 @@ pub fn http_fetch_autoschema(
     proxy: Option<&str>,
 ) -> anyhow::Result<Value> {
     let (status, content_type, html) = http_get_full(url, proxy)?;
+    if let Some(e) = html_gate_error(status, &html) {
+        return Err(e);
+    }
     let (candidates, diagnosis) = autoschema_report(&html, min_occurrences);
     let sample = candidates
         .first()
@@ -5195,12 +5649,22 @@ mod autoschema_tests {
 /// page URL; duplicates are removed in page order.
 pub fn fetch_links_http(url: &str) -> anyhow::Result<Vec<String>> {
     let agent = http_agent(None)?;
-    let resp = browser_req(agent.get(url)).call()?;
+    let resp = browser_req(agent.get(url))
+        .config()
+        .http_status_as_error(false)
+        .build()
+        .call()?;
     let status = resp.status().as_u16();
-    let body = resp.into_body().read_to_string()?;
     if !(200..400).contains(&status) {
         anyhow::bail!("GET {url} -> {status}");
     }
+    let content_type = resp
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let body = http_body_text(resp, &content_type)?;
     parse_links_from_html(&body, url)
 }
 
@@ -5214,9 +5678,17 @@ pub fn fetch_links_http(url: &str) -> anyhow::Result<Vec<String>> {
 /// Deliberately NOT `serp_http_get`: that one consults the persistent HTTP cache
 /// and its retry loop, while a crawl has its own cache (`cache_dir`) and retry
 /// policy. Sharing it made a crawl able to sit in another subsystem's backoff.
-fn http_get_body(url: &str) -> anyhow::Result<(u16, Option<u64>, String)> {
+/// One browserless HTTP reply: status, `Retry-After` (seconds), content type,
+/// body, and the anti-bot gate classified from status/headers/body.
+type HttpBodyReply = (u16, Option<u64>, String, String, Option<String>);
+
+fn http_get_body(url: &str) -> anyhow::Result<HttpBodyReply> {
     let agent = http_agent(None)?;
-    let resp = browser_req(agent.get(url)).call()?;
+    let resp = browser_req(agent.get(url))
+        .config()
+        .http_status_as_error(false)
+        .build()
+        .call()?;
     let status = resp.status().as_u16();
     // RFC 9110 §10.2.3: delta-seconds is the common form; a date is legal too and
     // is left to the caller's backoff rather than mis-parsed as 0.
@@ -5225,15 +5697,38 @@ fn http_get_body(url: &str) -> anyhow::Result<(u16, Option<u64>, String)> {
         .get("retry-after")
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.trim().parse::<u64>().ok());
-    let body = resp.into_body().read_to_string()?;
-    Ok((status, retry_after, body))
+    let content_type = resp
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let cf_mitigated = resp
+        .headers()
+        .get("cf-mitigated")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let body = http_body_text(resp, &content_type)?;
+    let gate = crate::browser::classify_http_gate(status, cf_mitigated.as_deref(), &body);
+    Ok((status, retry_after, content_type, body, gate))
 }
 
 pub fn parse_links_from_html(body: &str, base_url: &str) -> anyhow::Result<Vec<String>> {
     let doc = scraper::Html::parse_document(body);
     let sel = scraper::Selector::parse("a[href], area[href]")
         .map_err(|e| anyhow::anyhow!("link selector: {e}"))?;
-    let base = url::Url::parse(base_url)?;
+    let mut base = url::Url::parse(base_url)?;
+    // HTML `<base href>` changes resolution for every relative link on the page.
+    // The browser path gets this from `document.baseURI`; the HTTP path used to
+    // ignore it, so a legacy site with `<base href="/app/">` resolved every link
+    // one directory too high and the crawl 404'd the whole surface.
+    if let Ok(bsel) = scraper::Selector::parse("base[href]")
+        && let Some(el) = doc.select(&bsel).next()
+        && let Some(href) = el.value().attr("href")
+        && let Ok(b) = base.join(href)
+    {
+        base = b;
+    }
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for el in doc.select(&sel) {
@@ -5255,26 +5750,83 @@ pub fn parse_links_from_html(body: &str, base_url: &str) -> anyhow::Result<Vec<S
     Ok(out)
 }
 
+/// Decode the five XML entities a `<loc>` can carry. A sitemap is XML: a query
+/// string in a URL is `&amp;` on the wire, and using it verbatim fetched (or
+/// seeded) a URL that does not exist.
+fn xml_unescape(s: &str) -> String {
+    s.replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+}
+
+/// `<loc>` values from a sitemap document. XML-escaped (`&amp;`) and CDATA
+/// forms are both legal; the old raw split used each verbatim as a URL.
+fn sitemap_locs(xml: &str) -> Vec<String> {
+    xml.split("<loc>")
+        .skip(1)
+        .filter_map(|s| s.split("</loc>").next())
+        .map(|raw| {
+            let t = raw.trim();
+            match t
+                .strip_prefix("<![CDATA[")
+                .and_then(|v| v.strip_suffix("]]>"))
+            {
+                Some(inner) => inner.trim().to_string(),
+                None => xml_unescape(t),
+            }
+        })
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// Discover the site's whole URL inventory (`mode=sitemap`).
 pub fn sitemap_urls(start_url: &str, proxy: Option<&str>) -> anyhow::Result<Value> {
+    sitemap_urls_limited(start_url, proxy, None)
+}
+
+/// `sitemap_urls` with a cap on the collected inventory. The seed path passes
+/// `max_pages`: without it a publisher sitemap index is walked and 100k+ URLs are
+/// materialised in memory before a 20-page crawl even starts (the call looks hung).
+pub fn sitemap_urls_limited(
+    start_url: &str,
+    proxy: Option<&str>,
+    limit: Option<usize>,
+) -> anyhow::Result<Value> {
+    let limit = limit.filter(|l| *l > 0);
     // A closure, not a nested fn: it needs the exit, and `http_agent` pools one
     // agent per proxy URL so the whole sitemap walk reuses one connection.
     let get_text = |url: &str| -> anyhow::Result<String> {
-        let resp = browser_req(http_agent(proxy)?.get(url)).call()?;
+        use std::io::Read;
+        let resp = browser_req(http_agent(proxy)?.get(url))
+            .config()
+            .http_status_as_error(false)
+            .build()
+            .call()?;
         let status = resp.status().as_u16();
-        let text = resp.into_body().read_to_string()?;
+        let bytes = resp
+            .into_body()
+            .into_with_config()
+            .limit(MAX_HTTP_BODY)
+            .read_to_vec()?;
         if !(200..300).contains(&status) {
             return Err(anyhow::anyhow!("GET {url} -> {status}"));
         }
-        Ok(text)
+        // Several generators publish `sitemap1.xml.gz`; gzip has magic bytes, so
+        // sniff them instead of trusting the suffix. Without this the walk found
+        // no <loc> and reported "site may not expose a sitemap".
+        let bytes = if bytes.starts_with(&[0x1f, 0x8b]) {
+            let mut out = Vec::new();
+            flate2::read::GzDecoder::new(bytes.as_slice()).read_to_end(&mut out)?;
+            out
+        } else {
+            bytes
+        };
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
     };
     fn locs(xml: &str) -> Vec<String> {
-        // sitemap `<loc>` is CDATA-free; capture the URL inside the tags.
-        xml.split("<loc>")
-            .skip(1)
-            .filter_map(|s| s.split("</loc>").next())
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect()
+        sitemap_locs(xml)
     }
     fn is_index(xml: &str) -> bool {
         // sitemap index contains <sitemap> entries; leaf contains <url>.
@@ -5336,7 +5888,7 @@ pub fn sitemap_urls(start_url: &str, proxy: Option<&str>) -> anyhow::Result<Valu
     // small parallel batches (the shared HTTP agent pools connections) while
     // keeping the child order irrelevant — URLs are sorted at the end.
     let batch_size = 8usize;
-    while !frontier.is_empty() {
+    'walk: while !frontier.is_empty() {
         let mut batch: Vec<String> = Vec::new();
         while batch.len() < batch_size {
             let Some(f) = frontier.pop() else { break };
@@ -5368,6 +5920,12 @@ pub fn sitemap_urls(start_url: &str, proxy: Option<&str>) -> anyhow::Result<Valu
                         }
                     } else {
                         urls.extend(locs(&xml));
+                        if let Some(limit) = limit
+                            && urls.len() >= limit
+                        {
+                            urls.truncate(limit);
+                            break 'walk;
+                        }
                     }
                 }
                 Err(e) => {
@@ -5452,9 +6010,19 @@ pub fn bm25_filter(items: &[String], query: &str, top_k: usize) -> Vec<Value> {
         .collect()
 }
 
+/// A URL is alive when the origin answered it at all. 401/403/429 are live
+/// (auth-gated, blocked or throttled), not dead: folding them into `false` made
+/// a validate pass throw away real pages behind a rate limiter.
+fn url_alive(status: Option<u16>) -> bool {
+    match status {
+        Some(s) => s < 400 || matches!(s, 401 | 403 | 429),
+        None => false,
+    }
+}
+
 /// Validate a list of URLs — which are alive vs dead (404/5xx/errors).
 /// browsemind `seed(from_links, validate=True)`. ponytail: HEAD first, GET
-/// fallback for HEAD-blocking servers, status < 400 = alive, short timeouts.
+/// fallback for HEAD-blocking servers.
 pub fn validate_urls(urls: &[String], proxy: Option<&str>) -> Vec<Value> {
     let agent = match http_agent(proxy) {
         Ok(a) => a,
@@ -5468,14 +6036,21 @@ pub fn validate_urls(urls: &[String], proxy: Option<&str>) -> Vec<Value> {
     };
     urls.iter()
         .map(|u| {
-            let alive = match browser_req(agent.head(u)).call() {
-                Ok(r) => r.status().as_u16() < 400,
-                Err(_) => match browser_req(agent.get(u)).call() {
-                    Ok(r) => r.status().as_u16() < 400,
-                    Err(_) => false,
-                },
+            // Status as data (ureq's default turns 4xx/5xx into an error), so the
+            // caller can see that a 403/429 is blocked/throttled, not gone.
+            let head = browser_req(agent.head(u).config().http_status_as_error(false).build())
+                .call()
+                .ok()
+                .map(|r| r.status().as_u16());
+            let status = match head {
+                Some(s) if !matches!(s, 405 | 501) => Some(s),
+                _ => browser_req(agent.get(u).config().http_status_as_error(false).build())
+                    .call()
+                    .ok()
+                    .map(|r| r.status().as_u16())
+                    .or(head),
             };
-            json!({"url": u, "alive": alive})
+            json!({"url": u, "alive": url_alive(status), "status": status})
         })
         .collect()
 }
@@ -5543,15 +6118,71 @@ pub fn guard_url(url: &str) -> anyhow::Result<()> {
         other => anyhow::bail!("refusing {other}: URLs must be http, https, file or data"),
     }
     let host = u.host_str().unwrap_or("").to_ascii_lowercase();
-    if host.starts_with("169.254.")
-        || host == "[fe80::1]"
-        || host.starts_with("[fe80:")
-        || host.starts_with("fe80:")
-        || host.ends_with("metadata.google.internal")
-    {
+    let metadata = match u.host() {
+        Some(url::Host::Ipv4(ip)) => ip.is_link_local() || ip.is_unspecified(),
+        Some(url::Host::Ipv6(ip)) => {
+            ip.is_unicast_link_local()
+                || ip.is_unspecified()
+                || ip
+                    .to_ipv4_mapped()
+                    .is_some_and(|v4| v4.is_link_local() || v4.is_unspecified())
+        }
+        // The URL parser leaves non-dotted IPv4 spellings as a domain; Chrome
+        // resolves them to the same address, so `http://2852039166/` reached the
+        // metadata service while the dotted form was blocked.
+        Some(url::Host::Domain(d)) => {
+            legacy_ipv4(d).is_some_and(|ip| ip.is_link_local() || ip.is_unspecified())
+        }
+        None => false,
+    };
+    if metadata || host.ends_with("metadata.google.internal") {
         anyhow::bail!("refusing {host}: link-local / metadata address");
     }
     Ok(())
+}
+
+/// The IPv4 address a host string denotes, including the spellings the URL parser
+/// leaves as a domain: `2852039166` (decimal), `0xa9fea9fe`, octal parts, and the
+/// short forms `127.1` / `169.254.43518` (inet_aton rules).
+fn legacy_ipv4(host: &str) -> Option<std::net::Ipv4Addr> {
+    let parts: Vec<&str> = host.split('.').collect();
+    if parts.is_empty() || parts.len() > 4 {
+        return None;
+    }
+    let mut nums = Vec::with_capacity(parts.len());
+    for p in &parts {
+        let n = if let Some(h) = p.strip_prefix("0x").or_else(|| p.strip_prefix("0X")) {
+            u32::from_str_radix(h, 16).ok()?
+        } else if p.len() > 1 && p.starts_with('0') {
+            u32::from_str_radix(&p[1..], 8).ok()?
+        } else {
+            p.parse::<u32>().ok()?
+        };
+        nums.push(n);
+    }
+    let n = nums.len();
+    let mut value = 0u32;
+    for (i, part) in nums.iter().enumerate() {
+        if i + 1 == n {
+            // The last part fills the remaining bytes (1 part = 32 bits).
+            let bits = 8 * (5 - n);
+            let max = if bits >= 32 {
+                u32::MAX
+            } else {
+                (1u32 << bits) - 1
+            };
+            if *part > max {
+                return None;
+            }
+            value |= *part;
+        } else {
+            if *part > 255 {
+                return None;
+            }
+            value |= *part << (8 * (3 - i));
+        }
+    }
+    Some(std::net::Ipv4Addr::from(value))
 }
 
 #[cfg(test)]
@@ -5574,6 +6205,47 @@ mod url_guard_tests {
         );
         assert!(guard_url("javascript:alert(1)").is_err());
         assert!(guard_url("ftp://example.com/x").is_err());
+    }
+
+    #[test]
+    fn legacy_ipv4_spellings_resolve_before_the_metadata_check() {
+        use std::net::Ipv4Addr;
+        assert_eq!(
+            super::legacy_ipv4("2852039166"),
+            Some(Ipv4Addr::new(169, 254, 169, 254)),
+            "decimal IPv4"
+        );
+        assert_eq!(
+            super::legacy_ipv4("0xa9fea9fe"),
+            Some(Ipv4Addr::new(169, 254, 169, 254)),
+            "hex IPv4"
+        );
+        assert_eq!(
+            super::legacy_ipv4("169.254.43518"),
+            Some(Ipv4Addr::new(169, 254, 169, 254)),
+            "short inet_aton form"
+        );
+        assert_eq!(
+            super::legacy_ipv4("0251.0376.0251.0376"),
+            Some(Ipv4Addr::new(169, 254, 169, 254)),
+            "octal parts"
+        );
+        assert_eq!(
+            super::legacy_ipv4("127.1"),
+            Some(Ipv4Addr::new(127, 0, 0, 1))
+        );
+        assert_eq!(super::legacy_ipv4("example.com"), None);
+        assert_eq!(super::legacy_ipv4("1.2.3.4.5"), None);
+    }
+
+    #[test]
+    fn legacy_and_mapped_metadata_addresses_are_refused() {
+        assert!(guard_url("http://2852039166/latest/meta-data").is_err());
+        assert!(guard_url("http://0xa9fea9fe/").is_err());
+        assert!(guard_url("http://169.254.43518/").is_err());
+        assert!(guard_url("http://[::ffff:169.254.169.254]/").is_err());
+        // Loopback stays a documented local target, in short form too.
+        assert!(guard_url("http://127.1:9222/json").is_ok());
     }
 }
 
