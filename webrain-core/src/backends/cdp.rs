@@ -1633,57 +1633,33 @@ impl CdpBackend {
     /// Set cookies — the ONE write path for every cookie import (MCP
     /// `webrain_setcookies`, `restore_state`, CLI `setcookies`).
     ///
-    /// `Storage.setCookies` first: it is browser-scoped, so it works before any
-    /// page is attached, and it takes the `browserContextId` a proxied session's
-    /// jar lives in. `Network` is a PAGE domain — sending `Network.setCookies`
-    /// browser-level (what happened with no tab) answered
-    /// `-32601 'Network.setCookies' wasn't found`, which is the bug this closes.
-    /// Engines that do not implement the Storage command (obscura/lightpanda)
-    /// fall back to the page-scoped command after attaching one page.
+    /// Browser-scoped `Storage.setCookies`, always: it works before any page is
+    /// attached and takes the `browserContextId` a proxied session's jar lives in.
+    /// There is no page-level fallback — `Network` is a PAGE domain, so
+    /// `Network.setCookies` at browser level is the `-32601` this closes, and the
+    /// engines that would need a fallback are the same ones that do not implement
+    /// that page command either. A browser without the Storage command gets its
+    /// own error, not a thrown-away tab and a second failure.
     pub async fn set_cookies(&self, cookies: &[Value]) -> anyhow::Result<()> {
         let clean: Vec<Value> = cookies.iter().map(Self::cookie_param).collect();
         let ctx = self.browser_context.lock().await.clone();
-        match self
-            .send_cmd_with(
-                None,
-                "Storage.setCookies",
-                Self::cookies_params(&clean, ctx.as_deref()),
-            )
-            .await
-        {
-            Ok(_) => Ok(()),
-            // Only an unknown METHOD means "this engine wants the page-scoped
-            // command"; any other failure is a real error and must not be retried
-            // through a path that hides it.
-            Err(e) if !Self::is_method_missing(&e) => Err(e),
-            Err(_) => {
-                // Network needs a page session, so attach one first. The tab of a
-                // proxied session is created inside its context, so the page-scoped
-                // write still lands in the right jar.
-                self.ensure_page_attached().await?;
-                self.send_cmd("Network.setCookies", Self::cookies_params(&clean, None))
-                    .await?;
-                Ok(())
-            }
-        }
+        self.send_cmd_with(
+            None,
+            "Storage.setCookies",
+            Self::cookies_params(&clean, ctx.as_deref()),
+        )
+        .await?;
+        Ok(())
     }
 
     /// `Storage.setCookies`/`getCookies` params: the cookies plus the context
-    /// id when this backend has one. The page-scoped `Network` command takes no
-    /// context id (the attached tab already names it), so callers pass `None`.
+    /// id when this backend has one.
     fn cookies_params(cookies: &[Value], browser_context: Option<&str>) -> Value {
         let mut params = json!({ "cookies": cookies });
         if let Some(ctx) = browser_context {
             params["browserContextId"] = json!(ctx);
         }
         params
-    }
-
-    /// Did the browser reject the COMMAND (unknown method) rather than its
-    /// arguments? `-32601` is CDP's "method not found".
-    fn is_method_missing(err: &anyhow::Error) -> bool {
-        let msg = err.to_string();
-        msg.contains("-32601") || msg.contains("wasn't found") || msg.contains("was not found")
     }
 
     /// The `Network.setCookies` fields for one exported cookie. `partitionKey` is
@@ -5466,9 +5442,8 @@ mod tests {
     }
 
     /// The import is browser-scoped (`Storage`, works with zero tabs) and names
-    /// the proxied session's context; only an unknown METHOD may fall back to the
-    /// page-scoped command. Sending `Network.setCookies` browser-level is the
-    /// `-32601 'Network.setCookies' wasn't found` this fix closes.
+    /// the proxied session's context. It has no page-level fallback: sending
+    /// `Network.setCookies` browser-level is the `-32601` this fix closes.
     #[test]
     fn cookie_import_is_browser_scoped_and_context_aware() {
         let cookies = vec![json!({"name": "a", "value": "v", "domain": "x"})];
@@ -5479,19 +5454,7 @@ mod tests {
         );
         let proxied = super::CdpBackend::cookies_params(&cookies, Some("ctx-7"));
         assert_eq!(proxied["browserContextId"], "ctx-7");
-
-        assert!(super::CdpBackend::is_method_missing(&anyhow::anyhow!(
-            "CDP error [Storage.setCookies]: {{\"code\":-32601,\"message\":\"'Storage.setCookies' wasn't found\"}}"
-        )));
-        assert!(
-            !super::CdpBackend::is_method_missing(&anyhow::anyhow!(
-                "CDP error [Storage.setCookies]: {{\"code\":-32000,\"message\":\"Database error\"}}"
-            )),
-            "a real failure must not be retried page-scoped"
-        );
-        assert!(!super::CdpBackend::is_method_missing(&anyhow::anyhow!(
-            "CDP command Storage.setCookies timed out after 30s"
-        )));
+        assert_eq!(proxied["cookies"], json!(cookies), "cookies ride along");
     }
 
     /// An unsolved captcha widget is not a cleared block: the old predicate said

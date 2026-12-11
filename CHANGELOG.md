@@ -337,11 +337,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `webrain_setcookies` / `restore_state` / `webrain setcookies` answered
   `CDP error [Network.setCookies]: -32601 'Network.setCookies' wasn't found` whenever the
   connection had no page yet (a fresh `restore_state`, an import before the first navigation):
-  `Network` is a page-target domain, and `set_cookies` sent it browser-level. The write now goes
-  through browser-scoped `Storage.setCookies` first (works at zero tabs, takes the proxied
-  session's `browserContextId`), falling back to page-scoped `Network.setCookies` — after
-  attaching one page — only when the engine rejects the Storage command as an unknown method
-  (obscura/lightpanda). The backend tracks the context `create_proxied_context` built, so a
+  `Network` is a page-target domain, and `set_cookies` sent it browser-level. The write is now
+  browser-scoped `Storage.setCookies` only (works at zero tabs, takes the proxied session's
+  `browserContextId`); there is no page-level fallback — `Network.setCookies` at browser level is
+  the failure being removed, and an engine without the Storage command gets its own error instead
+  of a throw-away tab. The backend tracks the context `create_proxied_context` built, so a
   proxied session's import lands in *its* jar and the readback reads the same jar. Verified live:
   no-tab import `ok` (was `-32601`), a 403→200 pair after importing an auth cookie, and a
   proxied-context import present in that context and absent from the default one.
