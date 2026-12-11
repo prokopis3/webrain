@@ -541,6 +541,37 @@ fn env_section() -> String {
     s
 }
 
+/// Positional arguments after a subcommand, skipping every `--flag` AND the
+/// value of the flags in `value_flags`. `webrain diff a b --max 5` used to treat
+/// `5` as a third page because only `--`-prefixed tokens were filtered.
+fn positionals_after<'a>(args: &'a [String], skip: usize, value_flags: &[&str]) -> Vec<&'a str> {
+    let mut out = Vec::new();
+    let mut i = skip;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if a.starts_with("--") {
+            i += if value_flags.contains(&a) { 2 } else { 1 };
+            continue;
+        }
+        out.push(a);
+        i += 1;
+    }
+    out
+}
+
+/// A required numeric element index. `.parse().unwrap_or(0)` silently clicked
+/// element 0 when the caller typed a selector or a typo.
+fn index_arg(args: &[String], at: usize, cmd: &str) -> Result<usize, String> {
+    match args.get(at) {
+        Some(raw) => raw
+            .parse()
+            .map_err(|_| format!("{cmd}: expected a numeric element index, got {raw:?}")),
+        None => Err(format!(
+            "{cmd}: expected an element index (run `webrain fetch <url>` first)"
+        )),
+    }
+}
+
 /// `webrain diff <a> <b>` — a page against another page, or against a saved
 /// baseline file. Each side is an http(s) URL (plain HTTP, no browser) or a local
 /// file.
@@ -549,12 +580,7 @@ fn env_section() -> String {
 /// lines, and a multiset keeps it O(n) on a 10k-line page where a full diff would
 /// allocate a matrix. Order is preserved inside each side.
 fn cmd_diff(args: &[String]) -> anyhow::Result<()> {
-    let sides: Vec<&str> = args
-        .iter()
-        .skip(2)
-        .filter(|a| !a.starts_with("--"))
-        .map(|a| a.as_str())
-        .collect();
+    let sides = positionals_after(args, 2, &["--max"]);
     if sides.len() != 2 {
         print!("{}", help_page("diff"));
         std::process::exit(2);
@@ -657,10 +683,46 @@ fn line_diff(a: &[String], b: &[String]) -> (Vec<String>, Vec<String>) {
 
 #[cfg(test)]
 mod diff_tests {
-    use super::{diff_lines, line_diff};
+    use super::{diff_lines, index_arg, line_diff, positionals_after};
 
+    fn argv(parts: &[&str]) -> Vec<String> {
+        parts.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// Old name kept for the pre-existing diff assertions below.
     fn v(lines: &[&str]) -> Vec<String> {
-        lines.iter().map(|s| s.to_string()).collect()
+        argv(lines)
+    }
+
+    /// `--max 5` used to contribute "5" as a third diff side.
+    #[test]
+    fn flags_and_their_values_are_not_positionals() {
+        let args = argv(&["webrain", "diff", "a.txt", "b.txt", "--max", "5", "--json"]);
+        assert_eq!(
+            positionals_after(&args, 2, &["--max"]),
+            vec!["a.txt", "b.txt"]
+        );
+        let launch = argv(&[
+            "webrain",
+            "launch",
+            "svc",
+            "prof",
+            "--headless",
+            "--port",
+            "9333",
+        ]);
+        assert_eq!(
+            positionals_after(&launch, 2, &["--proxy", "--port"]),
+            vec!["svc", "prof"]
+        );
+    }
+
+    /// A typo'd index must not silently click element 0.
+    #[test]
+    fn a_bad_click_index_is_an_error_not_element_zero() {
+        assert!(index_arg(&argv(&["click", "foo"]), 1, "click").is_err());
+        assert!(index_arg(&argv(&["click"]), 1, "click").is_err());
+        assert_eq!(index_arg(&argv(&["click", "3"]), 1, "click").unwrap(), 3);
     }
 
     #[test]
@@ -958,6 +1020,23 @@ fn exit_now(code: i32) -> ! {
     std::process::exit(code);
 }
 
+/// Print a `webrain tool` reply and exit with its status. Shared by the
+/// no-browser pre-dispatch (scrape/read/serp/crawl/sitemap) so those do not
+/// need a CDP endpoint, which the CLI used to require for every tool.
+fn finish_tool_reply(mut reply: serde_json::Value, raw: bool) -> ! {
+    if !raw {
+        strip_inline_images(&mut reply);
+    }
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&reply).unwrap_or_default()
+    );
+    let failed = reply.get("status").and_then(|s| s.as_str()) == Some("error")
+        || reply.get("error").is_some();
+    let _ = std::io::Write::flush(&mut std::io::stdout());
+    exit_now(if failed { 1 } else { 0 });
+}
+
 fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -1197,13 +1276,25 @@ fn main() -> anyhow::Result<()> {
             }
         }
         Some("click") => {
-            let index: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(0);
+            let index = match index_arg(&args, 2, "click") {
+                Ok(i) => i,
+                Err(m) => {
+                    eprintln!("{m}");
+                    std::process::exit(2);
+                }
+            };
             let backend = rt.block_on(CdpBackend::connect_default())?;
             rt.block_on(backend.click(index))?;
             println!("Clicked element {index}");
         }
         Some("type") => {
-            let index: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(0);
+            let index = match index_arg(&args, 2, "type") {
+                Ok(i) => i,
+                Err(m) => {
+                    eprintln!("{m}");
+                    std::process::exit(2);
+                }
+            };
             let text = args.get(3).map(|s| s.as_str()).unwrap_or("");
             let backend = rt.block_on(CdpBackend::connect_default())?;
             rt.block_on(backend.type_text(index, text))?;
@@ -1251,6 +1342,23 @@ fn main() -> anyhow::Result<()> {
                 // ExitProcess's DLL detach, so use the hard exit.
                 let _ = std::io::Write::flush(&mut std::io::stdout());
                 exit_now(0);
+            }
+            // The rest of the no-CDP surface lib.rs serves before connecting:
+            // scrape/watch/serp and the browserless crawl. Without this the CLI
+            // demanded a Chrome endpoint for tools that never touch one.
+            let pre = match name {
+                "webrain_scrape" | "webrain_fetch_http" => {
+                    Some(webrain_mcp::fetch_http_from_args(&tool_args))
+                }
+                "webrain_watch" => Some(webrain_mcp::watch_from_args(&tool_args)),
+                "webrain_serp" => Some(rt.block_on(webrain_mcp::serp_from_args(&tool_args, None))),
+                _ => None,
+            };
+            if let Some(reply) = pre {
+                finish_tool_reply(reply, raw);
+            }
+            if let Some(reply) = rt.block_on(webrain_mcp::crawl_without_browser(name, &tool_args)) {
+                finish_tool_reply(reply, raw);
             }
             let backend = rt.block_on(CdpBackend::connect_default())?;
             if let Some(u) = nav_to {
@@ -1998,12 +2106,12 @@ fn main() -> anyhow::Result<()> {
             // a clean, ephemeral session with no profile state (no bookmarks,
             // no sign-in, nothing persisted). Explicit service/profile = persistent-
             // profile CDP launch (the Channel A login flow used by `webrain login`).
-            let service = args.get(2).cloned().unwrap_or_default();
-            let profile = args.get(3).cloned().unwrap_or_default();
-            let url = args
-                .get(4)
-                .map(|s| s.as_str())
-                .unwrap_or("https://www.google.com");
+            // Positional args, so `launch svc prof --headless` does not read the
+            // flag as the URL (and flags before the URL work at all).
+            let pos = positionals_after(&args, 2, &["--proxy", "--port"]);
+            let service = pos.first().copied().unwrap_or("").to_string();
+            let profile = pos.get(1).copied().unwrap_or("").to_string();
+            let url = pos.get(2).copied().unwrap_or("https://www.google.com");
             if service.is_empty() && profile.is_empty() {
                 webrain_core::launch::launch_chrome_default(url)?;
                 println!("opened: {url} in Chrome GUEST mode");
@@ -2097,12 +2205,10 @@ fn main() -> anyhow::Result<()> {
             // webrain login <service> <profile> [url] [--port N]
             // Native login: creds from the vault (in-process decrypt) or
             // $env:WEBRAIN_USER / $env:WEBRAIN_PASS. Secrets never in argv.
-            let service = args.get(2).cloned().unwrap_or_default();
-            let profile = args.get(3).cloned().unwrap_or_default();
-            let url = args
-                .get(4)
-                .map(|s| s.to_string())
-                .filter(|s| !s.starts_with("--"));
+            let pos = positionals_after(&args, 2, &["--port"]);
+            let service = pos.first().copied().unwrap_or("").to_string();
+            let profile = pos.get(1).copied().unwrap_or("").to_string();
+            let url = pos.get(2).map(|s| s.to_string());
             let port: u16 = args
                 .iter()
                 .position(|a| a == "--port")
@@ -2110,8 +2216,8 @@ fn main() -> anyhow::Result<()> {
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(9222);
             if service.is_empty() || profile.is_empty() {
-                println!("usage: webrain login <service> <profile> [url] [--port N]");
-                return Ok(());
+                eprintln!("usage: webrain login <service> <profile> [url] [--port N]");
+                std::process::exit(2);
             }
             // Creds: vault first, else env vars (both referenced by name, never printed).
             let (user, pass, totp) = match webrain_core::vault::get(&service, &profile) {
@@ -2123,10 +2229,10 @@ fn main() -> anyhow::Result<()> {
                 ),
             };
             if user.is_empty() || pass.is_empty() {
-                println!(
+                eprintln!(
                     "no credentials: run `webrain vault set {service} {profile}` or set WEBRAIN_USER/WEBRAIN_PASS"
                 );
-                return Ok(());
+                std::process::exit(1);
             }
             let cdp = format!("http://127.0.0.1:{port}");
             let backend = rt.block_on(CdpBackend::connect_with_url(&cdp))?;
@@ -2274,10 +2380,14 @@ fn main() -> anyhow::Result<()> {
         Some("setcookies") => {
             // webrain setcookies <file> [--port N] — import cookies into a browser
             // (obscura/lightpanda) for cross-browser session migration.
-            let file = args.get(2).cloned().unwrap_or_default();
+            let file = positionals_after(&args, 2, &["--port"])
+                .first()
+                .copied()
+                .unwrap_or("")
+                .to_string();
             if file.is_empty() {
-                println!("usage: webrain setcookies <cookies.json> [--port N]");
-                return Ok(());
+                eprintln!("usage: webrain setcookies <cookies.json> [--port N]");
+                std::process::exit(2);
             }
             let port: u16 = args
                 .iter()
@@ -2294,6 +2404,10 @@ fn main() -> anyhow::Result<()> {
                 .cloned()
                 .or_else(|| data.get("cookies").and_then(|c| c.as_array()).cloned())
                 .unwrap_or_default();
+            if cookies.is_empty() {
+                eprintln!("no cookies in {file}: expected a JSON array or {{\"cookies\": [...]}}");
+                std::process::exit(1);
+            }
             let backend = rt.block_on(CdpBackend::connect_with_url(&format!(
                 "http://127.0.0.1:{port}"
             )))?;
