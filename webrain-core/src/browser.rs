@@ -609,6 +609,13 @@ pub trait BrowserBackend: Send + Sync {
     ) -> anyhow::Result<()> {
         anyhow::bail!("drag not supported by this backend")
     }
+    /// Trusted path drag: press at points[0], move through every point with the
+    /// button held (one continuous stroke, like painting), release at the last
+    /// point. For curve captchas ("draw the curve") that reject multi-stroke
+    /// drags; `hold_ms` is the dwell before the first move.
+    async fn drag_path(&self, _points: &[(i64, i64)], _hold_ms: u64) -> anyhow::Result<()> {
+        anyhow::bail!("drag_path not supported by this backend")
+    }
     /// Trusted press-and-hold at (x,y) for `ms`, then release. For "Press & Hold
     /// to confirm you are a human" widgets (PerimeterX/HUMAN), which only fire
     /// after a long mousedown — a click or a 150 ms drag never registers.

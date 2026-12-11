@@ -34,7 +34,7 @@ WebSocket to the engine); a handful of tools skip the browser entirely.
 | `webrain_navigate` | navigate · page state + challenge detection | ✅ CDP |
 | `webrain_observe` (`what=…`) | state · a11y · semantic · html · images · assets (every link internal+external+non-http, images incl. CSS `background-image`, video sources+embeds in one pass; `only`+`max`) · console · flatten · fit · clean · screenshot (`format`+`quality`) · pixel (`tiles_dir`) · page_info · annotate · media | ✅ CDP |
 | `webrain_network` (`op=…`) | log (arm capture, optional `url`+`wait_ms` → every request with id/method/type/status/mime/bytes/ms) · request (`id` → that response body) · requests (last log) · har (HAR 1.2) · clear | ✅ CDP |
-| `webrain_interact` (`action=…`) | click · click_coords · hold · drag · type · press · scroll · nav · tab · select · hover · check · dialog · wait · upload · dismiss_overlays · add_init_script | ✅ CDP |
+| `webrain_interact` (`action=…`) | click · click_coords · hold · drag · drag_path · type · press · scroll · nav · tab · select · hover · check · dialog · wait · upload · dismiss_overlays · add_init_script | ✅ CDP |
 | `webrain_extract` (`mode=…`) | schema · regex · jsonld · table · autoschema · bm25 | ✅ CDP (in-page, zero-LLM) |
 | `webrain_scrape` | fetch_http: text probe (`max_chars`, `full`) · browserless `base_selector`+`fields` extract · browserless `autoschema` · `proxy` · `if_changed`: conditional GET that answers `changed` and returns the body only when it moved (304 / stored body hash) | ❌ no browser |
 | `webrain_batch` (`op=…`) | fetch · markdown (full page as Markdown, optional `query`+`top_k` bm25 prune) · extract · scrape (the same CSS schema over plain HTTP — no tab, no render; with `if_changed` an unchanged row carries `data.changed:false` and skips extraction) · read (the batch twin of `webrain read`: markdown negotiation, `.md` retry, nearest `llms.txt` — no tab; `filter`/`outline`/`max_chars` per row, `query`+`top_k` prune each row's markdown) · autoschema · interact · eval · screenshot · assets (links, images incl. CSS backgrounds, videos, documents, network; counts + `max` per array) · network (every URL each page requested, Resource Timing) (+ `cdp_urls` fan-out, per-URL `wait_selectors`). PDFs are `webrain_pdf`, not an op here | 🔶 mixed |
@@ -330,6 +330,14 @@ where synthetic JS events are ignored. Get coords from a screenshot
 `ms` sets how long the handle is held **before** the movement starts (default
 150). A zero-length drag (`x1==x2`, `y1==y2`) with `ms` is therefore a
 press-and-hold in place.
+
+`points` turns the same action into a **trusted path stroke**
+(`action:"drag_path"`): one `mousePressed` at `points[0]`, interpolated
+`mouseMoved` events (~6 px steps, at most 8 per segment) with the button held
+through every point, one `mouseReleased` at the last point — never released in
+between. This is what "draw the curve" / path-trace CAPTCHAs need (Baidu
+`svcp_stk`); those widgets reject multi-stroke drags and JS-dispatched events.
+Read the path from one screenshot first.
 </Accordion>
 
 <Accordion title="webrain_hold">

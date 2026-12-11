@@ -989,9 +989,9 @@ pub fn list_tools() -> Vec<Value> {
         }),
         json!({
             "name": "webrain_interact",
-            "description": "Drive the page. Pick `action` (required): click, click_coords (x,y), hold (x,y,ms: trusted press-and-hold for \"Press & Hold to confirm you are human\" / PerimeterX widgets, crosses cross-origin iframes), drag (x1,y1 → x2,y2 + optional ms hold: trusted slider/drag CAPTCHAs, eased smooth path, crosses cross-origin iframes), type (index,text + optional ms for real per-key typing), press (key or a shortcut like ctrl+a / shift+Tab), scroll (direction, or x,y,delta to wheel the element under a point), nav (back|forward|reload), tab (new|switch|close|list + url/id), select (index,value), hover (index), check (index,checked), dialog (accept|dismiss + prompt_text), wait (ms|selector|text + timeout_ms), frame_box (url_contains + optional selector, page-space iframe box), upload (index,files[]), dismiss_overlays, add_init_script (js). Element indices map to the elements[] from navigate/observe. `click` also takes `selector` — the only path that reaches a widget inside a CLOSED shadow root (pass the root-scoped css_path that observe what=a11y prints).",
+            "description": "Drive the page. Pick `action` (required): click, click_coords (x,y), hold (x,y,ms: trusted press-and-hold for \"Press & Hold to confirm you are human\" / PerimeterX widgets, crosses cross-origin iframes), drag (x1,y1 → x2,y2 + optional ms hold: trusted slider/drag CAPTCHAs, eased smooth path, crosses cross-origin iframes), drag_path (points[[x,y],...] + optional ms: ONE trusted stroke — press at the first point, paint through all of them, release at the last; for draw-curve CAPTCHAs), type (index,text + optional ms for real per-key typing), press (key or a shortcut like ctrl+a / shift+Tab), scroll (direction, or x,y,delta to wheel the element under a point), nav (back|forward|reload), tab (new|switch|close|list + url/id), select (index,value), hover (index), check (index,checked), dialog (accept|dismiss + prompt_text), wait (ms|selector|text + timeout_ms), frame_box (url_contains + optional selector, page-space iframe box), upload (index,files[]), dismiss_overlays, add_init_script (js). Element indices map to the elements[] from navigate/observe. `click` also takes `selector` — the only path that reaches a widget inside a CLOSED shadow root (pass the root-scoped css_path that observe what=a11y prints).",
             "inputSchema": {"type": "object", "properties": {
-                "action": {"type": "string", "enum": ["click","click_coords","hold","drag","type","press","scroll","nav","tab","select","hover","check","dialog","wait","frame_box","upload","dismiss_overlays","add_init_script"]},
+                "action": {"type": "string", "enum": ["click","click_coords","hold","drag","drag_path","type","press","scroll","nav","tab","select","hover","check","dialog","wait","frame_box","upload","dismiss_overlays","add_init_script"]},
                 "index": {"type": "integer", "description": "Element index from navigate/observe"},
                 "selector": {"type": "string", "description": "click: CSS selector — the one path that reaches inside a CLOSED shadow root (use the root-scoped css_path from observe what=a11y); wait: CSS selector to poll for"},
                 "text": {"type": "string", "description": "type: text to type; wait: text substring to wait for"},
@@ -1004,6 +1004,7 @@ pub fn list_tools() -> Vec<Value> {
                 "y1": {"type": "number", "description": "drag: start y"},
                 "x2": {"type": "number", "description": "drag: end x"},
                 "y2": {"type": "number", "description": "drag: end y"},
+                "points": {"type": "array", "items": {"type": "array", "items": {"type": "number"}}, "description": "drag_path: ordered [x,y] viewport points — ONE trusted press at the first point, paint through every point with the button held, release at the last. For curve/draw CAPTCHAs that reject separate strokes"},
                 "nav": {"type": "string", "enum": ["back","forward","reload"], "default": "back"},
                 "tab": {"type": "string", "enum": ["new","switch","close","list"], "default": "list"},
                 "url": {"type": "string", "description": "tab new: URL"},
@@ -1821,6 +1822,7 @@ pub fn map_surface(name: &str, args: &Value) -> Option<(&'static str, Value)> {
                 "click_coords" => "webrain_click_coords",
                 "hold" => "webrain_hold",
                 "drag" => "webrain_drag",
+                "drag_path" => "webrain_drag",
                 "type" => "webrain_type",
                 "press" => "webrain_press",
                 "scroll" => "webrain_scroll",
@@ -2643,6 +2645,25 @@ async fn call_page(backend: &CdpBackend, name: &str, args: &Value) -> Value {
             }
         }
         "webrain_drag" => {
+            // drag_path routes here too: points[] = ONE held stroke through all
+            // of them (curve/draw CAPTCHAs that reject separate strokes).
+            if let Some(arr) = args.get("points").and_then(|v| v.as_array()) {
+                let pts: Vec<(i64, i64)> = arr
+                    .iter()
+                    .filter_map(|p| {
+                        let a = p.as_array()?;
+                        Some((a.first()?.as_i64()?, a.get(1)?.as_i64()?))
+                    })
+                    .collect();
+                if pts.len() < 2 {
+                    return json!({"status": "error", "message": "points: at least 2 [x,y] pairs required"});
+                }
+                let ms = args.get("ms").and_then(|v| v.as_u64()).unwrap_or(150);
+                return match backend.drag_path(&pts, ms).await {
+                    Ok(_) => json!({"status": "ok", "drag_path": pts.len(), "hold_ms": ms}),
+                    Err(e) => err(e),
+                };
+            }
             let x1 = args.get("x1").and_then(|v| v.as_i64()).unwrap_or(-1);
             let y1 = args.get("y1").and_then(|v| v.as_i64()).unwrap_or(-1);
             let x2 = args.get("x2").and_then(|v| v.as_i64()).unwrap_or(-1);

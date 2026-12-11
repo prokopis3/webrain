@@ -191,6 +191,32 @@ to the reference. The chars are CSS `background-image` data-URLs in a
 3. Poll token; if the piece snaps back, re-locate and drag again (fresh
    coords), bounded rounds.
 
+### CURVE / DRAW-THE-LINE ("draw the curve", path-trace)
+
+The widget asks for **one continuous stroke** over a ribbon/curve (Baidu's
+`svcp_stk` gate is the known case). It rejects separate strokes (each release
+resets the trace), and JS-dispatched events are ignored — `isTrusted` is not
+forgeable. A straight two-point `drag` reads as a scribble on a curved guide.
+
+1. Read the ribbon from **one** screenshot: `webrain_observe
+   what=screenshot, format=webp`, then look at it (a vision model or your own
+   eyes). Record start cap → corner → apex → taper as ~10-26 viewport points.
+   The white/pale start cap is `points[0]`; the stroke must stay inside the
+   ribbon, a few px wide.
+2. One press-and-paint stroke: `webrain_interact action=drag_path
+   points=[[x,y],…] ms=150-250`. The backend presses once at `points[0]`,
+   interpolates every segment (~6 px steps, ≤8 per segment) with the button
+   held, and releases at the last point — never released in between.
+3. Watch the gate: "Verifying…" means the stroke was accepted; the page then
+   redirects with the token (Baidu: `svcp_stk=…` on `/s?wd=…`). Verify the
+   redirect and `challenge:null`, not just the button text.
+4. Rejected (ribbon resets / "retry"): re-read the screenshot and re-trace. The
+   guide drifts a few px between rolls, so one retry is normal.
+
+Measured: passed Baidu's "draw the curve" gate on real Chrome/158 with a
+26-point stroke at `ms=200`; multi-stroke chains and JS-dispatched strokes both
+failed, and the redirect carried a valid `svcp_stk`.
+
 ### OTHER
 Do what the vision says: type an answer, click a control, wait. Poll token.
 

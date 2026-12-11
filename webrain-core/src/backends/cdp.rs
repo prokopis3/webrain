@@ -4404,6 +4404,67 @@ impl BrowserBackend for CdpBackend {
         Ok(())
     }
 
+    async fn drag_path(&self, points: &[(i64, i64)], hold_ms: u64) -> anyhow::Result<()> {
+        self.ensure_page_attached().await?;
+        let (x0, y0) = *points
+            .first()
+            .ok_or_else(|| anyhow::anyhow!("drag_path: no points"))?;
+        let (x_last, y_last) = *points.last().unwrap();
+        // Approach the start so the page has a live pointer over the widget.
+        for _ in 0..2 {
+            self.send_cmd(
+                "Input.dispatchMouseEvent",
+                json!({"type": "mouseMoved", "x": x0, "y": y0, "buttons": 0}),
+            )
+            .await?;
+            tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+        }
+        self.send_cmd(
+            "Input.dispatchMouseEvent",
+            json!({"type": "mousePressed", "x": x0, "y": y0, "button": "left", "buttons": 1, "clickCount": 1}),
+        )
+        .await?;
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        let extra = hold_ms.saturating_sub(150);
+        if extra > 0 {
+            let ticks = extra / 250;
+            for _ in 0..ticks {
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                self.send_cmd(
+                    "Input.dispatchMouseEvent",
+                    json!({"type": "mouseMoved", "x": x0, "y": y0, "button": "left", "buttons": 1}),
+                )
+                .await?;
+            }
+        }
+        // Paint: ONE held stroke through every point; interpolate short segments
+        // so the widget sees a dense trajectory, not a teleport.
+        for (x, y) in stroke_positions(points) {
+            self.send_cmd(
+                "Input.dispatchMouseEvent",
+                json!({"type": "mouseMoved", "x": x, "y": y, "button": "left", "buttons": 1}),
+            )
+            .await?;
+            // Jitter, not a metronome: a perfectly even interval is itself a signal.
+            tokio::time::sleep(std::time::Duration::from_millis(
+                10 + ((x as u64) ^ (y as u64)) & 3,
+            ))
+            .await;
+        }
+        self.send_cmd(
+            "Input.dispatchMouseEvent",
+            json!({"type": "mouseMoved", "x": x_last, "y": y_last, "button": "left", "buttons": 1}),
+        )
+        .await?;
+        tokio::time::sleep(std::time::Duration::from_millis(180)).await;
+        self.send_cmd(
+            "Input.dispatchMouseEvent",
+            json!({"type": "mouseReleased", "x": x_last, "y": y_last, "button": "left", "buttons": 0}),
+        )
+        .await?;
+        Ok(())
+    }
+
     async fn hold_at(&self, x: i64, y: i64, ms: u64) -> anyhow::Result<()> {
         self.ensure_page_attached().await?;
         // Trusted press-and-hold (PerimeterX/HUMAN "Press & Hold to confirm you
@@ -5117,6 +5178,35 @@ fn build_dom_paths(
     }
 }
 
+/// Mouse positions for the held stroke after the press at `points[0]`.
+///
+/// Each segment is split into at most 8 steps roughly 6 px apart, so a draw-CAPTCHA
+/// widget sees a dense trajectory instead of a teleport between vertices, and the
+/// LAST point is always emitted (it is where the release happens). Empty or
+/// single-point input yields no moves.
+fn stroke_positions(points: &[(i64, i64)]) -> Vec<(i64, i64)> {
+    let Some(&first) = points.first() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut prev = first;
+    for &(px, py) in points.iter().skip(1) {
+        let dx = (px - prev.0) as f64;
+        let dy = (py - prev.1) as f64;
+        let dist = (dx * dx + dy * dy).sqrt();
+        let sub = ((dist / 6.0).ceil() as usize).clamp(1, 8);
+        for s in 1..=sub {
+            let t = s as f64 / sub as f64;
+            out.push((
+                prev.0 + (dx * t).round() as i64,
+                prev.1 + (dy * t).round() as i64,
+            ));
+        }
+        prev = (px, py);
+    }
+    out
+}
+
 /// CSS-safe id: plain [A-Za-z0-9_-] as-is, otherwise an attribute selector.
 fn css_escape(id: &str) -> String {
     if id
@@ -5146,6 +5236,49 @@ mod tests {
     use super::wait_state_js;
     use super::{build_dom_paths, collect_shadow_root_ids};
     use serde_json::json;
+
+    /// The drawn stroke must reach every vertex, end exactly on the last point
+    /// (where the release happens), and never teleport: Baidu's "draw the curve"
+    /// widget rejected a sparse two-point drag and separate strokes alike, and a
+    /// dense single press-and-paint path is what passed it.
+    #[test]
+    fn stroke_positions_are_dense_and_end_on_the_last_point() {
+        assert!(super::stroke_positions(&[]).is_empty());
+        assert!(
+            super::stroke_positions(&[(5, 5)]).is_empty(),
+            "a press with no movement is not a stroke"
+        );
+
+        // Long segment: the 8-step cap keeps the command count bounded.
+        let straight = super::stroke_positions(&[(0, 0), (100, 0)]);
+        assert_eq!(straight.len(), 8);
+        assert_eq!(straight.last(), Some(&(100, 0)));
+        assert!(
+            straight.windows(2).all(|w| w[1].0 > w[0].0),
+            "monotonic along the segment: {straight:?}"
+        );
+
+        // A curve: every input vertex is reached and no move is a teleport.
+        let curve = [(100, 100), (120, 120), (126, 140), (160, 150)];
+        let path = super::stroke_positions(&curve);
+        assert_eq!(path.last(), Some(&(160, 150)));
+        let mut all = vec![curve[0]];
+        all.extend(path.iter().copied());
+        for v in curve.iter().skip(1) {
+            assert!(all.contains(v), "vertex {v:?} missing from {path:?}");
+        }
+        assert!(
+            all.windows(2).all(|w| {
+                let dx = (w[1].0 - w[0].0) as f64;
+                let dy = (w[1].1 - w[0].1) as f64;
+                (dx * dx + dy * dy).sqrt() <= 8.0
+            }),
+            "a stroke that jumps is a teleport: {all:?}"
+        );
+        // A short segment still moves (one step), so a press-and-drag of a few
+        // pixels registers instead of being swallowed by the interpolation.
+        assert_eq!(super::stroke_positions(&[(0, 0), (6, 0)]).len(), 1);
+    }
 
     /// Header validation is a security boundary, not cosmetics: a CR/LF in a
     /// value is a request-splitting attempt, and a colon or space in a name is

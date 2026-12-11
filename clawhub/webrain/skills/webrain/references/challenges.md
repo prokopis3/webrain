@@ -12,6 +12,10 @@ detect it, understand it, apply only what the runtime supports, verify.
 - `cloudflare_challenge` — "Just a moment…" interstitial / Turnstile / `_cf_chl*`.
 - `blocked` — 403 / forbidden page.
 - `captcha` — reCAPTCHA / hCaptcha / interactive widget.
+- `captcha` (curve / draw-the-line) — Baidu's `svcp_stk` gate: one ribbon traced
+  in a **single** press-and-paint stroke. Straight `drag` (two points) and
+  separate strokes are rejected; use `webrain_interact action=drag_path` with
+  the path read from a screenshot (`workflows/captcha-solve.md` §CURVE).
 - `crippled: true` — HARD BLOCK page ("Attention Required!" / "you have been
   blocked"). NOT a solvable challenge: a WAF rule (usually IP/ASN) refused the
   request. Signs: `crippled:true` + `challenge:null` + only Cloudflare footer
