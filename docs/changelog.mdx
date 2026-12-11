@@ -21,6 +21,12 @@ All notable changes, in reverse chronological order. The full version lives in
 - **core**: the browserless HTTP paths decode with the `Content-Type` charset
   (Shift_JIS/GBK/windows-1252 pages were silent mojibake) and read up to 32 MB
   instead of ureq's 10 MB body cap.
+- **mcp**: `webrain_scrape {if_changed:true}` is a conditional GET — `{url, status, changed}`, body
+  returned only when it changed. An unchanged page costs a 304 (or a stored body-hash compare when
+  the origin sends no validator); measured 59 ms / 0 bytes on the second check across processes.
+- **mcp**: `webrain_batch {op:"scrape", if_changed:true}` applies it per URL — unchanged rows are a
+  flag with no extraction, changed rows extract from the same GET.
+
 - **mcp**: `webrain_crawl {render_if_needed:true}` fetches each page over HTTP first and renders
   only the JS shells, so a static site costs ~100 ms/page instead of a browser tab. Measured on
   example.com through MCP: 805 ms vs 1 174 ms including process start.
@@ -103,6 +109,36 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Fixed
 
+- **crawl**: `http_only` / `render_if_needed` now honour `cache_dir` (replay +
+  store + `cache_hits`), matching the browser crawl — they silently re-fetched
+  every page before.
+- **extract**: `mode=table` builds a real grid — `<thead>` headers (first `<th>`
+  row as fallback), `colspan`/`rowspan` laid out into cells, multi-level headers
+  flattened to `Parent / Child`, spanning cells repeated into the rows/columns
+  they cover. It used to zip `th` text against `td` text, shifting values.
+
+- **crawl**: response routing now follows the head and the `Content-Type`:
+  `<meta charset>` is a decode fallback after the transport charset, PDFs go
+  through the text layer, JSON/XML/plain text is kept without links, and other
+  binaries are `skipped: content-type …` instead of decoded. `rel=canonical`
+  targets are queued once (`stats.canonicalized`); `meta robots noindex` pages
+  are fetched for links but counted (`stats.noindex`).
+- **cli**: `webrain tool webrain_save_state|restore_state` works without a default
+  browser connection — the executor is a shared `state_tool` with its own
+  `cdp_url`/`port` target, not an inline MCP-only branch.
+- **crawl**: the HTTP crawl's `content` is the article now, not the chrome. A
+  simplified Readability pass drops `nav`/`footer`/`aside`/`header`/`form`/
+  `button` (and SVG/iframe/template), keeps the densest paragraph-ish block when
+  it holds >=25% of the visible text, and falls back to the scrubbed body for an
+  index page with no dominant block (so no rows are lost). Nav/footer text also
+  stopped poisoning near-duplicate detection.
+- **extract**: `mode=jsonld` now returns schema.org microdata (`[itemscope]`/
+  `[itemprop]`) alongside JSON-LD blocks — the tool name and docs promised both
+  while only the `<script>` blocks were read. `mode=schema` accepts
+  `dedupe_rows` to drop near-duplicate rows (SimHash, 3-bit radius) and report
+  `duplicates`. Autoschema candidates now carry a `rich` count (repeats with
+  >=2 leaf texts) and rank it above raw repetition, so a product container beats
+  list chrome.
 - **tabs**: a proxy switch closes the replaced tabs instead of orphaning live
   targets the tab budget no longer counted; `webrain_tab list` reports the
   committed URL (navigation used to leave it at `about:blank`); a crashed/closed

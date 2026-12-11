@@ -146,6 +146,27 @@ Browser/MCP down? Run `webrain doctor` (or read `webrain_guide`) once:
 
 **From-scratch discovery:** navigate → eval pagination hrefs → autoschema → eval field probe → batch → done.
 
+## Monitoring a page for changes
+
+Ask the conditional GET instead of re-downloading — one URL or a list:
+
+- `webrain_scrape {url, if_changed:true}` → `{url, status, changed}`; the body is
+  included **only when it changed**. `status:304` means the origin revalidated
+  the copy you already have.
+- `webrain_batch {op:"scrape", urls:[...], if_changed:true}` → one row per URL:
+  an unchanged row is `{data:{changed:false}}` and skips extraction; a changed
+  row carries the extracted `data`.
+- Signal order: `ETag`/`Last-Modified` revalidation (a cheap `304`, no body), then
+  a stored body hash for origins that send neither.
+- Validators persist across processes in the HTTP cache (7-day disk TTL, 1024
+  entries; `WEBRAIN_HTTP_CACHE_DIR` to locate it, `WEBRAIN_HTTP_CACHE=0` to
+  disable). A cold cache reports `changed:true` once — that check is the baseline.
+- Don't busy-poll and diff text yourself: schedule the check (cron, a loop with
+  `delay_ms`, or the batch) and read `changed`.
+
+Anti-pattern: re-scraping every page on a timer and comparing it in the prompt —
+you pay for bodies you already have and lose the `304` path.
+
 ## Protected sites & sessions (full: `references/profiles.md`, `workflows/protected-site.md`)
 
 Log in ONCE on a persistent profile, then reuse that profile/session across pages —

@@ -36,8 +36,8 @@ WebSocket to the engine); a handful of tools skip the browser entirely.
 | `webrain_network` (`op=…`) | log (arm capture, optional `url`+`wait_ms` → every request with id/method/type/status/mime/bytes/ms) · request (`id` → that response body) · requests (last log) · har (HAR 1.2) · clear | ✅ CDP |
 | `webrain_interact` (`action=…`) | click · click_coords · hold · drag · type · press · scroll · nav · tab · select · hover · check · dialog · wait · upload · dismiss_overlays · add_init_script | ✅ CDP |
 | `webrain_extract` (`mode=…`) | schema · regex · jsonld · table · autoschema · bm25 | ✅ CDP (in-page, zero-LLM) |
-| `webrain_scrape` | fetch_http: text probe (`max_chars`, `full`) · browserless `base_selector`+`fields` extract · browserless `autoschema` · `proxy` | ❌ no browser |
-| `webrain_batch` (`op=…`) | fetch · markdown (full page as Markdown, optional `query`+`top_k` bm25 prune) · extract · scrape (the same CSS schema over plain HTTP — no tab, no render) · read (the batch twin of `webrain read`: markdown negotiation, `.md` retry, nearest `llms.txt` — no tab; `filter`/`outline`/`max_chars` per row, `query`+`top_k` prune each row's markdown) · autoschema · interact · eval · screenshot · assets (links, images incl. CSS backgrounds, videos, documents, network; counts + `max` per array) · network (every URL each page requested, Resource Timing) (+ `cdp_urls` fan-out, per-URL `wait_selectors`). PDFs are `webrain_pdf`, not an op here | 🔶 mixed |
+| `webrain_scrape` | fetch_http: text probe (`max_chars`, `full`) · browserless `base_selector`+`fields` extract · browserless `autoschema` · `proxy` · `if_changed`: conditional GET that answers `changed` and returns the body only when it moved (304 / stored body hash) | ❌ no browser |
+| `webrain_batch` (`op=…`) | fetch · markdown (full page as Markdown, optional `query`+`top_k` bm25 prune) · extract · scrape (the same CSS schema over plain HTTP — no tab, no render; with `if_changed` an unchanged row carries `data.changed:false` and skips extraction) · read (the batch twin of `webrain read`: markdown negotiation, `.md` retry, nearest `llms.txt` — no tab; `filter`/`outline`/`max_chars` per row, `query`+`top_k` prune each row's markdown) · autoschema · interact · eval · screenshot · assets (links, images incl. CSS backgrounds, videos, documents, network; counts + `max` per array) · network (every URL each page requested, Resource Timing) (+ `cdp_urls` fan-out, per-URL `wait_selectors`). PDFs are `webrain_pdf`, not an op here | 🔶 mixed |
 | `webrain_crawl` (`mode=…`) | spider · sitemap · scan · validate. Spider supports `http_only` (no browser), `render_if_needed` (HTTP first, render only JS shells) and `seed_from_sitemap` (robots/sitemap first) | 🔶 mixed |
 | `webrain_search` | search (duckduckgo · google · bing · brave) | ❌ no browser |
 | `webrain_serp` | serp — **structured JSON** results (duckduckgo · bing · yahoo · baidu · yandex · google · brave · auto; optional proxy). `engines: [..]` runs a set in parallel and fuses it; a walled `baidu`/`yandex` is retried in a browser | 🔶 mixed (HTTP engines no browser; google uses CDP; brave uses its keyed API or CDP) |
@@ -374,11 +374,11 @@ Regex pattern extraction over the current page: built-ins email/url/phone/price/
 </Accordion>
 
 <Accordion title="webrain_table">
-Extract all HTML tables on the current page to JSON. Returns arrays of `{header: cell}` row objects per `<table>`. Zero LLM.
+Extract all HTML tables on the current page to JSON. Returns arrays of `{header: cell}` row objects per `<table>`. The header is the `<thead>` rows, or the first `<th>` row when there is no `<thead>`; `colspan`/`rowspan` are laid out into a real grid (a spanning body cell repeats into the rows/columns it covers) and a multi-row header flattens to `Parent / Child` (e.g. `Price / USD`). Tables without a header return row arrays keyed `column_1…`. Zero LLM.
 </Accordion>
 
 <Accordion title="webrain_get_jsonld">
-Extract JSON-LD / microdata from the current page. Returns parsed `<script type="application/ld+json">` blocks — schema.org product/article/organization data. Zero LLM, zero cost.
+Extract JSON-LD / microdata from the current page. Returns parsed `<script type="application/ld+json">` blocks plus schema.org microdata (`[itemscope]`/`[itemprop]`) walked into the same shape. Zero LLM, zero cost.
 </Accordion>
 
 <Accordion title="webrain_bm25">
@@ -453,7 +453,9 @@ Two link-discovery fast paths: `http_only:true` fetches each page with the poole
 
 `http_only` and `render_if_needed` run the HTTP crawler, which does not implement `crawldir`, `cache_dir` or `autothrottle`; those combinations are refused with an error instead of being silently ignored. A crawl reply is bounded: each page's text is capped at 3 000 chars (`content_truncated_pages`), and rows past `WEBRAIN_RESPONSE_BUDGET` (default 8 MB) lose their payload but keep `url`/`title`/`error` (`rows_truncated`, `bytes_returned`). Dedupe runs on the full text before either cap. A cookie/consent wall is recorded as `error: "consent: …"` rather than stored as the page's content.
 
-The politeness knobs are per **origin**, not per crawl. `respect_robots:true` fetches each origin's robots.txt (cached per origin) and applies a real policy — `Allow`/`Disallow` on path+query with longest-match precedence (`Allow` wins a tie), `*` wildcards, a trailing `$` anchor — with `Crawl-delay`/`Request-rate` as a floor under `delay_ms`, never an override. `retry` (0–5) covers anti-bot **challenge** pages as well as load failures: 500 ms → 1 s → 2 s → 4 s, capped at 30 s, raised to the origin's `Retry-After` (delay-seconds or HTTP-date); a page still gated is recorded with `error: "challenge: <kind>"` instead of being parsed as content. `concurrency_per_domain` (0–32, default `0` = off) holds one host to N in-flight requests while `concurrency` still governs the worker count — a capped URL waits in the frontier and is picked up by the next free worker, never dropped, and DFS order is unchanged. `cache_dir` + `cache_ttl_secs` replay successful pages (title, text, links) from one JSON file per URL instead of fetching: no polite delay, no retry spent, failures never cached, and an expired entry is deleted so the refetch replaces it. The reply's `stats` explains the crawl rather than just counting it: `links_seen`, `links_offsite`, `links_filtered`, `links_robots`, `links_duplicate`, `challenged`, `retries`, `cache_hits`, `cache_misses` — the usual answer to "why only N pages?".
+The politeness knobs are per **origin**, not per crawl. `respect_robots:true` fetches each origin's robots.txt (cached per origin) and applies a real policy — `Allow`/`Disallow` on path+query with longest-match precedence (`Allow` wins a tie), `*` wildcards, a trailing `$` anchor — with `Crawl-delay`/`Request-rate` as a floor under `delay_ms`, never an override. `retry` (0–5) covers anti-bot **challenge** pages as well as load failures: 500 ms → 1 s → 2 s → 4 s, capped at 30 s, raised to the origin's `Retry-After` (delay-seconds or HTTP-date); a page still gated is recorded with `error: "challenge: <kind>"` instead of being parsed as content. `concurrency_per_domain` (0–32, default `0` = off) holds one host to N in-flight requests while `concurrency` still governs the worker count — a capped URL waits in the frontier and is picked up by the next free worker, never dropped, and DFS order is unchanged. `cache_dir` + `cache_ttl_secs` replay successful pages (title, text, links) from one JSON file per URL instead of fetching: no polite delay, no retry spent, failures never cached, and an expired entry is deleted so the refetch replaces it. The reply's `stats` explains the crawl rather than just counting it: `links_seen`, `links_offsite`, `links_filtered`, `links_robots`, `links_duplicate`, `challenged`, `retries`, `canonicalized`, `noindex`, `cache_hits`, `cache_misses` — the usual answer to "why only N pages?".
+
+A fetched URL is routed by its `Content-Type` before any HTML parsing: `text/html`/XHTML parse normally, `application/pdf` goes through the PDF text layer (a PDF with no text layer is recorded as an error, not as mojibake), `text/*` and JSON/XML/feeds are kept as text with no links, and any other binary is recorded as `error: "skipped: content-type …"`. `<meta charset>` is a decode fallback after the transport charset. A `rel=canonical` target is queued once and counted in `stats.canonicalized`; a page that answers `meta robots noindex` is still fetched for its links but counted in `stats.noindex` instead of being promoted as a result.
 </Accordion>
 
 <Accordion title="webrain_sitemap">
@@ -644,11 +646,11 @@ name). Neither count proves authentication — confirm with an authenticated end
 </Accordion>
 
 <Accordion title="webrain_save_state">
-Export the current browser's auth state (cookies + localStorage) to `<profiles_dir>/<service>/<profile>/state.json` so a login follows you across machines.
+Export the current browser's auth state (cookies + localStorage) to `<profiles_dir>/<service>/<profile>/state.json` so a login follows you across machines. Reachable from the shell too: `webrain tool webrain_save_state '{"service":"x","profile":"y"}'` (it manages its own `cdp_url`/`port`, so the CLI needs no default browser connection).
 </Accordion>
 
 <Accordion title="webrain_restore_state">
-Import auth state from `<profiles_dir>/<service>/<profile>/state.json` into the current browser. Navigate to the target site first — localStorage is origin-scoped.
+Import auth state from `<profiles_dir>/<service>/<profile>/state.json` into the current browser. Navigate to the target site first — localStorage is origin-scoped. Also reachable as `webrain tool webrain_restore_state '{"service":"x","profile":"y"}'`.
 </Accordion>
 
 <Accordion title="webrain_open_session">

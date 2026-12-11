@@ -1159,136 +1159,7 @@ async fn handle_tools_call(
     // you across machines. Restore assumes the page is already on the
     // right origin (localStorage is origin-scoped).
     if tool_name == "webrain_save_state" || tool_name == "webrain_restore_state" {
-        let service = arguments
-            .get("service")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        let profile = arguments
-            .get("profile")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        if service.is_empty() || profile.is_empty() {
-            return tool_error(id, "service and profile required");
-        }
-        let port: u16 = arguments
-            .get("port")
-            .and_then(|v| v.as_u64())
-            // u16::try_from rejects >65535 instead of silently truncating.
-            .and_then(|n| u16::try_from(n).ok())
-            .unwrap_or(9222);
-        let dir = webrain_core::launch::profiles_dir()
-            .join(service)
-            .join(profile);
-        let path = dir.join("state.json");
-        // `cdp_url` when the caller brought a browser, else this host's
-        // Chrome on `port`. The state FILE still lands under
-        // `profiles_dir()` either way -- see `vault_cdp_target`.
-        let cdp = vault_cdp_target(&arguments, port);
-        let result = if tool_name == "webrain_save_state" {
-            match CdpBackend::connect_with_url(&cdp).await {
-                Ok(b) => {
-                    // A dead page still answers `connect`, so both reads can fail
-                    // after a successful attach. Swallowing that reported
-                    // `{status: ok, cookies: 0}`, and in file mode it overwrote a
-                    // good state.json with an empty one -- a silent logout that
-                    // the restore side alone could not detect.
-                    let cookies = match b.cookies().await {
-                        Ok(c) => c,
-                        Err(e) => {
-                            return tool_error(id, &format!("cannot read cookies: {e}"));
-                        }
-                    };
-                    let ls = match b.evaluate(SAVE_LS_JS).await {
-                        Ok(v) => v,
-                        Err(e) => {
-                            return tool_error(id, &format!("cannot read localStorage: {e}"));
-                        }
-                    };
-                    let cookie_count = cookies.len();
-                    let key_count = ls.as_object().map(|o| o.len()).unwrap_or(0);
-                    let payload = json!({"cookies": cookies, "localStorage": ls});
-                    // `inline` returns the state to the CALLER and writes no
-                    // file. The platform's vault is the durable copy, and a
-                    // file here would leave a credential on a worker the
-                    // caller does not necessarily own.
-                    if inline_state_requested(&arguments) {
-                        json!({
-                            "status": "ok",
-                            "cookies": cookie_count,
-                            "localStorage_keys": key_count,
-                            "payload": payload
-                        })
-                    } else {
-                        match (
-                            std::fs::create_dir_all(&dir),
-                            std::fs::write(&path, serde_json::to_vec(&payload).unwrap_or_default()),
-                        ) {
-                            (Ok(_), Ok(_)) => json!({
-                                "status": "ok",
-                                "state": path.display().to_string(),
-                                "cookies": cookie_count,
-                                "localStorage_keys": key_count
-                            }),
-                            (Err(e), _) | (_, Err(e)) => json!({
-                                "status": "error",
-                                "message": format!("write failed: {e}")
-                            }),
-                        }
-                    }
-                }
-                Err(e) => json!({
-                    "status": "error",
-                    "message": format!("cannot connect to {cdp}: {e}")
-                }),
-            }
-        } else {
-            // The platform's vault hands the state back inline; the file is
-            // only the fallback for a worker that captured it itself. A
-            // machine that never logged in has no `state.json` at all, so
-            // requiring one would make a vault restore impossible there.
-            let payload: Value = match inline_state(&arguments) {
-                Some(state) => state,
-                None => match std::fs::read(&path) {
-                    Ok(b) => serde_json::from_slice(&b).unwrap_or_default(),
-                    Err(e) => {
-                        return tool_error(
-                            id,
-                            &format!("no state.json at {} ({e})", path.display()),
-                        );
-                    }
-                },
-            };
-            match CdpBackend::connect_with_url(&cdp).await {
-                Ok(b) => {
-                    let cookies = payload
-                        .get("cookies")
-                        .and_then(|c| c.as_array())
-                        .cloned()
-                        .unwrap_or_default();
-                    // Discarding this error reported `cookies_restored: N`
-                    // for a restore that wrote nothing, so a caller relying
-                    // on the count would skip a re-login over a dead session.
-                    // Fail loudly instead; `save_state` already propagates.
-                    if let Err(e) = b.set_cookies(&cookies).await {
-                        return tool_error(
-                            id,
-                            &format!("cannot restore {} cookies: {e}", cookies.len()),
-                        );
-                    }
-                    let ls = payload.get("localStorage").cloned().unwrap_or_default();
-                    let keys = b.evaluate(&restore_ls_js(&ls)).await.unwrap_or_default();
-                    json!({
-                        "status": "ok",
-                        "cookies_restored": cookies.len(),
-                        "localStorage_keys": keys.as_i64().unwrap_or(0)
-                    })
-                }
-                Err(e) => json!({
-                    "status": "error",
-                    "message": format!("cannot connect to {cdp}: {e}")
-                }),
-            }
-        };
+        let result = state_tool(&tool_name, &arguments).await;
         return json!({
             "jsonrpc": "2.0", "id": id,
             "result": {
@@ -1536,6 +1407,142 @@ fn inline_state(arguments: &Value) -> Option<Value> {
 
 fn vault_cdp_target(arguments: &Value, port: u16) -> String {
     caller_cdp(arguments).unwrap_or_else(|| format!("http://127.0.0.1:{port}"))
+}
+
+/// Portable auth-state ops (`webrain_save_state` / `webrain_restore_state`).
+///
+/// Extracted so both `tools::call_tool` and the CLI's `webrain tool`
+/// pre-dispatch can serve them: `webrain tool webrain_save_state` used to answer
+/// "Unknown tool" while the MCP transport had a full executor. Returns the tool
+/// result, never a JSON-RPC envelope.
+pub async fn state_tool(tool_name: &str, arguments: &Value) -> Value {
+    let service = arguments
+        .get("service")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let profile = arguments
+        .get("profile")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    if service.is_empty() || profile.is_empty() {
+        return json!({"status": "error", "message": "service and profile required"});
+    }
+    let port: u16 = arguments
+        .get("port")
+        .and_then(|v| v.as_u64())
+        // u16::try_from rejects >65535 instead of silently truncating.
+        .and_then(|n| u16::try_from(n).ok())
+        .unwrap_or(9222);
+    let dir = webrain_core::launch::profiles_dir()
+        .join(service)
+        .join(profile);
+    let path = dir.join("state.json");
+    // `cdp_url` when the caller brought a browser, else this host's Chrome on
+    // `port`. The state FILE still lands under `profiles_dir()` either way.
+    let cdp = vault_cdp_target(arguments, port);
+    if tool_name == "webrain_save_state" {
+        match CdpBackend::connect_with_url(&cdp).await {
+            Ok(b) => {
+                // A dead page still answers `connect`, so both reads can fail
+                // after a successful attach. Swallowing that reported
+                // `{status: ok, cookies: 0}`, and in file mode it overwrote a
+                // good state.json with an empty one -- a silent logout that
+                // the restore side alone could not detect.
+                let cookies = match b.cookies().await {
+                    Ok(c) => c,
+                    Err(e) => {
+                        return json!({"status": "error", "message": format!("cannot read cookies: {e}")});
+                    }
+                };
+                let ls = match b.evaluate(SAVE_LS_JS).await {
+                    Ok(v) => v,
+                    Err(e) => {
+                        return json!({"status": "error", "message": format!("cannot read localStorage: {e}")});
+                    }
+                };
+                let cookie_count = cookies.len();
+                let key_count = ls.as_object().map(|o| o.len()).unwrap_or(0);
+                let payload = json!({"cookies": cookies, "localStorage": ls});
+                // `inline` returns the state to the CALLER and writes no file.
+                // The platform's vault is the durable copy, and a file here
+                // would leave a credential on a worker the caller does not own.
+                if inline_state_requested(arguments) {
+                    json!({
+                        "status": "ok",
+                        "cookies": cookie_count,
+                        "localStorage_keys": key_count,
+                        "payload": payload
+                    })
+                } else {
+                    match (
+                        std::fs::create_dir_all(&dir),
+                        std::fs::write(&path, serde_json::to_vec(&payload).unwrap_or_default()),
+                    ) {
+                        (Ok(_), Ok(_)) => json!({
+                            "status": "ok",
+                            "state": path.display().to_string(),
+                            "cookies": cookie_count,
+                            "localStorage_keys": key_count
+                        }),
+                        (Err(e), _) | (_, Err(e)) => json!({
+                            "status": "error",
+                            "message": format!("write failed: {e}")
+                        }),
+                    }
+                }
+            }
+            Err(e) => json!({
+                "status": "error",
+                "message": format!("cannot connect to {cdp}: {e}")
+            }),
+        }
+    } else {
+        // The platform's vault hands the state back inline; the file is only
+        // the fallback for a worker that captured it itself. A machine that
+        // never logged in has no `state.json` at all, so requiring one would
+        // make a vault restore impossible there.
+        let payload: Value = match inline_state(arguments) {
+            Some(state) => state,
+            None => match std::fs::read(&path) {
+                Ok(b) => serde_json::from_slice(&b).unwrap_or_default(),
+                Err(e) => {
+                    return json!({
+                        "status": "error",
+                        "message": format!("no state.json at {} ({e})", path.display())
+                    });
+                }
+            },
+        };
+        match CdpBackend::connect_with_url(&cdp).await {
+            Ok(b) => {
+                let cookies = payload
+                    .get("cookies")
+                    .and_then(|c| c.as_array())
+                    .cloned()
+                    .unwrap_or_default();
+                // Discarding this error reported `cookies_restored: N` for a
+                // restore that wrote nothing, so a caller relying on the count
+                // would skip a re-login over a dead session.
+                if let Err(e) = b.set_cookies(&cookies).await {
+                    return json!({
+                        "status": "error",
+                        "message": format!("cannot restore {} cookies: {e}", cookies.len())
+                    });
+                }
+                let ls = payload.get("localStorage").cloned().unwrap_or_default();
+                let keys = b.evaluate(&restore_ls_js(&ls)).await.unwrap_or_default();
+                json!({
+                    "status": "ok",
+                    "cookies_restored": cookies.len(),
+                    "localStorage_keys": keys.as_i64().unwrap_or(0)
+                })
+            }
+            Err(e) => json!({
+                "status": "error",
+                "message": format!("cannot connect to {cdp}: {e}")
+            }),
+        }
+    }
 }
 
 /// Connect for a call: the session's endpoint, else the default, else the first
@@ -2555,6 +2562,24 @@ mod tests {
         assert_eq!(inline_state(&json!({"payload": "junk"})), None);
         assert_eq!(inline_state(&json!({"payload": [1, 2]})), None);
         assert_eq!(inline_state(&json!({})), None);
+    }
+
+    /// The shared executor answers a usage error before touching CDP, so it is
+    /// testable without a browser (and reachable from `tools::call_tool`).
+    #[tokio::test]
+    async fn state_tool_requires_service_and_profile() {
+        let v = state_tool(
+            "webrain_save_state",
+            &json!({"service": "", "profile": "p"}),
+        )
+        .await;
+        assert_eq!(v["status"], "error");
+        assert!(
+            v["message"]
+                .as_str()
+                .unwrap_or("")
+                .contains("service and profile required")
+        );
     }
 
     #[test]

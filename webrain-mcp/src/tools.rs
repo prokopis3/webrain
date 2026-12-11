@@ -1020,7 +1020,7 @@ pub fn list_tools() -> Vec<Value> {
         }),
         json!({
             "name": "webrain_extract",
-            "description": "Structured extraction from the CURRENT page. Pick `mode` (required): schema (CSS-schema → JSON rows: base_selector+fields, optional adaptive), regex (built-in email/url/phone/... + custom patterns), jsonld (schema.org blocks), table (HTML tables → JSON), autoschema (discover repeated containers), bm25 (relevance-filter texts: query+items+top_k). Zero-LLM.",
+            "description": "Structured extraction from the CURRENT page. Pick `mode` (required): schema (CSS-schema → JSON rows: base_selector+fields, optional adaptive), regex (built-in email/url/phone/... + custom patterns), jsonld (JSON-LD blocks + schema.org microdata), table (HTML tables → JSON grid; thead/th headers, colspan/rowspan laid out, multi-row headers flattened to 'Parent / Child'), autoschema (discover repeated containers), bm25 (relevance-filter texts: query+items+top_k). Zero-LLM.",
             "inputSchema": {"type": "object", "properties": {
                 "mode": {"type": "string", "enum": ["schema","regex","jsonld","table","autoschema","bm25"]},
                 "base_selector": {"type": "string", "description": "schema: CSS selector per repeated item"},
@@ -1031,7 +1031,8 @@ pub fn list_tools() -> Vec<Value> {
                 "min_occurrences": {"type": "integer", "default": 3, "description": "autoschema: min repeats"},
                 "query": {"type": "string", "description": "bm25: what the kept items should be about"},
                 "items": {"type": "array", "items": {"type": "string"}, "description": "bm25: texts to rank"},
-                "top_k": {"type": "integer", "default": 10, "description": "bm25: max results"}
+                "top_k": {"type": "integer", "default": 10, "description": "bm25: max results"},
+                "dedupe_rows": {"type": "boolean", "default": false, "description": "schema: drop near-duplicate rows (SimHash, 3-bit radius) and report `duplicates`; off by default because faceted catalogues repeat rows on purpose"}
             }, "required": ["mode"]}
         }),
         json!({
@@ -1045,6 +1046,7 @@ pub fn list_tools() -> Vec<Value> {
                 "min_occurrences": {"type": "integer", "default": 3, "description": "autoschema: min repeats for a container to count as a pattern"},
                 "max_chars": {"type": "integer", "description": "text cap in characters (default 3000). Raise it to PARSE the page rather than probe it; the reply reports truncated:true when the body was cut."},
                 "full": {"type": "boolean", "default": false, "description": "return the whole body (no 3000-char cap). Use instead of upgrading to a browser when the page is static."},
+                "if_changed": {"type": "boolean", "default": false, "description": "monitoring mode: conditional GET — answers {url, status, changed} and includes `text` only when the page changed since the last check. An unchanged page costs a 304 when the origin sends ETag/Last-Modified, or a body-hash compare when it sends neither, so a recrawl loop pays no tokens for pages it already has."},
                 "proxy": {"type": "string", "description": "HTTP(S)/SOCKS proxy URL for this fetch, including the base_selector and autoschema forms (they fetch the full body over the same agent). Omit to use the WEBRAIN_PROXIES rotation pool."}
             }, "required": ["url"]}
         }),
@@ -1059,6 +1061,7 @@ pub fn list_tools() -> Vec<Value> {
                 "query": {"type": "string", "description": "markdown/read: optional focus — bm25 keeps only the top_k chunks relevant to this query (crawl4ai fit_markdown style, no LLM). For read it prunes the markdown the row produced, so N pages can be read for ONE question"},
                 "proxy": {"type": "string", "description": "scrape/read ONLY (the browserless ops): HTTP(S)/SOCKS exit for the fetches. Omit to rotate the WEBRAIN_PROXIES pool per request; an explicit URL is honored as-is and never rotates. Browser ops (fetch/markdown/extract/interact/eval/screenshot) ignore it — their exit is the browser's, set at launch or via cdp_urls."},
                 "top_k": {"type": "integer", "description": "markdown/read: keep this many query-relevant chunks (requires query; 0 = whole document)"},
+                "if_changed": {"type": "boolean", "default": false, "description": "scrape ONLY: conditional GET per URL — an unchanged row carries data.changed=false and skips extraction, so monitoring a list of pages costs one flag per row instead of N bodies."},
                 "filter": {"type": "string", "description": "read ONLY: return just the section whose heading contains this text — the verb's `--filter`, applied per row"},
                 "outline": {"type": "boolean", "default": false, "description": "read ONLY: answer the heading tree instead of the body — the verb's `--outline`, applied per row"},
                 "max_chars": {"type": "integer", "description": "read ONLY: cap the returned text after selection — the verb's `--max`"},
@@ -2431,6 +2434,8 @@ pub(crate) fn family_of(name: &str) -> Option<&'static str> {
         | "webrain_open_session"
         | "webrain_close_session"
         | "webrain_list_sessions"
+        | "webrain_save_state"
+        | "webrain_restore_state"
         | "webrain_close_launch" => "session",
         "webrain_spider" | "webrain_sitemap" | "webrain_snapshot" => "crawl",
         "webrain_pixel"
@@ -2770,6 +2775,9 @@ async fn call_session(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 "connected": true
             }]})
         }
+        // Portable auth state: the same executor the MCP transport uses, so
+        // `webrain tool webrain_save_state …` is not an "Unknown tool".
+        "webrain_save_state" | "webrain_restore_state" => crate::state_tool(name, args).await,
         // Offline twin of the MCP arm for the same folded name: the launched-
         // Chrome registry is process-global and `close_launched` lives in this
         // module, so `webrain tool webrain_session '{"op":"close_launch"}'` can
@@ -3283,6 +3291,25 @@ async fn call_extract(backend: &CdpBackend, name: &str, args: &Value) -> Value {
             match backend.evaluate(&js).await {
                 Ok(v) => {
                     let arr = parse_json_str(&v);
+                    // Opt-in: a faceted catalogue intentionally repeats a row with
+                    // one changed field, so the caller decides whether that is noise.
+                    if args
+                        .get("dedupe_rows")
+                        .and_then(|b| b.as_bool())
+                        .unwrap_or(false)
+                        && let Some(rows) = arr.as_array()
+                    {
+                        let (kept, duplicates) = webrain_core::engines::dedupe_records(
+                            rows,
+                            webrain_core::engines::RECORD_DUPLICATE_RADIUS,
+                        );
+                        return json!({
+                            "status": "ok",
+                            "count": kept.len(),
+                            "duplicates": duplicates,
+                            "data": kept
+                        });
+                    }
                     json!({"status": "ok", "count": arr_len(&arr), "data": arr})
                 }
                 Err(e) => err(e),
@@ -3301,7 +3328,27 @@ async fn call_extract(backend: &CdpBackend, name: &str, args: &Value) -> Value {
         }
         "webrain_get_jsonld" => {
             // browsemind extract_identity: JSON-LD / microdata, zero LLM.
-            let js = r#"JSON.stringify(Array.from(document.querySelectorAll('script[type="application/ld+json"]')).map(s => { try { return JSON.parse(s.textContent); } catch(e) { return null; } }).filter(Boolean))"#;
+            // Microdata is walked as well: the tool described "JSON-LD / microdata"
+            // while only `script[type=application/ld+json]` was read, and WDC 2024
+            // measured microdata on 46% of annotating sites.
+            let js = r#"JSON.stringify([
+  ...Array.from(document.querySelectorAll('script[type="application/ld+json"]')).map(s => { try { return JSON.parse(s.textContent); } catch(e) { return null; } }).filter(Boolean),
+  ...Array.from(document.querySelectorAll('[itemscope]')).map(scope => {
+    const type = scope.getAttribute('itemtype') || '';
+    const out = {};
+    if (type) out['@type'] = type.split('/').filter(Boolean).pop();
+    for (const el of scope.querySelectorAll('[itemprop]')) {
+      if (el.closest('[itemscope]') !== scope) continue;
+      const name = el.getAttribute('itemprop');
+      if (!name) continue;
+      const val = el.getAttribute('content') ?? el.getAttribute('href') ?? el.getAttribute('src') ?? (el.textContent || '').trim();
+      if (out[name] === undefined) out[name] = val;
+      else if (Array.isArray(out[name])) out[name].push(val);
+      else out[name] = [out[name], val];
+    }
+    return Object.keys(out).some(k => k !== '@type') ? out : null;
+  }).filter(Boolean)
+])"#;
             match backend.evaluate(js).await {
                 Ok(v) => {
                     let arr = parse_json_str(&v);
@@ -3318,7 +3365,60 @@ async fn call_extract(backend: &CdpBackend, name: &str, args: &Value) -> Value {
             // — a key that looks right and is not. Verified on a Wikipedia
             // infobox: the key is now `First appeared` (U+0020). Cell values are
             // left verbatim, because a <br> in a cell is real structure.
-            let js = r#"JSON.stringify(Array.from(document.querySelectorAll('table')).slice(0,20).map(t => { const headers = Array.from(t.querySelectorAll('th')).map(th => th.textContent.replace(/\s+/g, ' ').trim()); const rows = Array.from(t.querySelectorAll('tr')).slice(headers.length ? 1 : 0).map(tr => Array.from(tr.querySelectorAll('td,th')).map(td => td.textContent.trim())); return headers.length ? rows.map(r => Object.fromEntries(headers.map((h,i) => [h, r[i] ?? null]))) : rows; }))"#;
+            //
+            // A real grid, not a zip of header text and cell text: `thead` is the
+            // header (first `<th>` row when absent), `colspan`/`rowspan` are laid
+            // out into cells so a two-level header becomes "Price / USD", and a
+            // spanning body cell repeats into the rows/columns it covers instead
+            // of shifting every later value by one.
+            let js = r#"JSON.stringify(Array.from(document.querySelectorAll('table')).slice(0,20).map(t => {
+  const rows = Array.from(t.rows);
+  const headerRows = t.tHead && t.tHead.rows.length ? Array.from(t.tHead.rows) : (rows.length && rows[0].querySelector('th') ? [rows[0]] : []);
+  const bodyRows = rows.filter(r => !headerRows.includes(r));
+  const grid = rs => {
+    const out = [];
+    const pending = new Map();
+    rs.forEach((tr, r) => {
+      const row = out[r] = [];
+      let c = 0, i = 0;
+      const cells = Array.from(tr.cells);
+      while (i < cells.length || pending.has(c)) {
+        if (pending.has(c)) {
+          const p = pending.get(c);
+          row[c] = p.value;
+          if (--p.remaining <= 0) pending.delete(c);
+          c++;
+          continue;
+        }
+        if (i >= cells.length) break;
+        const cell = cells[i++];
+        while (row[c] !== undefined) c++;
+        const v = cell.textContent.replace(/\s+/g, ' ').trim();
+        const cs = Math.max(1, cell.colSpan || 1);
+        const rs2 = Math.max(1, cell.rowSpan || 1);
+        for (let k = 0; k < cs; k++) {
+          row[c + k] = v;
+          if (rs2 > 1) pending.set(c + k, { value: v, remaining: rs2 - 1 });
+        }
+        c += cs;
+      }
+    });
+    return out;
+  };
+  const hg = grid(headerRows), bg = grid(bodyRows);
+  const width = Math.max(0, ...hg.map(r => r.length), ...bg.map(r => r.length));
+  const cols = [];
+  for (let j = 0; j < width; j++) {
+    const labels = [...new Set(hg.map(r => r[j]).filter(v => v))];
+    let name = labels.length ? labels.join(' / ') : ('column_' + (j + 1));
+    const base = name;
+    let n = 2;
+    while (cols.includes(name)) name = base + '_' + (n++);
+    cols.push(name);
+  }
+  if (!hg.length) return bg.map(r => cols.map((_, j) => r[j] ?? null));
+  return bg.map(r => Object.fromEntries(cols.map((name, j) => [name, r[j] ?? null])));
+}))"#;
             match backend.evaluate(js).await {
                 Ok(v) => {
                     let arr = parse_json_str(&v);
@@ -3771,7 +3871,17 @@ async fn call_batch(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                     // The browserless twin of `extract`: same schema, no tab. N
                     // static pages were N `webrain_scrape` calls before this.
                     "scrape" => {
-                        batch_scrape(urls, &base, &fields, concurrency, proxy.as_deref()).await
+                        batch_scrape(
+                            urls,
+                            &base,
+                            &fields,
+                            concurrency,
+                            proxy.as_deref(),
+                            args.get("if_changed")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false),
+                        )
+                        .await
                     }
                     // The batch twin of `webrain read`: HTTP markdown negotiation per
                     // URL, no tab. N docs pages were N `read` invocations before this.
@@ -4894,6 +5004,24 @@ fn fetch_http_from_args_inner(args: &Value) -> Value {
     if url.is_empty() {
         return json!({"status": "error", "message": "url required"});
     }
+    // Monitoring: a conditional GET that answers "did it change?" and keeps the
+    // body out of the reply when it did not — the recrawl case, where the body
+    // is already known and the only question is whether it moved.
+    if args
+        .get("if_changed")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+    {
+        let proxy = args
+            .get("proxy")
+            .and_then(|v| v.as_str())
+            .map(String::from)
+            .or_else(webrain_core::proxy::next_proxy);
+        return match webrain_core::engines::http_fetch_if_changed(url, proxy.as_deref()) {
+            Ok(v) => json!({"status": "ok", "result": v}),
+            Err(e) => err(e),
+        };
+    }
     // Autoschema first: it PROPOSES a selector, so it is the answer when the
     // caller has none — the case that otherwise sends them to the browser-only
     // `webrain_autoschema`.
@@ -5411,8 +5539,8 @@ mod surface_tests {
     #[test]
     fn legacy_close_launch_is_dispatched_like_its_siblings() {
         assert_eq!(family_of("webrain_close_launch"), Some("session"));
-        assert_eq!(family_of("webrain_save_state"), None);
-        assert_eq!(family_of("webrain_restore_state"), None);
+        assert_eq!(family_of("webrain_save_state"), Some("session"));
+        assert_eq!(family_of("webrain_restore_state"), Some("session"));
     }
 
     #[test]
@@ -5855,5 +5983,91 @@ mod watch_schema_tests {
                 .is_some_and(|r| r.is_empty()),
             "url is one of two alternatives (the other is sources)"
         );
+    }
+}
+
+#[cfg(test)]
+mod jsonld_live_tests {
+    use super::call_tool;
+    use serde_json::json;
+
+    /// Live: JSON-LD blocks and schema.org microdata arrive in one list.
+    /// Run: `$env:CDP_URL="http://127.0.0.1:9444"; cargo test -p webrain-mcp --lib -- --ignored live_jsonld`.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs a real Chrome at CDP_URL"]
+    async fn live_jsonld_and_microdata_are_combined() {
+        let html = r#"<!doctype html><html><head>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Widget"}</script>
+</head><body>
+<div itemscope itemtype="https://schema.org/Person">
+  <span itemprop="name">Alice</span>
+  <a itemprop="url" href="https://example.com/alice">profile</a>
+</div>
+</body></html>"#;
+        let path = std::env::temp_dir().join("webrain-jsonld-fixture.html");
+        std::fs::write(&path, html).unwrap();
+        let url = format!("file:///{}", path.to_string_lossy().replace('\\', "/"));
+        let cdp = std::env::var("CDP_URL").unwrap_or_else(|_| "http://127.0.0.1:9222".into());
+        let b = webrain_core::backends::cdp::CdpBackend::connect_with_url(&cdp)
+            .await
+            .expect("connect to CDP_URL");
+        use webrain_core::browser::BrowserBackend as _;
+        b.navigate(&url).await.expect("fixture page");
+        let reply = call_tool(&b, "webrain_get_jsonld", &json!({})).await;
+        assert_eq!(reply["status"], "ok", "{reply}");
+        assert!(reply["count"].as_u64().unwrap_or(0) >= 2, "{reply}");
+        let arr = reply["jsonld"].as_array().expect("jsonld array");
+        assert!(arr.iter().any(|v| v["@type"] == "Product"), "{reply}");
+        let person = arr
+            .iter()
+            .find(|v| v["@type"] == "Person")
+            .expect("microdata Person");
+        assert_eq!(person["name"], "Alice", "{reply}");
+        assert_eq!(person["url"], "https://example.com/alice", "{reply}");
+    }
+}
+
+#[cfg(test)]
+mod table_live_tests {
+    use super::call_tool;
+    use serde_json::json;
+
+    /// Live: thead + colspan/rowspan flatten into a real grid, not a shifted zip.
+    /// Run: `$env:CDP_URL="http://127.0.0.1:9444"; cargo test -p webrain-mcp --lib -- --ignored live_table`.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs a real Chrome at CDP_URL"]
+    async fn live_table_flattens_spans_and_a_two_level_header() {
+        let html = r#"<!doctype html><html><body><table>
+<thead>
+  <tr><th rowspan="2">Product</th><th colspan="2">Price</th></tr>
+  <tr><th>USD</th><th>EUR</th></tr>
+</thead>
+<tbody>
+  <tr><td rowspan="2">Widget</td><td>10</td><td>9</td></tr>
+  <tr><td>11</td><td>10</td></tr>
+  <tr><td>Gadget</td><td>20</td><td>18</td></tr>
+</tbody></table></body></html>"#;
+        let path = std::env::temp_dir().join("webrain-table-fixture.html");
+        std::fs::write(&path, html).unwrap();
+        let url = format!("file:///{}", path.to_string_lossy().replace('\\', "/"));
+        let cdp = std::env::var("CDP_URL").unwrap_or_else(|_| "http://127.0.0.1:9222".into());
+        let b = webrain_core::backends::cdp::CdpBackend::connect_with_url(&cdp)
+            .await
+            .expect("connect to CDP_URL");
+        use webrain_core::browser::BrowserBackend as _;
+        b.navigate(&url).await.expect("fixture page");
+        let reply = call_tool(&b, "webrain_table", &json!({})).await;
+        assert_eq!(reply["status"], "ok", "{reply}");
+        let rows = reply["tables"][0].as_array().expect("table rows");
+        assert_eq!(rows.len(), 3, "{reply}");
+        assert_eq!(rows[0]["Product"], "Widget", "{reply}");
+        assert_eq!(rows[0]["Price / USD"], "10", "{reply}");
+        assert_eq!(rows[0]["Price / EUR"], "9", "{reply}");
+        assert_eq!(
+            rows[1]["Product"], "Widget",
+            "rowspan carries down: {reply}"
+        );
+        assert_eq!(rows[1]["Price / USD"], "11", "{reply}");
+        assert_eq!(rows[2]["Product"], "Gadget", "{reply}");
     }
 }
