@@ -966,8 +966,8 @@ pub fn list_tools() -> Vec<Value> {
                 "clip": {"type": "array", "items": {"type": "number"}, "description": "pixel: [x,y,w,h] region to capture instead of the whole page (burst clips are one tile per frame)"},
                 "clip_space": {"type": "string", "enum": ["document", "viewport"], "default": "document", "description": "pixel: coordinate space of clip — `viewport` is what getBoundingClientRect()/webrain_interact use; `document` is page-absolute (clip = rect + scroll)"},
                 "word_threshold": {"type": "integer", "default": 2, "description": "clean: min word length"},
-                "format": {"type": "string", "enum": ["png", "jpeg", "webp", "avif"], "default": "png", "description": "screenshot: image encoding — webp/jpeg are ~10x smaller than png; avif is smallest but needs a CPU re-encode (CDP has no avif encoder)"},
-                "quality": {"type": "integer", "default": 80, "description": "screenshot: jpeg/webp quality 1-100 (ignored for png)"},
+                "format": {"type": "string", "enum": ["png", "jpeg", "webp", "avif"], "default": "png", "description": "screenshot AND pixel: image encoding — webp (lossless for pixel tiles) is ~10x smaller than png; jpeg is lossy and blurs edges, so avoid it for captcha puzzles; avif applies to screenshots only and is rejected for pixel"},
+                "quality": {"type": "integer", "default": 80, "description": "screenshot AND pixel: jpeg quality 1-100 (ignored for png; webp tiles are lossless)"},
                 "exclude_social": {"type": "boolean", "default": true, "description": "clean: drop social links"},
                 "url": {"type": "string", "description": "media: URL to load and capture network requests"},
                 "wait_ms": {"type": "integer", "default": 0, "description": "media: keep capturing after load"}
@@ -3245,7 +3245,9 @@ async fn call_extract(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 .and_then(|v| v.as_f64())
                 .unwrap_or(800.0);
             let mt = args.get("max_tiles").and_then(|v| v.as_i64()).unwrap_or(16) as usize;
-            let engine = TileEngine::new(tw, th, mt);
+            let format = args.get("format").and_then(|v| v.as_str()).unwrap_or("png");
+            let quality = args.get("quality").and_then(|v| v.as_u64()).unwrap_or(80) as u8;
+            let engine = TileEngine::new(tw, th, mt).with_format(format, quality);
             let dir = args.get("tiles_dir").and_then(|v| v.as_str());
             let frames = args.get("frames").and_then(|v| v.as_i64()).unwrap_or(1) as usize;
             let gap_ms = args.get("gap_ms").and_then(|v| v.as_u64()).unwrap_or(420);

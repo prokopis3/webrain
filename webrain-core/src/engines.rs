@@ -11,9 +11,11 @@ pub struct TileShot {
     pub y: f64,
     pub width: f64,
     pub height: f64,
-    /// Empty when a `tiles_dir` was passed: the bytes are on disk at `path`
-    /// instead. A 660 KB PNG page is ~10 MB of base64 across 16 tiles, which is
-    /// the whole cost of a tool call — paths keep the reply at a few hundred bytes.
+    /// Base64 of the tile encoded in [`TileEngine::format`] — png unless the
+    /// caller asked for jpeg/webp. Empty when a `tiles_dir` was passed: the
+    /// bytes are on disk at `path` instead. A 660 KB PNG page is ~10 MB of
+    /// base64 across 16 tiles, which is the whole cost of a tool call — paths
+    /// keep the reply at a few hundred bytes.
     pub png_b64: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
@@ -34,6 +36,11 @@ pub struct TileEngine {
     pub tile_width: f64,
     pub tile_height: f64,
     pub max_tiles: usize,
+    /// `png` (default) | `jpeg` | `webp`. Tiles were PNG-only, so a clipped
+    /// puzzle cost ~120 KB where the same page encodes to 27 KB as webp; jpeg
+    /// exists for thumbnails only — it blurs the edges a curve trace needs.
+    pub format: String,
+    pub quality: u8,
 }
 
 /// Above this a full-page raster is ~160 MB of RGBA in the renderer, so the
@@ -46,6 +53,25 @@ impl TileEngine {
             tile_width,
             tile_height,
             max_tiles,
+            format: "png".to_string(),
+            quality: 80,
+        }
+    }
+
+    /// Tile encoding. CDP only encodes a capture it makes itself; a cropped
+    /// tile has to be re-encoded here, which is why this used to ignore
+    /// `format` entirely.
+    pub fn with_format(mut self, format: &str, quality: u8) -> Self {
+        self.format = format.to_ascii_lowercase();
+        self.quality = quality.clamp(1, 100);
+        self
+    }
+
+    fn ext(&self) -> &'static str {
+        match self.format.as_str() {
+            "jpeg" | "jpg" => "jpg",
+            "webp" => "webp",
+            _ => "png",
         }
     }
 
@@ -94,8 +120,9 @@ impl TileEngine {
                 Some(p) => p,
                 None => backend.screenshot_clip(x, y, w, h, 1.0).await?,
             };
+            let encoded = encode_tile(&png, &self.format, self.quality)?;
             let path = match dir {
-                Some(d) => Some(write_tile(d, index, &png)?),
+                Some(d) => Some(write_tile(d, index, &encoded, self.ext())?),
                 None => None,
             };
             tiles.push(TileShot {
@@ -107,7 +134,7 @@ impl TileEngine {
                 png_b64: if path.is_some() {
                     String::new()
                 } else {
-                    base64_encode(&png)
+                    base64_encode(&encoded)
                 },
                 path,
             });
@@ -159,8 +186,9 @@ impl TileEngine {
                 tokio::time::sleep(std::time::Duration::from_millis(gap_ms)).await;
             }
             let png = backend.screenshot_clip(x, y, w, h, 1.0).await?;
+            let encoded = encode_tile(&png, &self.format, self.quality)?;
             let path = match dir {
-                Some(d) => Some(write_tile_frame(d, frame, 0, &png)?),
+                Some(d) => Some(write_tile_frame(d, frame, 0, &encoded, self.ext())?),
                 None => None,
             };
             out.push(FrameShot {
@@ -243,20 +271,65 @@ fn crop_png(img: &image::DynamicImage, x: f64, y: f64, w: f64, h: f64) -> Option
     Some(buf)
 }
 
-fn write_tile(dir: &str, index: usize, png: &[u8]) -> anyhow::Result<String> {
+fn write_tile(dir: &str, index: usize, bytes: &[u8], ext: &str) -> anyhow::Result<String> {
     std::fs::create_dir_all(dir)?;
-    let path = std::path::Path::new(dir).join(format!("tile_{index:03}.png"));
-    std::fs::write(&path, png)?;
+    let path = std::path::Path::new(dir).join(format!("tile_{index:03}.{ext}"));
+    std::fs::write(&path, bytes)?;
     Ok(path.to_string_lossy().into_owned())
 }
 
 /// Burst naming: `frame_00_tile_000.png` — one directory per burst, frames
 /// ordered by name so `images:[paths]` (and a human) sees the sequence.
-fn write_tile_frame(dir: &str, frame: usize, index: usize, png: &[u8]) -> anyhow::Result<String> {
+fn write_tile_frame(
+    dir: &str,
+    frame: usize,
+    index: usize,
+    bytes: &[u8],
+    ext: &str,
+) -> anyhow::Result<String> {
     std::fs::create_dir_all(dir)?;
-    let path = std::path::Path::new(dir).join(format!("frame_{frame:02}_tile_{index:03}.png"));
-    std::fs::write(&path, png)?;
+    let path = std::path::Path::new(dir).join(format!("frame_{frame:02}_tile_{index:03}.{ext}"));
+    std::fs::write(&path, bytes)?;
     Ok(path.to_string_lossy().into_owned())
+}
+
+/// Re-encode one captured (PNG) tile into the requested format.
+///
+/// CDP's `Page.captureScreenshot` encodes png/jpeg/webp itself, but a tile is
+/// cropped locally (`crop_png`) or captured as PNG, so the encoding has to
+/// happen here. webp is lossless: same pixels as png, a fraction of the bytes,
+/// which is what a clipped puzzle capture needs. jpeg is lossy on purpose and
+/// only sensible for thumbnails.
+fn encode_tile(png: &[u8], format: &str, quality: u8) -> anyhow::Result<Vec<u8>> {
+    use image::ImageEncoder;
+    match format {
+        "" | "png" => Ok(png.to_vec()),
+        "jpeg" | "jpg" => {
+            let rgb = image::load_from_memory(png)?.to_rgb8();
+            let (w, h) = (rgb.width(), rgb.height());
+            let mut out = Vec::new();
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality).write_image(
+                rgb.as_raw(),
+                w,
+                h,
+                image::ExtendedColorType::Rgb8,
+            )?;
+            Ok(out)
+        }
+        "webp" => {
+            let rgba = image::load_from_memory(png)?.to_rgba8();
+            let (w, h) = (rgba.width(), rgba.height());
+            let mut out = Vec::new();
+            image::codecs::webp::WebPEncoder::new_lossless(&mut out).write_image(
+                rgba.as_raw(),
+                w,
+                h,
+                image::ExtendedColorType::Rgba8,
+            )?;
+            Ok(out)
+        }
+        other => anyhow::bail!("unsupported tile format {other:?}: use png, jpeg or webp"),
+    }
 }
 
 fn base64_encode(data: &[u8]) -> String {
@@ -266,6 +339,27 @@ fn base64_encode(data: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
+    // ponytail: one self-check for the non-trivial tile encoder.
+    #[test]
+    fn encode_tile_honours_format() {
+        let img = image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 30, 30, 255]));
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+
+        let webp = super::encode_tile(&png, "webp", 80).unwrap();
+        assert_eq!(&webp[0..4], b"RIFF");
+        assert_eq!(&webp[8..12], b"WEBP");
+        assert!(webp.len() < png.len(), "lossless webp should beat png here");
+
+        let jpg = super::encode_tile(&png, "jpeg", 70).unwrap();
+        assert_eq!(&jpg[0..2], &[0xFF, 0xD8]);
+
+        assert_eq!(super::encode_tile(&png, "png", 80).unwrap(), png);
+        assert!(super::encode_tile(&png, "avif", 80).is_err());
+    }
+
     // ponytail: one self-check for the non-trivial base64 encoder.
     #[test]
     fn base64_roundtrip() {
