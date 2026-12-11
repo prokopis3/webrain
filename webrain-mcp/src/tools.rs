@@ -2825,6 +2825,13 @@ async fn call_session(backend: &CdpBackend, name: &str, args: &Value) -> Value {
             if cookies.is_empty() {
                 return json!({"status": "error", "message": "cookies array required"});
             }
+            // Chrome drops some cookies without saying so; name the likely drops
+            // (SameSite=None without Secure, expired) next to `accepted`.
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let rejected = webrain_core::browser::cookie_import_problems(&cookies, now);
             match crate::caller_cdp(args) {
                 Some(target) => match CdpBackend::connect_with_url(&target).await {
                     Ok(b) => match b.set_cookies(&cookies).await {
@@ -2835,6 +2842,7 @@ async fn call_session(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                                 "set": cookies.len(),
                                 "accepted": webrain_core::browser::imported_cookie_count(&jar, &cookies),
                                 "readback": jar.len(),
+                                "rejected": rejected,
                             })
                         }
                         Err(e) => err(e),
@@ -2852,6 +2860,7 @@ async fn call_session(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                             "set": cookies.len(),
                             "accepted": webrain_core::browser::imported_cookie_count(&jar, &cookies),
                             "readback": jar.len(),
+                            "rejected": rejected,
                         })
                     }
                     Err(e) => err(e),

@@ -1624,24 +1624,35 @@ impl CdpBackend {
     /// log in in Chrome, export via `cookies()`, import into obscura/lightpanda
     /// with this. Only the fields setCookies accepts are forwarded.
     pub async fn set_cookies(&self, cookies: &[Value]) -> anyhow::Result<()> {
-        let clean: Vec<Value> = cookies
-            .iter()
-            .map(|c| {
-                let mut o = serde_json::Map::new();
-                for k in [
-                    "name", "value", "domain", "path", "expires", "httpOnly", "secure", "sameSite",
-                    "priority",
-                ] {
-                    if let Some(v) = c.get(k) {
-                        o.insert(k.to_string(), v.clone());
-                    }
-                }
-                Value::Object(o)
-            })
-            .collect();
+        let clean: Vec<Value> = cookies.iter().map(Self::cookie_param).collect();
         self.send_cmd("Network.setCookies", json!({ "cookies": clean }))
             .await?;
         Ok(())
+    }
+
+    /// The `Network.setCookies` fields for one exported cookie. `partitionKey` is
+    /// included: dropping it silently un-partitions a CHIPS cookie, and the import
+    /// then overwrites a different jar entry. Only fields the protocol names are
+    /// forwarded, so an export carrying browser-internal metadata cannot leak it in.
+    fn cookie_param(c: &Value) -> Value {
+        let mut o = serde_json::Map::new();
+        for k in [
+            "name",
+            "value",
+            "domain",
+            "path",
+            "expires",
+            "httpOnly",
+            "secure",
+            "sameSite",
+            "priority",
+            "partitionKey",
+        ] {
+            if let Some(v) = c.get(k) {
+                o.insert(k.to_string(), v.clone());
+            }
+        }
+        Value::Object(o)
     }
 
     /// True once the underlying socket has been proven dead. A dead backend can
@@ -5019,6 +5030,21 @@ mod tests {
         assert!(super::wait_state_satisfied("hidden", "attached"));
         assert!(!super::wait_state_satisfied("detached", "attached"));
         assert!(super::wait_state_satisfied("visible", "visible"));
+    }
+
+    /// A partition key must survive an import (CHIPS cookies are partitioned by
+    /// top-level site), and browser-internal fields must not be forwarded.
+    #[test]
+    fn cookie_import_keeps_the_partition_key_and_drops_foreign_fields() {
+        let sent = json!({
+            "name": "a", "value": "v", "domain": "x",
+            "partitionKey": {"topLevelSite": "https://x"},
+            "_internal": "leak"
+        });
+        let param = super::CdpBackend::cookie_param(&sent);
+        assert_eq!(param["partitionKey"]["topLevelSite"], "https://x");
+        assert!(param.get("_internal").is_none());
+        assert_eq!(param["name"], "a");
     }
 
     /// An unsolved captcha widget is not a cleared block: the old predicate said
