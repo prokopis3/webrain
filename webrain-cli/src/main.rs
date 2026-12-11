@@ -2416,8 +2416,6 @@ fn main() -> anyhow::Result<()> {
             let backend = rt.block_on(CdpBackend::connect_with_url(&format!(
                 "http://127.0.0.1:{port}"
             )))?;
-            // Network.setCookies needs a page-level session too.
-            let _ = rt.block_on(backend.open_tab("about:blank"));
             rt.block_on(backend.set_cookies(&cookies))?;
             // Same-connection readback: a fresh connection/tab may land in a
             // different browser context, so 0 here means the set itself failed

@@ -116,6 +116,12 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Fixed
 
+- **session**: cookie import no longer needs a page attached. `set_cookies` used browser-level
+  `Network.setCookies` (a page domain) and answered `-32601` on a fresh connection
+  (`restore_state`, import before the first navigation); it now writes browser-scoped
+  `Storage.setCookies` only, names the proxied session's `browserContextId`, and has no page-level
+  fallback (`Network.setCookies` at browser level is the failure being removed).
+  Verified 403→200 after importing an auth cookie on a no-page connection.
 - **crawl**: `http_only` now uses `concurrency` — sliding window, `spawn_blocking`
   for the blocking ureq fetch, one DOM parse for links/canonical/noindex and no
   per-page link clone; 16 real rust-lang.org pages warm: 1 514 ms at 1, 656 ms at
