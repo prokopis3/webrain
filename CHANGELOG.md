@@ -316,6 +316,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Selector clicks scroll the target into view first.** `webrain_interact
+  {action:"click", selector}` dispatched the mouse event at `DOM.getContentQuads`
+  coordinates without scrolling; those are viewport coordinates, so a link below
+  the fold got a click outside the viewport and the tool answered `ok` while the
+  page stayed put. It now calls `DOM.scrollIntoViewIfNeeded` before reading the
+  quads. The index-based `webrain_click` path already worked.
+- **HTTP transport reads chunked bodies, times out stalled clients, and bounds
+  connections.** A valid chunked `initialize` was parsed as an empty body
+  (`-32700 Parse error`) because only `Content-Length` was read; chunked framing
+  is now decoded under the 16 MB cap. Each header/body read has a 10 s deadline
+  (408 on timeout instead of holding the socket forever), and concurrent
+  connection tasks are capped at 512.
 - **An `http_only` / `render_if_needed` crawl now honours `cache_dir`.** Both
   browser crawls replayed the page cache (title, text, links, TTL) and counted
   `cache_hits`, but `crawl_http` — the fast path static sites use — never read
