@@ -17,6 +17,9 @@ url = { workspace = true }
 tracing = { workspace = true }
 base64 = { workspace = true }
 tiktoken-rs = { workspace = true }
+# MCP session ids are bearer tokens for a browser profile; a sequential counter
+# let one client address another's cookies. 128 random bits instead.
+getrandom = "0.4"
 
 [features]
 # ponytail: forward pdfium to webrain-core so `--features pdfium` actually
