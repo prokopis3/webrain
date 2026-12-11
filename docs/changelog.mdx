@@ -109,6 +109,12 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Fixed
 
+- **navigation**: `webrain_interact {action:"click", selector}` now scrolls the
+  target into view before clicking. Without it, a link below the fold got a mouse
+  event outside the viewport and the reply said `ok` without acting.
+- **http**: the MCP HTTP transport decodes chunked request bodies (a chunked
+  `initialize` used to answer `-32700 Parse error`), gives each read a 10 s
+  deadline (408 on timeout), and caps concurrent connection tasks at 512.
 - **crawl**: `http_only` / `render_if_needed` now honour `cache_dir` (replay +
   store + `cache_hits`), matching the browser crawl — they silently re-fetched
   every page before.
