@@ -2432,6 +2432,8 @@ pub(crate) fn family_of(name: &str) -> Option<&'static str> {
         | "webrain_open_session"
         | "webrain_close_session"
         | "webrain_list_sessions"
+        | "webrain_save_state"
+        | "webrain_restore_state"
         | "webrain_close_launch" => "session",
         "webrain_spider" | "webrain_sitemap" | "webrain_snapshot" => "crawl",
         "webrain_pixel"
@@ -2771,6 +2773,9 @@ async fn call_session(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 "connected": true
             }]})
         }
+        // Portable auth state: the same executor the MCP transport uses, so
+        // `webrain tool webrain_save_state …` is not an "Unknown tool".
+        "webrain_save_state" | "webrain_restore_state" => crate::state_tool(name, args).await,
         // Offline twin of the MCP arm for the same folded name: the launched-
         // Chrome registry is process-global and `close_launched` lives in this
         // module, so `webrain tool webrain_session '{"op":"close_launch"}'` can
@@ -5451,8 +5456,8 @@ mod surface_tests {
     #[test]
     fn legacy_close_launch_is_dispatched_like_its_siblings() {
         assert_eq!(family_of("webrain_close_launch"), Some("session"));
-        assert_eq!(family_of("webrain_save_state"), None);
-        assert_eq!(family_of("webrain_restore_state"), None);
+        assert_eq!(family_of("webrain_save_state"), Some("session"));
+        assert_eq!(family_of("webrain_restore_state"), Some("session"));
     }
 
     #[test]

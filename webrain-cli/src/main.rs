@@ -1352,6 +1352,11 @@ fn main() -> anyhow::Result<()> {
                 }
                 "webrain_watch" => Some(webrain_mcp::watch_from_args(&tool_args)),
                 "webrain_serp" => Some(rt.block_on(webrain_mcp::serp_from_args(&tool_args, None))),
+                // Auth state manages its own CDP target (cdp_url/port), so it
+                // must not demand the caller's default browser connection.
+                "webrain_save_state" | "webrain_restore_state" => {
+                    Some(rt.block_on(webrain_mcp::state_tool(name, &tool_args)))
+                }
                 _ => None,
             };
             if let Some(reply) = pre {
