@@ -111,6 +111,10 @@ All notable changes, in reverse chronological order. The full version lives in
 - **crawl**: `http_only` / `render_if_needed` now honour `cache_dir` (replay +
   store + `cache_hits`), matching the browser crawl — they silently re-fetched
   every page before.
+- **extract**: `mode=table` builds a real grid — `<thead>` headers (first `<th>`
+  row as fallback), `colspan`/`rowspan` laid out into cells, multi-level headers
+  flattened to `Parent / Child`, spanning cells repeated into the rows/columns
+  they cover. It used to zip `th` text against `td` text, shifting values.
 
 - **crawl**: response routing now follows the head and the `Content-Type`:
   `<meta charset>` is a decode fallback after the transport charset, PDFs go

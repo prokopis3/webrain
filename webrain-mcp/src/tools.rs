@@ -1020,7 +1020,7 @@ pub fn list_tools() -> Vec<Value> {
         }),
         json!({
             "name": "webrain_extract",
-            "description": "Structured extraction from the CURRENT page. Pick `mode` (required): schema (CSS-schema → JSON rows: base_selector+fields, optional adaptive), regex (built-in email/url/phone/... + custom patterns), jsonld (JSON-LD blocks + schema.org microdata), table (HTML tables → JSON), autoschema (discover repeated containers), bm25 (relevance-filter texts: query+items+top_k). Zero-LLM.",
+            "description": "Structured extraction from the CURRENT page. Pick `mode` (required): schema (CSS-schema → JSON rows: base_selector+fields, optional adaptive), regex (built-in email/url/phone/... + custom patterns), jsonld (JSON-LD blocks + schema.org microdata), table (HTML tables → JSON grid; thead/th headers, colspan/rowspan laid out, multi-row headers flattened to 'Parent / Child'), autoschema (discover repeated containers), bm25 (relevance-filter texts: query+items+top_k). Zero-LLM.",
             "inputSchema": {"type": "object", "properties": {
                 "mode": {"type": "string", "enum": ["schema","regex","jsonld","table","autoschema","bm25"]},
                 "base_selector": {"type": "string", "description": "schema: CSS selector per repeated item"},
@@ -3365,7 +3365,60 @@ async fn call_extract(backend: &CdpBackend, name: &str, args: &Value) -> Value {
             // — a key that looks right and is not. Verified on a Wikipedia
             // infobox: the key is now `First appeared` (U+0020). Cell values are
             // left verbatim, because a <br> in a cell is real structure.
-            let js = r#"JSON.stringify(Array.from(document.querySelectorAll('table')).slice(0,20).map(t => { const headers = Array.from(t.querySelectorAll('th')).map(th => th.textContent.replace(/\s+/g, ' ').trim()); const rows = Array.from(t.querySelectorAll('tr')).slice(headers.length ? 1 : 0).map(tr => Array.from(tr.querySelectorAll('td,th')).map(td => td.textContent.trim())); return headers.length ? rows.map(r => Object.fromEntries(headers.map((h,i) => [h, r[i] ?? null]))) : rows; }))"#;
+            //
+            // A real grid, not a zip of header text and cell text: `thead` is the
+            // header (first `<th>` row when absent), `colspan`/`rowspan` are laid
+            // out into cells so a two-level header becomes "Price / USD", and a
+            // spanning body cell repeats into the rows/columns it covers instead
+            // of shifting every later value by one.
+            let js = r#"JSON.stringify(Array.from(document.querySelectorAll('table')).slice(0,20).map(t => {
+  const rows = Array.from(t.rows);
+  const headerRows = t.tHead && t.tHead.rows.length ? Array.from(t.tHead.rows) : (rows.length && rows[0].querySelector('th') ? [rows[0]] : []);
+  const bodyRows = rows.filter(r => !headerRows.includes(r));
+  const grid = rs => {
+    const out = [];
+    const pending = new Map();
+    rs.forEach((tr, r) => {
+      const row = out[r] = [];
+      let c = 0, i = 0;
+      const cells = Array.from(tr.cells);
+      while (i < cells.length || pending.has(c)) {
+        if (pending.has(c)) {
+          const p = pending.get(c);
+          row[c] = p.value;
+          if (--p.remaining <= 0) pending.delete(c);
+          c++;
+          continue;
+        }
+        if (i >= cells.length) break;
+        const cell = cells[i++];
+        while (row[c] !== undefined) c++;
+        const v = cell.textContent.replace(/\s+/g, ' ').trim();
+        const cs = Math.max(1, cell.colSpan || 1);
+        const rs2 = Math.max(1, cell.rowSpan || 1);
+        for (let k = 0; k < cs; k++) {
+          row[c + k] = v;
+          if (rs2 > 1) pending.set(c + k, { value: v, remaining: rs2 - 1 });
+        }
+        c += cs;
+      }
+    });
+    return out;
+  };
+  const hg = grid(headerRows), bg = grid(bodyRows);
+  const width = Math.max(0, ...hg.map(r => r.length), ...bg.map(r => r.length));
+  const cols = [];
+  for (let j = 0; j < width; j++) {
+    const labels = [...new Set(hg.map(r => r[j]).filter(v => v))];
+    let name = labels.length ? labels.join(' / ') : ('column_' + (j + 1));
+    const base = name;
+    let n = 2;
+    while (cols.includes(name)) name = base + '_' + (n++);
+    cols.push(name);
+  }
+  if (!hg.length) return bg.map(r => cols.map((_, j) => r[j] ?? null));
+  return bg.map(r => Object.fromEntries(cols.map((name, j) => [name, r[j] ?? null])));
+}))"#;
             match backend.evaluate(js).await {
                 Ok(v) => {
                     let arr = parse_json_str(&v);
@@ -5971,5 +6024,50 @@ mod jsonld_live_tests {
             .expect("microdata Person");
         assert_eq!(person["name"], "Alice", "{reply}");
         assert_eq!(person["url"], "https://example.com/alice", "{reply}");
+    }
+}
+
+#[cfg(test)]
+mod table_live_tests {
+    use super::call_tool;
+    use serde_json::json;
+
+    /// Live: thead + colspan/rowspan flatten into a real grid, not a shifted zip.
+    /// Run: `$env:CDP_URL="http://127.0.0.1:9444"; cargo test -p webrain-mcp --lib -- --ignored live_table`.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs a real Chrome at CDP_URL"]
+    async fn live_table_flattens_spans_and_a_two_level_header() {
+        let html = r#"<!doctype html><html><body><table>
+<thead>
+  <tr><th rowspan="2">Product</th><th colspan="2">Price</th></tr>
+  <tr><th>USD</th><th>EUR</th></tr>
+</thead>
+<tbody>
+  <tr><td rowspan="2">Widget</td><td>10</td><td>9</td></tr>
+  <tr><td>11</td><td>10</td></tr>
+  <tr><td>Gadget</td><td>20</td><td>18</td></tr>
+</tbody></table></body></html>"#;
+        let path = std::env::temp_dir().join("webrain-table-fixture.html");
+        std::fs::write(&path, html).unwrap();
+        let url = format!("file:///{}", path.to_string_lossy().replace('\\', "/"));
+        let cdp = std::env::var("CDP_URL").unwrap_or_else(|_| "http://127.0.0.1:9222".into());
+        let b = webrain_core::backends::cdp::CdpBackend::connect_with_url(&cdp)
+            .await
+            .expect("connect to CDP_URL");
+        use webrain_core::browser::BrowserBackend as _;
+        b.navigate(&url).await.expect("fixture page");
+        let reply = call_tool(&b, "webrain_table", &json!({})).await;
+        assert_eq!(reply["status"], "ok", "{reply}");
+        let rows = reply["tables"][0].as_array().expect("table rows");
+        assert_eq!(rows.len(), 3, "{reply}");
+        assert_eq!(rows[0]["Product"], "Widget", "{reply}");
+        assert_eq!(rows[0]["Price / USD"], "10", "{reply}");
+        assert_eq!(rows[0]["Price / EUR"], "9", "{reply}");
+        assert_eq!(
+            rows[1]["Product"], "Widget",
+            "rowspan carries down: {reply}"
+        );
+        assert_eq!(rows[1]["Price / USD"], "11", "{reply}");
+        assert_eq!(rows[2]["Product"], "Gadget", "{reply}");
     }
 }

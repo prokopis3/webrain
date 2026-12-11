@@ -311,6 +311,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the polite delay too, matching the browser path) and stores successful pages
   afterwards; the `TcpListener` test re-runs the crawl against a stopped origin
   to prove the replay.
+- **`mode=table` builds a real grid.** `webrain_table` zipped a flat list of
+  `th` text against `td` text, so a `colspan`/`rowspan` table (or a two-row
+  header) shifted every value one column and a body `th` became a header. It now
+  reads `<thead>` (first `<th>` row as fallback), lays `colspan`/`rowspan` out
+  into cells, flattens a multi-level header to `Parent / Child` (`Price / USD`),
+  and repeats a spanning cell into the rows/columns it covers.
 
 - **Crawl routes by content type and reads the head correctly.** The HTTP crawl
   now decodes with a `<meta charset>` fallback after the transport charset, sends

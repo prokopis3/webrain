@@ -374,7 +374,7 @@ Regex pattern extraction over the current page: built-ins email/url/phone/price/
 </Accordion>
 
 <Accordion title="webrain_table">
-Extract all HTML tables on the current page to JSON. Returns arrays of `{header: cell}` row objects per `<table>`. Zero LLM.
+Extract all HTML tables on the current page to JSON. Returns arrays of `{header: cell}` row objects per `<table>`. The header is the `<thead>` rows, or the first `<th>` row when there is no `<thead>`; `colspan`/`rowspan` are laid out into a real grid (a spanning body cell repeats into the rows/columns it covers) and a multi-row header flattens to `Parent / Child` (e.g. `Price / USD`). Tables without a header return row arrays keyed `column_1…`. Zero LLM.
 </Accordion>
 
 <Accordion title="webrain_get_jsonld">
