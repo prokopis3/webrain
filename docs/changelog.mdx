@@ -112,6 +112,10 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Fixed
 
+- **crawl**: `http_only` now uses `concurrency` — batched HTTP fetches on separate
+  tasks, results absorbed in claim order, per-domain start slots; 16 real pages of
+  rust-lang.org warm: 1 547 ms at concurrency 1 vs 725 ms at 8 (was 4 071 vs
+  3 887 ms). `render_if_needed` stays serial (shared backend).
 - **navigation**: `webrain_tab list` now shows the live URL from
   `Target.getTargets`; it used to keep the URL passed to `navigate`, so a click or
   in-page route change left the list stale.

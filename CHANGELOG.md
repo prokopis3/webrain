@@ -322,6 +322,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **An `http_only` crawl now respects `concurrency`.** The HTTP crawl was one
+  serial loop, so `concurrency` (default 4) silently did nothing on the fast
+  browserless path. It now claims a batch of URLs, fetches them on separate
+  tasks (the fetch uses blocking ureq, so polling futures on one task would still
+  serialise), and absorbs results in claim order; per-domain start slots keep
+  requests spaced. `render_if_needed` stays serial because it shares one backend.
+  Measured on 16 real pages of `rust-lang.org`, warm: **1 547 ms at
+  `concurrency:1` vs 725 ms at `concurrency:8`** (before the fix: 4 071 ms vs
+  3 887 ms — no gain). A local 5 × 200 ms fixture keeps parallel under 75 % of
+  serial.
 - **`webrain_tab list` reports the live URL.** The tab map stored only the URL
   passed to `navigate`, so after a click or an in-page route change the list
   still showed the opening URL while `location.href` had moved on. `list_tabs`
