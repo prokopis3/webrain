@@ -1771,6 +1771,23 @@ impl CdpBackend {
         *self.snap.lock().await = None;
     }
 
+    /// Record the committed URL on a tab, so `webrain_tab list` reports the page
+    /// instead of the `about:blank` the tab was opened with. Lock order is
+    /// `active` BEFORE `tabs`, the same order as register_tab/close_tab.
+    async fn record_tab_url(&self, session: Option<&str>, url: &str) {
+        let active = self.active.lock().await.clone();
+        let mut tabs = self.tabs.lock().await;
+        let tab = match session {
+            Some(sid) => tabs
+                .values_mut()
+                .find(|t| t.session_id.as_deref() == Some(sid)),
+            None => tabs.get_mut(&active),
+        };
+        if let Some(t) = tab {
+            t.url = url.to_string();
+        }
+    }
+
     async fn eval_js(&self, expression: &str) -> anyhow::Result<Value> {
         // ponytail: NO contextId — same as eval_session. The exec_ctx tracking
         // (for Chrome's stale pre-navigation context) misfires on lightpanda:
@@ -1872,12 +1889,16 @@ impl CdpBackend {
                 "per-context proxy needs real Chrome/Chromium; this engine reports {product:?} — launch it with --proxy-server instead"
             );
         }
+        crate::launch::reject_browser_proxy_auth(proxy)?;
         let ctx = self
             .send_cmd_with(
                 None,
                 "Target.createBrowserContext",
-                // Loopback stays direct so a local health probe still answers.
-                json!({"proxyServer": proxy, "proxyBypassList": "<-loopback>"}),
+                // No `proxyBypassList: "<-loopback>"`: Chrome's `<-loopback>`
+                // REMOVES the implicit loopback bypass (sending 127.0.0.1 through
+                // the proxy), the opposite of "loopback stays direct". Omitting
+                // the list keeps loopback direct.
+                json!({"proxyServer": proxy}),
             )
             .await?;
         let ctx_id = ctx
@@ -1906,7 +1927,17 @@ impl CdpBackend {
             anyhow::bail!("Target.createTarget returned no targetId for the proxied context");
         }
         let session_id = self.attach_and_init(&target_id).await?;
-        self.tabs.lock().await.clear();
+        // Close the replaced tabs instead of orphaning them: clearing the map used
+        // to leave live targets (~56 MB each) that the tab budget no longer counted.
+        let old_targets: Vec<String> = {
+            let mut tabs = self.tabs.lock().await;
+            tabs.drain().map(|(_, t)| t.target_id).collect()
+        };
+        for old in old_targets {
+            let _ = self
+                .send_cmd_with(None, "Target.closeTarget", json!({"targetId": old}))
+                .await;
+        }
         let id = self.next_tab_id().await;
         self.register_tab(
             id,
@@ -2398,6 +2429,7 @@ impl CdpBackend {
             anyhow::bail!(message);
         }
         crate::engines::guard_url(&final_href)?;
+        self.record_tab_url(Some(sid), &final_href).await;
         Ok(())
     }
 
@@ -2689,13 +2721,32 @@ impl CdpBackend {
 
     /// Evaluate JS in a specific tab, scoped to its session (safe for concurrent tabs).
     pub async fn eval_session(&self, sid: &str, expr: &str) -> anyhow::Result<Value> {
-        let result = self
+        let result = match self
             .send_cmd_with(
                 Some(sid),
                 "Runtime.evaluate",
                 json!({"expression": expr, "returnByValue": true, "awaitPromise": true}),
             )
-            .await?;
+            .await
+        {
+            Ok(r) => r,
+            Err(e) => {
+                // A crashed/closed target leaves a dead map entry that every later
+                // call fails on. Drop it so `list_tabs` is honest and the tab
+                // budget does not count a target that no longer exists.
+                let msg = e.to_string();
+                if msg.contains("Session with given id not found")
+                    || msg.contains("Target closed")
+                    || msg.contains("No target with given id")
+                {
+                    self.tabs
+                        .lock()
+                        .await
+                        .retain(|_, t| t.session_id.as_deref() != Some(sid));
+                }
+                return Err(e);
+            }
+        };
         Ok(result
             .get("result")
             .and_then(|r| r.get("value"))
@@ -3054,6 +3105,7 @@ impl CdpBackend {
         // A redirect can reach a link-local/metadata target after the initial
         // guard passed; refuse it before any of that page's content is returned.
         crate::engines::guard_url(&final_href)?;
+        self.record_tab_url(None, &final_href).await;
 
         // css_selector narrowing: return only that element's innerText (token saver).
         if let Some(sel) = &opts.css_selector {
@@ -5364,6 +5416,76 @@ mod tests {
             .await
             .expect_err("metadata click must be refused");
         assert!(err.to_string().contains("refusing"), "{err}");
+    }
+
+    /// Live: navigation records the committed URL on the tab, so `webrain_tab
+    /// list` no longer reports `about:blank` forever.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs a real Chrome at CDP_URL"]
+    async fn live_navigate_updates_the_tab_url() {
+        let (addr, stop) = spawn_fixture(vec![(
+            "/p",
+            "200 OK",
+            "Content-Type: text/html\r\n",
+            "<html><body>page</body></html>",
+        )]);
+        let cdp = std::env::var("CDP_URL").unwrap_or_else(|_| "http://127.0.0.1:9222".into());
+        let b = super::CdpBackend::connect_with_url(&cdp)
+            .await
+            .expect("connect to CDP_URL");
+        let opts = super::NavOpts {
+            wait_timeout_secs: Some(5),
+            ..Default::default()
+        };
+        b.open_tab("about:blank").await.expect("open tab");
+        b.navigate_opts(&format!("http://{addr}/p"), &opts)
+            .await
+            .expect("navigate");
+        let tabs = b.list_tabs().await.expect("list tabs");
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        let urls: Vec<String> = tabs
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|t| t["url"].as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert!(
+            urls.iter().any(|u| u.ends_with("/p")),
+            "tab url not updated: {urls:?}"
+        );
+    }
+
+    /// Live: with a DEAD proxy configured, a loopback target must still load —
+    /// Chrome bypasses loopback unless `proxyBypassList: "<-loopback>"` removes
+    /// that bypass (the old bug).
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs a real Chrome at CDP_URL"]
+    async fn live_proxied_context_keeps_loopback_direct() {
+        let (addr, stop) = spawn_fixture(vec![(
+            "/loop",
+            "200 OK",
+            "Content-Type: text/html\r\n",
+            "<html><body>loopback direct</body></html>",
+        )]);
+        let cdp = std::env::var("CDP_URL").unwrap_or_else(|_| "http://127.0.0.1:9222".into());
+        let b = super::CdpBackend::connect_with_url(&cdp)
+            .await
+            .expect("connect to CDP_URL");
+        b.create_proxied_context("http://127.0.0.1:1")
+            .await
+            .expect("proxied context");
+        let opts = super::NavOpts {
+            wait_timeout_secs: Some(5),
+            ..Default::default()
+        };
+        let state = b
+            .navigate_opts(&format!("http://{addr}/loop"), &opts)
+            .await
+            .expect("loopback must bypass the proxy");
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(state.text.contains("loopback direct"), "{}", state.text);
     }
 
     /// Live proof that a widget inside a **closed** shadow root is untouchable by
