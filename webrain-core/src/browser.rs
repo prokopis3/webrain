@@ -110,6 +110,28 @@ pub fn cookie_import_problems(
     out
 }
 
+/// A cookie/consent wall is a gate too: the body is the CMP banner, not the
+/// article. Only CMP UI copy counts (accept/manage/preferences wording); a
+/// long article that merely discusses cookies is not a wall. Returns the kind
+/// `"consent"` so a caller can name the gate separately from anti-bot blocks.
+pub fn detect_consent(title: &str, text: &str) -> Option<String> {
+    let hay = format!("{title}\n{text}").to_ascii_lowercase();
+    const MARKERS: &[&str] = &[
+        "we value your privacy",
+        "before you continue",
+        "accept all cookies",
+        "manage cookie preferences",
+        "your privacy choices",
+        "consent to the use of cookies",
+        "we use cookies to improve",
+    ];
+    let hits = MARKERS.iter().filter(|m| hay.contains(*m)).count();
+    // A real article is long; a wall is a short page whose visible text is the
+    // banner. Two markers are decisive even on a longer page.
+    let short = text.chars().count() < 1500;
+    (hits >= 2 || (hits >= 1 && short)).then(|| "consent".to_string())
+}
+
 /// Classify a page as an anti-bot challenge/block page from its title+visible text.
 /// crawl4ai `antibot_detector`, trimmed to the markers we actually hit. No HTML/network.
 /// ponytail: tiny marker list; add structural HTML markers if sites evade it.
@@ -793,6 +815,32 @@ mod tests {
             selector: format!("a:nth-of-type({})", index + 1),
             visible,
         }
+    }
+
+    /// A CMP banner is a gate, but a long article about cookies is not.
+    #[test]
+    fn a_consent_wall_is_a_gate_but_a_cookie_article_is_not() {
+        assert_eq!(
+            detect_consent(
+                "",
+                "We value your privacy. Accept all cookies to continue to the site."
+            ),
+            Some("consent".to_string())
+        );
+        assert_eq!(
+            detect_consent("", "Accept all cookies"),
+            Some("consent".to_string()),
+            "short page + CMP copy"
+        );
+        let long = "A cookie policy article with details. ".repeat(200);
+        assert_eq!(
+            detect_consent(
+                "Privacy policy",
+                &format!("{long} The phrase we value your privacy appears here.")
+            ),
+            None,
+            "long content is not a wall"
+        );
     }
 
     /// A failed cookie import must say why, not just report a short `accepted`.

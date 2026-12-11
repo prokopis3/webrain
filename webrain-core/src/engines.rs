@@ -1020,7 +1020,7 @@ still code inside the fence</code></pre>
         let rt = tokio::runtime::Runtime::new().unwrap();
         let engine = super::SpiderEngine::new(1, 1).with_delay_ms(0);
         let seed = format!("http://{addr}/");
-        let out = rt.block_on(engine.crawl_http(&seed, Vec::new(), None));
+        let (out, stats) = rt.block_on(engine.crawl_http(&seed, Vec::new(), None));
         let page = out.iter().find(|r| r.page.url == seed).unwrap();
         assert_eq!(
             page.page.error.as_deref(),
@@ -1028,8 +1028,7 @@ still code inside the fence</code></pre>
         );
         assert!(page.page.content.is_none(), "the block page is not content");
         assert_eq!(
-            super::stats_from_results(&out).challenged,
-            1,
+            stats.challenged, 1,
             "a recorded gate must reach stats.challenged on the HTTP path too"
         );
     }
@@ -1439,8 +1438,12 @@ async fn retry_after_ms(url: &str) -> Option<u64> {
         // ureq 3 treats 4xx/5xx as errors by default, which would discard the
         // very header we are here for — the 429 response. Ask for the response
         // object regardless of status.
+        // The crawl rotates exits like its page fetches: `browser_agent()` would
+        // go out from the host IP and ignore WEBRAIN_PROXIES, so a proxied crawl
+        // still contacted the origin directly for Retry-After information.
+        let agent = http_agent(None).ok()?;
         let resp = browser_req(
-            browser_agent()
+            agent
                 .head(&url)
                 .config()
                 .http_status_as_error(false)
@@ -1673,18 +1676,6 @@ impl CrawlStats {
             self.challenged += 1;
         }
     }
-}
-
-/// The counters the browserless crawl can honestly report: it has results, not
-/// the frontier instrumentation. Without this both HTTP paths returned
-/// `CrawlStats::default()`, so `stats.challenged` was always 0 even when every
-/// row was a recorded gate.
-fn stats_from_results(results: &[SpiderResult]) -> CrawlStats {
-    let mut stats = CrawlStats::default();
-    for r in results {
-        stats.record_page(&r.page);
-    }
-    stats
 }
 
 /// Shared frontier/result state for the concurrent (multi-tab) crawl path. All
@@ -2169,8 +2160,7 @@ impl SpiderEngine {
         } else {
             Vec::new()
         };
-        let results = self.crawl_http(seed_url, sitemap_seeds, None).await;
-        let stats = stats_from_results(&results);
+        let (results, stats) = self.crawl_http(seed_url, sitemap_seeds, None).await;
         (results, stats)
     }
 
@@ -2190,9 +2180,7 @@ impl SpiderEngine {
         // static sites and for `webrain_crawl {no_content:true,http_only:true}`;
         // a JS-rendered site still needs the browser path below.
         if self.http_only {
-            let results = self.crawl_http(seed_url, sitemap_seeds, None).await;
-            let stats = stats_from_results(&results);
-            return (results, stats);
+            return self.crawl_http(seed_url, sitemap_seeds, None).await;
         }
         // Render-if-needed: the same HTTP crawl, but a JS shell in the body pays
         // for ONE browser render instead of every URL paying for one. Measured
@@ -2200,11 +2188,9 @@ impl SpiderEngine {
         // pooled GET returns in ~100 ms; the 17,160-site study behind
         // render-if-needed measured 20 % faster with no coverage loss.
         if self.render_if_needed {
-            let results = self
+            return self
                 .crawl_http(seed_url, sitemap_seeds, Some(browser))
                 .await;
-            let stats = stats_from_results(&results);
-            return (results, stats);
         }
         // Multi-tab concurrent crawl (real Chrome/obscura/Lightpanda 1.0.7+)
         // when concurrency > 1 on a multi-target backend. Legacy single-target
@@ -2578,7 +2564,11 @@ impl SpiderEngine {
     async fn fetch_robots(&self, seed_origin: &str) -> RobotsRules {
         let robots_url = format!("{seed_origin}/robots.txt");
         let fetched = tokio::task::spawn_blocking(move || -> anyhow::Result<(u16, String)> {
-            let resp = browser_req(browser_agent().get(&robots_url))
+            // Same exit pool as the page fetches: a robots request from the host
+            // IP while the pages rotate is both a privacy leak and a different
+            // policy than the origin sees for the crawl.
+            let agent = http_agent(None)?;
+            let resp = browser_req(agent.get(&robots_url))
                 .config()
                 .http_status_as_error(false)
                 .build()
@@ -2623,7 +2613,7 @@ impl SpiderEngine {
     async fn http_get_with_retry(
         &self,
         url: &str,
-    ) -> anyhow::Result<(u16, String, String, Option<String>)> {
+    ) -> anyhow::Result<(u16, String, String, Option<String>, u32)> {
         let mut attempt = 0u32;
         loop {
             match http_get_body(url) {
@@ -2638,7 +2628,7 @@ impl SpiderEngine {
                         attempt += 1;
                         continue;
                     }
-                    return Ok((status, content_type, body, gate));
+                    return Ok((status, content_type, body, gate, attempt));
                 }
                 Err(e) => {
                     if attempt < self.retry {
@@ -2668,8 +2658,10 @@ impl SpiderEngine {
         seed_url: &str,
         sitemap_seeds: Vec<String>,
         browser: Option<&CdpBackend>,
-    ) -> Vec<SpiderResult> {
+    ) -> (Vec<SpiderResult>, CrawlStats) {
         use std::collections::{HashSet, VecDeque};
+
+        let mut stats = CrawlStats::default();
 
         let seed_host = url::Url::parse(seed_url)
             .ok()
@@ -2717,6 +2709,7 @@ impl SpiderEngine {
                     .robots_for_origin(&origin_of(&url), &robots_cache)
                     .await;
                 if !self.robots_ok(&rules, &url) {
+                    stats.links_robots += 1;
                     continue;
                 }
                 origin_floor_ms = rules.delay_floor_ms();
@@ -2729,7 +2722,8 @@ impl SpiderEngine {
             // One HTML fetch per URL; the browser is only consulted when that
             // body is a JS shell (and only when the caller allowed a render).
             let (title, content, links, error) = match self.http_get_with_retry(&url).await {
-                Ok((status, _content_type, body, gate)) => {
+                Ok((status, _content_type, body, gate, attempts)) => {
+                    stats.retries += u64::from(attempts);
                     if let Some(kind) = gate {
                         // A block/challenge body is not content, and its links
                         // are not the site's links.
@@ -2777,6 +2771,19 @@ impl SpiderEngine {
                                     Vec::new(),
                                     Some(format!("challenge: {kind}")),
                                 )
+                            } else if crate::browser::detect_consent(&title, &text).is_some() {
+                                // A CMP banner is not the article. The browser path
+                                // can accept it; a browserless crawl must not store
+                                // the wall as the page's content.
+                                (
+                                    Some(title),
+                                    None,
+                                    Vec::new(),
+                                    Some(
+                                        "consent: cookie wall — accept it in a browser (or crawl a URL that skips the wall)"
+                                            .to_string(),
+                                    ),
+                                )
                             } else {
                                 (
                                     Some(title),
@@ -2790,31 +2797,41 @@ impl SpiderEngine {
                 }
                 Err(e) => (None, None, Vec::new(), Some(e.to_string())),
             };
+            let page_result = PageResult {
+                url: url.clone(),
+                title,
+                content,
+                error,
+                duration_ms: start.elapsed().as_millis() as u64,
+            };
+            stats.record_page(&page_result);
             results.push(SpiderResult {
-                page: PageResult {
-                    url: url.clone(),
-                    title,
-                    content,
-                    error,
-                    duration_ms: start.elapsed().as_millis() as u64,
-                },
+                page: page_result,
                 depth,
                 links: links.clone(),
             });
             if depth < self.max_depth {
                 for link in links {
                     let link = canonical_url(&link);
-                    if !visited.contains(&link)
-                        && self.domain_ok(&link, &seed_host)
-                        && self.url_ok(&link)
-                    {
-                        visited.insert(link.clone());
-                        self.push_link(&mut queue, link, depth + 1);
+                    stats.links_seen += 1;
+                    if visited.contains(&link) {
+                        stats.links_duplicate += 1;
+                        continue;
                     }
+                    if !self.domain_ok(&link, &seed_host) {
+                        stats.links_offsite += 1;
+                        continue;
+                    }
+                    if !self.url_ok(&link) {
+                        stats.links_filtered += 1;
+                        continue;
+                    }
+                    visited.insert(link.clone());
+                    self.push_link(&mut queue, link, depth + 1);
                 }
             }
         }
-        results
+        (results, stats)
     }
 
     /// The published URL inventory: robots.txt → sitemap index → leaves. Empty
@@ -7099,11 +7116,15 @@ mod crawl_url_tests {
             .with_delay_ms(0)
             .with_render_if_needed(true);
         let seed = format!("http://{addr}/");
-        let out = rt.block_on(engine.crawl_http(&seed, Vec::new(), None));
+        let (out, stats) = rt.block_on(engine.crawl_http(&seed, Vec::new(), None));
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         let _ = server.join();
         let asked: Vec<String> = seen.lock().unwrap().clone();
 
+        assert!(
+            stats.links_seen >= 1 && stats.links_robots >= 1,
+            "HTTP-path counters must explain the skipped URL: {stats:?}"
+        );
         let urls: Vec<&str> = out.iter().map(|r| r.page.url.as_str()).collect();
         assert!(
             urls.iter().any(|u| *u == seed),
@@ -7197,12 +7218,16 @@ mod crawl_url_tests {
             .with_delay_ms(0)
             .with_retry(2);
         let seed = format!("http://{addr}/");
-        let out = rt.block_on(engine.crawl_http(&seed, Vec::new(), None));
+        let (out, stats) = rt.block_on(engine.crawl_http(&seed, Vec::new(), None));
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         let _ = server.join();
         let asked: Vec<String> = hits.lock().unwrap().clone();
 
         let page = out.iter().find(|r| r.page.url == seed).unwrap();
+        assert!(
+            stats.retries >= 1,
+            "the HTTP path must report the retry it performed: {stats:?}"
+        );
         assert!(
             page.page.error.is_none(),
             "a 429 must be retried, not recorded: {:?} asked={asked:?}",
