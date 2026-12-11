@@ -286,6 +286,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Crawl routes by content type and reads the head correctly.** The HTTP crawl
+  now decodes with a `<meta charset>` fallback after the transport charset, sends
+  `application/pdf` through the PDF text layer (no text layer is an error, not
+  mojibake), keeps JSON/XML/plain text with no links, and records other binaries
+  as `skipped: content-type …`. `rel=canonical` targets are queued once
+  (`stats.canonicalized`) and `meta robots noindex` pages are counted
+  (`stats.noindex`) instead of being promoted as results.
+- **`webrain tool` reaches the auth-state tools.** `save_state`/`restore_state`
+  were MCP-transport only, because the executor lived inline in
+  `handle_tools_call`; it is now a shared `state_tool` served by
+  `tools::call_tool` and the CLI's pre-dispatch, with its own `cdp_url`/`port`
+  target so no default browser is needed.
 - **Crawl content is the article, not the chrome.** The HTTP crawl now uses a
   simplified Readability pass: `nav`/`footer`/`aside`/`header`/`form`/`button`
   (and SVG/iframe/template) are dropped, then the densest paragraph-ish block is

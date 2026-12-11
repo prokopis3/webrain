@@ -1678,6 +1678,10 @@ pub struct CrawlStats {
     pub challenged: u64,
     /// Extra fetches spent on the retry budget (load failures + blocks).
     pub retries: u64,
+    /// Pages folded to their `rel=canonical` target (the target was queued once).
+    pub canonicalized: u64,
+    /// Pages that answered `meta robots noindex` (fetched for links, not content).
+    pub noindex: u64,
     /// Pages served from `cache_dir` instead of the network.
     pub cache_hits: u64,
     /// Pages the cache could not serve (empty or disabled cache counts 0).
@@ -2632,7 +2636,7 @@ impl SpiderEngine {
     async fn http_get_with_retry(
         &self,
         url: &str,
-    ) -> anyhow::Result<(u16, String, String, Option<String>, u32)> {
+    ) -> anyhow::Result<(u16, String, Vec<u8>, Option<String>, u32)> {
         let mut attempt = 0u32;
         loop {
             match http_get_body(url) {
@@ -2738,10 +2742,12 @@ impl SpiderEngine {
                 tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
             }
             let start = std::time::Instant::now();
-            // One HTML fetch per URL; the browser is only consulted when that
-            // body is a JS shell (and only when the caller allowed a render).
+            // One fetch per URL; the browser is only consulted for HTML that is a
+            // JS shell (and only when the caller allowed a render). Non-HTML is
+            // routed by content type: PDF to the text layer, JSON/XML/plain as
+            // text, everything else skipped rather than decoded into mojibake.
             let (title, content, links, error) = match self.http_get_with_retry(&url).await {
-                Ok((status, _content_type, body, gate, attempts)) => {
+                Ok((status, content_type, bytes, gate, attempts)) => {
                     stats.retries += u64::from(attempts);
                     if let Some(kind) = gate {
                         // A block/challenge body is not content, and its links
@@ -2754,7 +2760,39 @@ impl SpiderEngine {
                             Vec::new(),
                             Some(format!("GET {url} -> {status}")),
                         )
+                    } else if is_pdf_content_type(&content_type) {
+                        let text = tokio::task::spawn_blocking(move || pdf_text_from_bytes(&bytes))
+                            .await
+                            .ok()
+                            .and_then(Result::ok)
+                            .filter(|t| !t.trim().is_empty());
+                        match text {
+                            Some(t) => (None, Some(t), Vec::new(), None),
+                            None => (
+                                None,
+                                None,
+                                Vec::new(),
+                                Some(format!("pdf: no text layer at {url} (OCR needed?)")),
+                            ),
+                        }
+                    } else if !is_html_content_type(&content_type) {
+                        if is_textual_content_type(&content_type) {
+                            (
+                                None,
+                                Some(decode_http_text(&bytes, &content_type)),
+                                Vec::new(),
+                                None,
+                            )
+                        } else {
+                            (
+                                None,
+                                None,
+                                Vec::new(),
+                                Some(format!("skipped: content-type {content_type}")),
+                            )
+                        }
                     } else {
+                        let body = decode_http_text(&bytes, &content_type);
                         // The render decision only applies when a browser was
                         // supplied: a browserless crawl parses whatever HTML it
                         // got (links at least) instead of calling a short page an
@@ -2804,6 +2842,24 @@ impl SpiderEngine {
                                     ),
                                 )
                             } else {
+                                // Fold `rel=canonical`: a faceted/parameterised
+                                // URL that names another page must not be crawled
+                                // as separate content. Only same-domain targets
+                                // (the frontier's own filter decides) and only
+                                // once.
+                                if let Some(canonical) = canonical_href(&body, &url) {
+                                    let canonical = canonical_url(&canonical);
+                                    if canonical != canonical_url(&url)
+                                        && self.domain_ok(&canonical, &seed_host)
+                                        && visited.insert(canonical.clone())
+                                    {
+                                        stats.canonicalized += 1;
+                                        self.push_link(&mut queue, canonical, depth + 1);
+                                    }
+                                }
+                                if meta_noindex(&body) {
+                                    stats.noindex += 1;
+                                }
                                 (
                                     Some(title),
                                     Some(text),
@@ -4957,9 +5013,11 @@ fn http_body_text(
     Ok(decode_http_text(&bytes, content_type))
 }
 
-/// WHATWG decode order for a response: BOM, then the Content-Type charset, then
-/// UTF-8 with replacement. A Shift_JIS/GBK/windows-1252 page was silent mojibake
-/// because every fetch used `String::from_utf8_lossy`.
+/// WHATWG decode order for a response: BOM, then the `Content-Type` charset,
+/// then a `<meta charset>` prescan, then UTF-8 with replacement. A Shift_JIS/GBK/
+/// windows-1252 page was silent mojibake because every fetch used
+/// `String::from_utf8_lossy`; a page that declares its charset only in `<meta>`
+/// (no transport charset) was still mojibake until the prescan.
 fn decode_http_text(bytes: &[u8], content_type: &str) -> String {
     if let Some((enc, bom_len)) = encoding_rs::Encoding::for_bom(bytes) {
         return enc
@@ -4978,8 +5036,66 @@ fn decode_http_text(bytes: &[u8], content_type: &str) -> String {
         .map(|s| s.trim().trim_matches('"'));
     let enc = label
         .and_then(|l| encoding_rs::Encoding::for_label(l.as_bytes()))
+        .or_else(|| meta_charset(bytes))
         .unwrap_or(encoding_rs::UTF_8);
     enc.decode(bytes).0.into_owned()
+}
+
+/// `<meta charset=…>` / `<meta http-equiv=content-type content="…charset=…">`
+/// sniffed from the first 2 KiB, per the HTML prescan. Only used when neither a
+/// BOM nor a transport charset decided the encoding.
+fn meta_charset(bytes: &[u8]) -> Option<&'static encoding_rs::Encoding> {
+    let head = &bytes[..bytes.len().min(2048)];
+    let ascii = String::from_utf8_lossy(head).to_ascii_lowercase();
+    let at = ascii.find("charset")? + "charset".len();
+    let rest = ascii[at..].trim_start_matches(['=', '"', '\'', ' ', '\t', '\r', '\n']);
+    let label: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':'))
+        .collect();
+    if label.is_empty() {
+        return None;
+    }
+    encoding_rs::Encoding::for_label(label.as_bytes())
+}
+
+/// Lowercase media type without parameters (`Text/HTML; charset=…` → `text/html`).
+fn base_content_type(content_type: &str) -> String {
+    content_type
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase()
+}
+
+/// Types the crawl parses as a document. An empty header is treated as HTML:
+/// much of the web omits it, and parsing links beats calling the page unreadable.
+fn is_html_content_type(content_type: &str) -> bool {
+    let base = base_content_type(content_type);
+    base.is_empty() || base == "text/html" || base == "application/xhtml+xml"
+}
+
+/// Types whose bytes are text (so a body/gate classifier may read them).
+fn is_textual_content_type(content_type: &str) -> bool {
+    let base = base_content_type(content_type);
+    base.starts_with("text/")
+        || matches!(
+            base.as_str(),
+            "application/json"
+                | "application/xml"
+                | "application/xhtml+xml"
+                | "application/ld+json"
+                | "application/rss+xml"
+                | "application/atom+xml"
+                | "application/x-ndjson"
+                | "application/javascript"
+                | "application/x-www-form-urlencoded"
+        )
+}
+
+fn is_pdf_content_type(content_type: &str) -> bool {
+    base_content_type(content_type) == "application/pdf"
 }
 
 /// Full raw HTML GET for SERP parsing — `http_fetch` truncates HTML text to
@@ -5770,8 +5886,8 @@ pub fn fetch_links_http(url: &str) -> anyhow::Result<Vec<String>> {
 /// and its retry loop, while a crawl has its own cache (`cache_dir`) and retry
 /// policy. Sharing it made a crawl able to sit in another subsystem's backoff.
 /// One browserless HTTP reply: status, `Retry-After` (seconds), content type,
-/// body, and the anti-bot gate classified from status/headers/body.
-type HttpBodyReply = (u16, Option<u64>, String, String, Option<String>);
+/// raw body, and the anti-bot gate classified from status/headers/text.
+type HttpBodyReply = (u16, Option<u64>, String, Vec<u8>, Option<String>);
 
 fn http_get_body(url: &str) -> anyhow::Result<HttpBodyReply> {
     let agent = http_agent(None)?;
@@ -5799,9 +5915,72 @@ fn http_get_body(url: &str) -> anyhow::Result<HttpBodyReply> {
         .get("cf-mitigated")
         .and_then(|v| v.to_str().ok())
         .map(str::to_string);
-    let body = http_body_text(resp, &content_type)?;
-    let gate = crate::browser::classify_http_gate(status, cf_mitigated.as_deref(), &body);
-    Ok((status, retry_after, content_type, body, gate))
+    // Bytes, not text: a PDF must reach the extractor un-mangled. Only a textual
+    // body is decoded for gate classification (a gate marker in binary noise is
+    // meaningless).
+    let bytes = resp
+        .into_body()
+        .into_with_config()
+        .limit(MAX_HTTP_BODY)
+        .read_to_vec()?;
+    let gate_body = if is_textual_content_type(&content_type) {
+        decode_http_text(&bytes, &content_type)
+    } else {
+        String::new()
+    };
+    let gate = crate::browser::classify_http_gate(status, cf_mitigated.as_deref(), &gate_body);
+    Ok((status, retry_after, content_type, bytes, gate))
+}
+
+/// `rel=canonical` target, resolved against the page URL. Only http(s); a
+/// canonical on another host is still returned (the fold checks the domain).
+pub fn canonical_href(html: &str, base_url: &str) -> Option<String> {
+    let doc = scraper::Html::parse_document(html);
+    let sel = scraper::Selector::parse("link[rel][href]").ok()?;
+    let base = url::Url::parse(base_url).ok()?;
+    for el in doc.select(&sel) {
+        let is_canonical = el
+            .value()
+            .attr("rel")
+            .unwrap_or("")
+            .split_whitespace()
+            .any(|r| r.eq_ignore_ascii_case("canonical"));
+        if !is_canonical {
+            continue;
+        }
+        let Some(href) = el.value().attr("href") else {
+            continue;
+        };
+        let Ok(u) = base.join(href) else {
+            continue;
+        };
+        if matches!(u.scheme(), "http" | "https") {
+            return Some(u.to_string());
+        }
+    }
+    None
+}
+
+/// Does the page ask not to be indexed (`meta robots/googlebot noindex`)? The
+/// crawl still fetches it for its links, but the row is counted, not silently
+/// promoted as a result.
+pub fn meta_noindex(html: &str) -> bool {
+    let Ok(sel) = scraper::Selector::parse("meta[name][content]") else {
+        return false;
+    };
+    let doc = scraper::Html::parse_document(html);
+    doc.select(&sel).any(|el| {
+        let name = el.value().attr("name").unwrap_or("");
+        let is_robots =
+            name.eq_ignore_ascii_case("robots") || name.eq_ignore_ascii_case("googlebot");
+        is_robots
+            && el
+                .value()
+                .attr("content")
+                .unwrap_or("")
+                .split(',')
+                .any(|t| t.trim().eq_ignore_ascii_case("noindex"))
+    })
 }
 
 pub fn parse_links_from_html(body: &str, base_url: &str) -> anyhow::Result<Vec<String>> {
@@ -6604,6 +6783,27 @@ impl Drop for PdfSource {
     }
 }
 
+/// Text layer of an in-memory PDF, for crawl content-type routing.
+///
+/// `pdf_extract` takes a path or URL, so the bytes go to a uniquely named temp
+/// file first (the process id + a sequence keeps concurrent crawls apart) and the
+/// file is removed afterwards. The full markdown is returned; images/OCR remain
+/// the explicit `op=extract`/`op=images` jobs.
+fn pdf_text_from_bytes(bytes: &[u8]) -> anyhow::Result<String> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!("webrain-crawl-{}-{n}.pdf", std::process::id()));
+    std::fs::write(&path, bytes)?;
+    let out = pdf_extract(path.to_string_lossy().as_ref());
+    let _ = std::fs::remove_file(&path);
+    let v = out?;
+    Ok(v.get("markdown")
+        .and_then(|m| m.as_str())
+        .unwrap_or("")
+        .to_string())
+}
+
 /// Extract PDF → Markdown + embedded images (Firecrawl pdf-inspector + lopdf).
 /// Pure Rust, zero system deps. `path` is a local file **or** an `http(s)` URL
 /// (downloaded to a temp `.pdf` first). Returns full-document markdown
@@ -7116,6 +7316,152 @@ mod crawl_url_tests {
             canonical_url("https://site/p?utm_medium=email"),
             "https://site/p"
         );
+    }
+
+    /// A page that declares its charset only in `<meta>` decodes correctly; a
+    /// transport charset still wins (WHATWG order).
+    #[test]
+    fn meta_charset_is_a_fallback_not_an_override() {
+        let bytes =
+            b"<html><head><meta charset=\"windows-1252\"></head><body>caf\xE9</body></html>";
+        let text = super::decode_http_text(bytes, "text/html");
+        assert!(text.contains("café"), "{text}");
+        let text = super::decode_http_text(bytes, "text/html; charset=utf-8");
+        assert!(!text.contains("café"), "transport charset must win: {text}");
+        assert!(
+            text.contains('\u{FFFD}'),
+            "invalid utf-8 is replaced: {text}"
+        );
+    }
+
+    #[test]
+    fn content_type_routing_is_explicit() {
+        assert!(super::is_html_content_type(""));
+        assert!(super::is_html_content_type("Text/HTML; charset=utf-8"));
+        assert!(!super::is_html_content_type("application/pdf"));
+        assert!(super::is_pdf_content_type(
+            "application/pdf; charset=binary"
+        ));
+        assert!(super::is_textual_content_type("application/ld+json"));
+        assert!(super::is_textual_content_type("text/plain"));
+        assert!(!super::is_textual_content_type("image/png"));
+    }
+
+    #[test]
+    fn canonical_and_noindex_are_read_from_the_head() {
+        let html = r#"<html><head>
+            <link rel="Canonical" href="/clean">
+            <link rel="alternate" href="/feed">
+            <meta name="robots" content="index, noindex">
+        </head><body>x</body></html>"#;
+        assert_eq!(
+            super::canonical_href(html, "https://site/p?utm_source=x"),
+            Some("https://site/clean".to_string())
+        );
+        assert!(super::meta_noindex(html));
+        assert!(!super::meta_noindex(
+            r#"<meta name="robots" content="index, follow">"#
+        ));
+        assert!(!super::meta_noindex(
+            r#"<meta name="description" content="noindex">"#
+        ));
+        assert_eq!(
+            super::canonical_href(
+                r#"<link rel="canonical" href="mailto:a@b">"#,
+                "https://site/"
+            ),
+            None
+        );
+    }
+
+    /// A canonical target is queued once, not crawled twice, and reported in
+    /// `stats.canonicalized`.
+    #[test]
+    fn http_crawl_folds_rel_canonical() {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut s, _) = listener.accept().unwrap();
+                let mut buf = [0u8; 2048];
+                let _ = s.read(&mut buf);
+                let req = String::from_utf8_lossy(&buf).to_string();
+                let path = req.split_whitespace().nth(1).unwrap_or("/");
+                let body = if path.starts_with("/a") {
+                    r#"<html><head><link rel="canonical" href="/b"></head><body>duplicate</body></html>"#
+                } else {
+                    "<html><body>canonical content</body></html>"
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(resp.as_bytes());
+            }
+        });
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let engine = super::SpiderEngine::new(2, 3).with_delay_ms(0);
+        let (out, stats) =
+            rt.block_on(engine.crawl_http(&format!("http://{addr}/a"), Vec::new(), None));
+        server.join().unwrap();
+        let urls: Vec<&str> = out.iter().map(|r| r.page.url.as_str()).collect();
+        assert!(urls.iter().any(|u| u.ends_with("/b")), "{urls:?}");
+        assert_eq!(stats.canonicalized, 1, "{stats:?}");
+    }
+
+    /// Crawl content follows the content type: JSON is text with no links, a
+    /// binary is skipped with a reason, not decoded into mojibake.
+    #[test]
+    fn http_crawl_routes_by_content_type() {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut s, _) = listener.accept().unwrap();
+                let mut buf = [0u8; 2048];
+                let n = s.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let path = req.split_whitespace().nth(1).unwrap_or("/");
+                let (ctype, body) = if path.starts_with("/data") {
+                    ("application/json", r#"{"ok":true}"#)
+                } else {
+                    ("image/png", "PNGDATA")
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(resp.as_bytes());
+            }
+        });
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let engine = super::SpiderEngine::new(1, 1).with_delay_ms(0);
+        let (json, _) =
+            rt.block_on(engine.crawl_http(&format!("http://{addr}/data"), Vec::new(), None));
+        let page = json.iter().find(|r| r.page.url.ends_with("/data")).unwrap();
+        assert_eq!(page.page.content.as_deref(), Some(r#"{"ok":true}"#));
+        assert!(page.page.error.is_none());
+        assert!(page.page.title.is_none(), "JSON has no HTML title");
+        assert!(page.page.content.as_deref().unwrap().contains("\"ok\""));
+
+        let (img, _) =
+            rt.block_on(engine.crawl_http(&format!("http://{addr}/img"), Vec::new(), None));
+        let page = img.iter().find(|r| r.page.url.ends_with("/img")).unwrap();
+        assert!(page.page.content.is_none());
+        assert!(
+            page.page
+                .error
+                .as_deref()
+                .unwrap_or("")
+                .contains("skipped: content-type image/png"),
+            "{:?}",
+            page.page.error
+        );
+        server.join().unwrap();
     }
 
     #[test]
