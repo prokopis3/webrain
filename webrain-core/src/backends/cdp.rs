@@ -2832,10 +2832,38 @@ impl CdpBackend {
     /// List open tabs: [{id, url, active}].
     pub async fn list_tabs(&self) -> anyhow::Result<Value> {
         let active = self.active.lock().await.clone();
-        let tabs = self.tabs.lock().await;
-        let out: Vec<Value> = tabs
-            .iter()
-            .map(|(id, t)| json!({"id": id, "url": t.url, "active": *id == active}))
+        let cached: Vec<(String, String, String)> = {
+            let tabs = self.tabs.lock().await;
+            tabs.iter()
+                .map(|(id, t)| (id.clone(), t.target_id.clone(), t.url.clone()))
+                .collect()
+        };
+        // `Target.getTargets` is the live truth. The cached url is written only by
+        // `navigate`, so a click / in-page route change / redirect left it stale
+        // and the tab list disagreed with `location.href`.
+        let live: std::collections::HashMap<String, String> = self
+            .send_cmd_with(None, "Target.getTargets", json!({}))
+            .await
+            .ok()
+            .and_then(|v| v.get("targetInfos").and_then(|a| a.as_array()).cloned())
+            .map(|infos| {
+                infos
+                    .iter()
+                    .filter_map(|i| {
+                        Some((
+                            i.get("targetId")?.as_str()?.to_string(),
+                            i.get("url")?.as_str()?.to_string(),
+                        ))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let out: Vec<Value> = cached
+            .into_iter()
+            .map(|(id, target_id, url)| {
+                let live_url = live.get(&target_id).cloned().unwrap_or(url);
+                json!({"id": id, "url": live_url, "active": id == active})
+            })
             .collect();
         Ok(json!(out))
     }
@@ -3618,6 +3646,13 @@ impl CdpBackend {
         let node_id = resolve_css_node(self, css).await.ok_or_else(|| {
             anyhow::anyhow!("selector not found (light DOM and pierced shadow roots): {css}")
         })?;
+        // `getContentQuads` returns VIEWPORT coordinates, and a mouse event
+        // dispatched outside the viewport is a silent no-op. A below-the-fold
+        // target therefore used to answer `ok` without acting; scroll first
+        // (idempotent for a visible node) so the quads are clickable.
+        let _ = self
+            .send_cmd("DOM.scrollIntoViewIfNeeded", json!({"nodeId": node_id}))
+            .await;
         let quads = self
             .send_cmd("DOM.getContentQuads", json!({"nodeId": node_id}))
             .await?;
@@ -5549,6 +5584,126 @@ mod tests {
             .await
             .expect_err("metadata click must be refused");
         assert!(err.to_string().contains("refusing"), "{err}");
+    }
+
+    /// Live: selecting a link below the fold must scroll it into view and then
+    /// click it. `getContentQuads` gives viewport coordinates, so the old path
+    /// dispatched the click outside the viewport and reported success without
+    /// navigating.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs a real Chrome at CDP_URL"]
+    async fn live_selector_click_below_the_fold_navigates() {
+        let (addr, stop) = spawn_fixture(vec![
+            (
+                "/a",
+                "200 OK",
+                "Content-Type: text/html\r\n",
+                r#"<html><body><h1>top</h1><div style="height:2000px"></div><a id="go" href="/b">go</a></body></html>"#,
+            ),
+            (
+                "/b",
+                "200 OK",
+                "Content-Type: text/html\r\n",
+                "<html><body><h1>page b</h1></body></html>",
+            ),
+        ]);
+        let cdp = std::env::var("CDP_URL").unwrap_or_else(|_| "http://127.0.0.1:9222".into());
+        let b = super::CdpBackend::connect_with_url(&cdp)
+            .await
+            .expect("connect to CDP_URL");
+        let opts = super::NavOpts {
+            wait_timeout_secs: Some(5),
+            ..Default::default()
+        };
+        b.navigate_opts(&format!("http://{addr}/a"), &opts)
+            .await
+            .expect("navigate to fixture");
+        let below = b
+            .eval_js("document.getElementById('go').getBoundingClientRect().top > innerHeight")
+            .await
+            .expect("measure");
+        assert_eq!(
+            below,
+            serde_json::json!(true),
+            "fixture link must be below the fold"
+        );
+        b.click_css("#go").await.expect("selector click");
+        let mut href = String::new();
+        for _ in 0..50 {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            href = b
+                .eval_js("location.href")
+                .await
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_string))
+                .unwrap_or_default();
+            if href.ends_with("/b") {
+                break;
+            }
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(
+            href.ends_with("/b"),
+            "click did not navigate, location={href}"
+        );
+    }
+
+    /// Live: `webrain_tab list` must show the URL the page is on, not the one the
+    /// tab was opened with. A click (or JS navigation) after `navigate` used to
+    /// leave the cached map stale.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs a real Chrome at CDP_URL"]
+    async fn live_list_tabs_reflects_in_page_navigation() {
+        let (addr, stop) = spawn_fixture(vec![
+            (
+                "/a",
+                "200 OK",
+                "Content-Type: text/html\r\n",
+                "<html><body><h1>a</h1></body></html>",
+            ),
+            (
+                "/b",
+                "200 OK",
+                "Content-Type: text/html\r\n",
+                "<html><body><h1>page b</h1></body></html>",
+            ),
+        ]);
+        let cdp = std::env::var("CDP_URL").unwrap_or_else(|_| "http://127.0.0.1:9222".into());
+        let b = super::CdpBackend::connect_with_url(&cdp)
+            .await
+            .expect("connect to CDP_URL");
+        let opts = super::NavOpts {
+            wait_timeout_secs: Some(5),
+            ..Default::default()
+        };
+        b.navigate_opts(&format!("http://{addr}/a"), &opts)
+            .await
+            .expect("navigate to fixture");
+        // In-page navigation, the way a click or SPA route change does it.
+        let _ = b
+            .eval_js(&format!("location.href = 'http://{addr}/b'"))
+            .await;
+        let mut urls = Vec::new();
+        for _ in 0..50 {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            let tabs = b.list_tabs().await.unwrap_or(serde_json::json!([]));
+            urls = tabs
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|t| t["url"].as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if urls.iter().any(|u| u.ends_with("/b")) {
+                break;
+            }
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(
+            urls.iter().any(|u| u.ends_with("/b")),
+            "tab list did not follow the navigation: {urls:?}"
+        );
     }
 
     /// Live: navigation records the committed URL on the tab, so `webrain_tab
