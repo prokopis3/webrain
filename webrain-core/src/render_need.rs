@@ -110,7 +110,22 @@ pub fn needs_render(html: &str) -> bool {
     // A full HTML document with almost no visible text is almost certainly
     // rendered by script. (Script tags often sit past any text cap, so their
     // presence is not required — the emptiness is the signal.)
-    visible_text_len(html) < 100 && l.contains("<html")
+    let visible = visible_text_len(html);
+    if visible < 100 && l.contains("<html") {
+        return true;
+    }
+    // A data-driven SPA shell can carry a consent banner/footer and still be a
+    // shell: the mount root plus a large document and little visible text is the
+    // shape that the 100-char test misses (measured failure: a Next.js page whose
+    // shell text was a cookie banner).
+    const SPA_ROOTS: &[&str] = &[
+        "id=\"__next\"",
+        "id='__next'",
+        "id=\"__nuxt\"",
+        "id=\"root\"",
+        "id=\"app\"",
+    ];
+    visible < 1500 && html.len() > 20_000 && SPA_ROOTS.iter().any(|m| l.contains(m))
 }
 
 /// The document's `<title>`, whitespace-collapsed. Empty when absent.
@@ -165,6 +180,28 @@ mod tests {
         // …and the explicit marker wins even when there is some text.
         let says = "<html><body><p>Please enable JavaScript to continue.</p></body></html>";
         assert!(needs_render(says));
+    }
+
+    /// A shell with a consent banner clears the 100-char test; the mount root
+    /// plus a large document still marks it as needing a render.
+    #[test]
+    fn a_shell_with_a_banner_still_needs_a_render() {
+        let pad = "x".repeat(25_000);
+        let shell = format!(
+            "<html><head><title>App</title><script>var data=\"{pad}\";</script></head>\
+             <body><div id=\"__next\"></div>\
+             <p>We value your privacy. This site uses cookies to improve your experience. \
+             Please accept all cookies to continue.</p></body></html>"
+        );
+        assert!(needs_render(&shell));
+        // A real article that happens to use id="root" and mentions cookies is not
+        // a shell: enough visible text keeps it on the HTTP path.
+        let prose = format!(
+            "<html><body><div id=\"root\"><p>{}</p>\
+             <p>Our cookie policy explains what we store.</p></div></body></html>",
+            "A real article body. ".repeat(200)
+        );
+        assert!(!needs_render(&prose));
     }
 
     #[test]

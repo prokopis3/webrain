@@ -286,6 +286,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Tab bookkeeping stops leaking and lying.** A proxy switch closes the tabs it
+  replaces (they stayed open, ~56 MB each, uncounted by the tab budget);
+  `webrain_tab list` shows the committed URL instead of the `about:blank` a tab
+  was opened with; and a crashed/closed target is dropped from the map on the
+  first failed command instead of being reused for the rest of a queue.
+- **Browser proxy:** `Target.createBrowserContext` no longer sends
+  `proxyBypassList: "<-loopback>"` (Chrome's `<-loopback>` removes the implicit
+  loopback bypass — the inverse of "loopback stays direct"), and a proxy URL with
+  credentials is refused up front: Chrome's `--proxy-server` cannot authenticate
+  and would answer 407 or `ERR_PROXY_AUTH_UNSUPPORTED`.
+- **Launch readiness checks the CDP signature for Chrome.** The caller spells it
+  `"Chrome"`, so a case-sensitive `name != "chrome"` made exactly the one engine
+  that exposes `/json/version` take the weaker port-open fallback.
+- **Render-if-needed sees SPA shells with a consent banner.** A mount root
+  (`__next`/`__nuxt`/`root`/`app`) plus a large document and little visible text
+  now asks for a render, and a cookie wall in a browserless crawl is recorded as
+  `consent: …` rather than stored as the article. The HTTP crawl populates
+  `links_*`/`retries`, and robots/`Retry-After` requests go through the proxy pool
+  like the page fetches.
 - **MCP session ids are unguessable and unknown ids are refused.** `Mcp-Session-Id`
   is a bearer token for one browser profile (cookies, localStorage), yet ids were
   minted as `sess-<n>` and any unknown header/argument id was created on demand —

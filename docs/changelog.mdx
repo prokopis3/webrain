@@ -102,6 +102,20 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Fixed
 
+- **tabs**: a proxy switch closes the replaced tabs instead of orphaning live
+  targets the tab budget no longer counted; `webrain_tab list` reports the
+  committed URL (navigation used to leave it at `about:blank`); a crashed/closed
+  target is dropped from the map on the first failed command.
+- **browser proxy**: the loopback bypass list no longer sends `<-loopback>`
+  (Chrome's inverse), and a proxy URL carrying credentials is refused with a
+  clear error instead of producing `ERR_PROXY_AUTH_UNSUPPORTED`/a 407 page.
+- **launch**: Chrome's readiness check verifies the CDP signature in any case
+  (`"Chrome"` vs `"chrome"` made the strongest check engine-specific).
+- **render/crawl**: a data-driven SPA shell with a consent banner now needs a
+  render (mount root + large document + little visible text), and a cookie wall
+  is recorded as `consent: …` instead of stored as page content. The HTTP crawl's
+  `links_*`/`retries` counters are populated, and robots/`Retry-After` requests
+  use the proxy pool like the page fetches.
 - **http**: MCP session ids are 128 random bits, and an unknown `Mcp-Session-Id`
   (or routed `session_id`) answers 404 instead of being minted on the fly. The
   sequential `sess-<n>` counter was guessable, so one client could address
