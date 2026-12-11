@@ -16,6 +16,9 @@ detect it, understand it, apply only what the runtime supports, verify.
   in a **single** press-and-paint stroke. Straight `drag` (two points) and
   separate strokes are rejected; use `webrain_interact action=drag_path` with
   the path read from a screenshot (`workflows/captcha-solve.md` §CURVE).
+  The **pale/white cap must be `points[0]`** — the same points ordered from the
+  other end register ("Verifying…") and are rejected. Success is the redirect
+  carrying `svcp_stk`, never the button text.
 - `crippled: true` — HARD BLOCK page ("Attention Required!" / "you have been
   blocked"). NOT a solvable challenge: a WAF rule (usually IP/ASN) refused the
   request. Signs: `crippled:true` + `challenge:null` + only Cloudflare footer

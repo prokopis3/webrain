@@ -188,34 +188,165 @@ to the reference. The chars are CSS `background-image` data-URLs in a
 2. Trusted drag: `webrain_interact drag x1 y1 x2 y2` — CDP press at the
    handle, move with the button held to the target, release. Crosses
    cross-origin iframes like clicks.
-3. Poll token; if the piece snaps back, re-locate and drag again (fresh
-   coords), bounded rounds.
+3. **Verify the piece actually landed** — the feedback is visual, not a token:
+   the button switches `Skip` → `Verify`, and a fresh `observe what=pixel
+   clip=… clip_space="viewport"` shows the piece in place. Then click `Verify`
+   and poll the token. A snap-back means a stale coordinate: re-read the rects
+   and drag again, bounded rounds.
+
+### MOTION ("where are the dots coming from", moving targets)
+The answer is a DIRECTION, not a place — a single screenshot cannot show it.
+1. **Burst in one call:** `webrain_observe what=pixel frames=3 gap_ms=420
+   clip=[x,y,w,h] clip_space="viewport"` — the tile engine writes one PNG per
+   frame, so no external crop or CDP helper is needed.
+2. Read the burst as a time series (vision, or diff consecutive frames): the
+   source sits opposite the median motion vector — click that side.
+3. A stalled or identical burst means the widget moves faster than the gap:
+   drop `gap_ms` to ~200 and retake. Never infer motion from one frame.
+
+### GRID-PATTERN (drag the icon into the cell that breaks the pattern)
+The cells repeat a pattern with ONE anomaly; the drop target is that cell. Read
+the cells' rects with `webrain_eval_in_frame {url_contains:"hcaptcha",
+pick:"largest"}`, pick the anomalous cell from vision, then one trusted drag
+from the icon to its center — and run the DRAG verify step (button →
+`Verify`, fresh clip shot) before submitting.
+
+### AREA-SELECT (click the points that define a region, then Next)
+No tiles: click each sample point INSIDE the asked region — clicks are
+additive, order carries no meaning — then press `Next`/`Verify`. After the
+first click the widget usually paints its own markers; re-read the frame with
+`webrain_eval_in_frame` to get exact centers instead of estimating them.
+
+### SLIDER-MATCH ("drag the slider to match the curve")
+
+BIOC serves this under the SAME title as the draw variant (`安全验证码-独立验证`,
+`bioc-static.cdn.bcebos.com/pages/ds_svcp.html`). Read the **on-screen
+instruction text** before acting — "Drag the slider to match the curve" is this
+widget, "Draw the curve in the image" is the path-trace one below. They need
+different actions, and acting on the wrong one silently rolls a new puzzle.
+
+Layout (measured, viewport 929×925): puzzle `canvas` tiles 328×218 at (301,324);
+a 25×36 handle at track y≈579 starting x=303; instruction row below.
+
+How it actually works — two things move:
+- The **two white end-dots** are painted on the target curve, in the image.
+- The **pale cream band** is your slider curve. It is a fixed shape that
+  translates horizontally with the handle, so matching is a single **x-offset**,
+  not a traced path.
+
+Do it fast, in one gesture. The widget expires on wall-clock time, so an
+inspect-release loop longer than a few seconds loses the challenge — that
+failure looks like a *silent new puzzle* (or "Verification failed, please try
+again"), NOT like a wrong position. Distinguish the two before re-tracing.
+
+Fast procedure:
+1. `webrain_eval` on the canvases: the pale band = `R>150,G>140,B>120,|R-B|<60`
+   per column mean-y; the dark target arc = luminance sum `<175` per column
+   mean-y (the pale band's grey outline is ~450+, so it stays out of the mask).
+2. `webrain_interact action=drag x1 y1 x2 y2 ms=…` — press the handle centre
+   (315,579), one straight eased drag to the computed x, release. A straight
+   drag is correct here; do not paint a path.
+3. If you must measure mid-drag (old build without `hold`): press, move, read
+   the canvases, cross-correlate the pale profile against the dark profile for
+   `dx`, move to `x+dx`, release — all inside one connection, released within
+   ~2s of the press.
+4. Verify the redirect/backurl and the token, not the button text.
+
+### Capture rule — the puzzle tile, webp, on disk (default)
+
+Never screenshot the whole page for solving, and never take a base64 payload.
+The widget is ONE rect; capture exactly it. Read the rect once with `webrain_eval`:
+
+```js
+const r = document.querySelector('canvas').getBoundingClientRect();
+JSON.stringify({x: r.x|0, y: r.y|0, w: r.width|0, h: r.height|0});
+```
+
+Then every capture is this shape:
+
+```
+webrain_observe {
+  what: "pixel",
+  clip: [x, y, w, h], clip_space: "viewport",
+  format: "webp",
+  tiles_dir: "shots/<name>"
+}   -> tiles: [{index, x, y, width, height, path}]     # paths, no base64
+```
+
+Why this is the default:
+- The widget lives in the main document, not an iframe (0 iframes / 0 shadow
+  roots, obfuscated classes), so a viewport clip is exact. There is no frame to
+  switch into and no `eval_in_frame` step needed.
+- `clip` only exists on `what=pixel`; `what=screenshot` always takes the page.
+- `tiles_dir` keeps the bytes on disk. Without it the tile returns as inline
+  base64 (~160 KB of context for a single puzzle).
+- `format` applies to tiles now: png | jpeg | webp (avif is rejected).
+
+Measured on one 360×381 puzzle crop: png 145 KB, **lossless webp 131 KB (90%)**,
+**jpeg q75 27 KB (18%)**. Therefore:
+- **webp is the default** — lossless, so colour masks and curve edges survive.
+- **jpeg only** when the frame is purely for the vision read and size is the
+  constraint; it blurs edges, which breaks curve tracing and colour keys.
+- webp here is lossless-only (no lossy WebP encoder in the `image` crate), so it
+  does not reproduce the 7× that a lossy whole-page webp screenshot shows.
+  shortcut: lossless webp ≈ png on dense art; add a lossy encoder only if tile
+  size becomes the bottleneck.
+
+For the slider variant you need no screenshot at all: the offsets come from the
+canvases (`webrain_eval`). Use this capture only when the puzzle must be read by
+vision or by a human.
+
+> Build skew: `action=drag_path`, `action=hold` and `action=frame_box` exist in
+> the local `main` source but NOT in the shipped 0.23.0 binary (verified by
+> string-scanning the exe: 0 occurrences each; `drag`, `click_coords`, `hover`
+> are present). On 0.23.0, `action=drag_path` fails with a misleading
+> `Unknown tool: webrain_interact`. Use `action=drag` for straight slider work,
+> or build from source for path-trace / press-and-hold.
 
 ### CURVE / DRAW-THE-LINE ("draw the curve", path-trace)
+
+This is the DRAW variant — one continuous stroke over the ribbon. It is a
+different widget from SLIDER-MATCH above; check the instruction text first, and
+the canvas count is a free second tell: the draw variant mounts ~5 canvases
+(4 image quadrants + 1 trail overlay), the slider ~17 (16 tiles + overlay).
 
 The widget asks for **one continuous stroke** over a ribbon/curve (Baidu's
 `svcp_stk` gate is the known case). It rejects separate strokes (each release
 resets the trace), and JS-dispatched events are ignored — `isTrusted` is not
 forgeable. A straight two-point `drag` reads as a scribble on a curved guide.
 
-1. Read the ribbon from **one** screenshot: `webrain_observe
-   what=screenshot, format=webp`, then look at it (a vision model or your own
-   eyes). Record start cap → corner → apex → taper as ~10-26 viewport points.
-   The white/pale start cap is `points[0]`; the stroke must stay inside the
-   ribbon, a few px wide.
-2. One press-and-paint stroke: `webrain_interact action=drag_path
-   points=[[x,y],…] ms=150-250`. The backend presses once at `points[0]`,
-   interpolates every segment (~6 px steps, ≤8 per segment) with the button
-   held, and releases at the last point — never released in between.
-3. Watch the gate: "Verifying…" means the stroke was accepted; the page then
-   redirects with the token (Baidu: `svcp_stk=…` on `/s?wd=…`). Verify the
-   redirect and `challenge:null`, not just the button text.
-4. Rejected (ribbon resets / "retry"): re-read the screenshot and re-trace. The
-   guide drifts a few px between rolls, so one retry is normal.
+1. Read the ribbon from ONE puzzle tile — `webrain_observe what=pixel
+   clip=<canvas rect> clip_space="viewport" format="webp" tiles_dir=…` (Capture
+   rule above), never the whole page.
+2. Find the two caps. The **pale/white cap is `points[0]`**; the far end (the
+   saturated end of the gradient) is the last point. This is not cosmetic —
+   measured on one puzzle: the same points, same `ms`, ordered from the wrong
+   end reached "Verifying" and were rejected; ordered from the pale cap they
+   passed first try. Wrong start point is the single biggest cause of failure.
+3. Treat the guide as an OPEN arc that may cross itself: start cap → hook → one
+   side → bottom → other side → far cap, ~12-26 points, a few px wide. Do not
+   close it into a ring, and do not sort the mask by angle around the centroid —
+   an angle-sorted ring *looks* right, registers, and fails.
+4. One press-and-paint stroke: `webrain_interact action=drag_path
+   points=[[x,y],…] ms=150-250` — one press at `points[0]`, interpolated with
+   the button held, one release at the end.
+5. "Verifying…" means REGISTERED, not accepted — a rejected stroke shows it too.
+   The only truth is the widget's own redirect: `location.href` gains
+   `svcp_stk=…` on `/s?wd=…` and `document.title` becomes `<query>_百度搜索`.
+   Read the URL; do not navigate to check.
+6. Then diagnose by symptom, not in circles:
+   - same image, no trail, no "Verifying" → the stroke never started on the cap;
+     re-read the cap (not the shape).
+   - same image, "Verifying" then failure → shape/order wrong (usually step 2).
+   - a different image → it expired (time, not aim).
 
-Measured: passed Baidu's "draw the curve" gate on real Chrome/158 with a
-26-point stroke at `ms=200`; multi-stroke chains and JS-dispatched strokes both
-failed, and the redirect carried a valid `svcp_stk`.
+A trail canvas that goes back to 0 opaque pixels is NOT rejection — the widget
+paints, validates, then clears the overlay (step 5 remains the only truth).
+
+Measured pass (2026-12-11, real Chrome/158, fresh profile): 2,982 mask px, open
+arc drawn as 19 points at `ms=200`, starting at the white cap → redirected to
+`/s?wd=test&rn=50&svcp_stk=…` with `title: test_百度搜索`. Same puzzle, same
+points, wrong start → "Verification failed".
 
 ### OTHER
 Do what the vision says: type an answer, click a control, wait. Poll token.
@@ -283,3 +414,10 @@ Do what the vision says: type an answer, click a control, wait. Poll token.
 - **Re-claiming an already-open puzzle** — after the checkbox click, poll for
   the popup before re-clicking (re-click dismisses it).
 - **>3 images per request on Groq** — it caps at 3; batch tiles ≤3 per call.
+- **Hammering a rate-limited widget** — if the widget text says "Rate limited
+  or network error", stop solving. Every further attempt extends the block:
+  wait 5-10 min, then relaunch on a FRESH profile (`webrain launch <svc>
+  <newname>`), never the same one in a loop.
+- **Starting a second browser on a debug port** — a second launcher on an
+  occupied port kills the running browser (seen twice). Check `webrain doctor`
+  / the busy-port error first and reuse the browser already on that port.

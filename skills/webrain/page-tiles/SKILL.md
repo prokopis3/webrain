@@ -31,7 +31,8 @@ a VLM pass to re-read text that `observe{what:"fit"}` already returns.
    -> check `challenge` is null first; a block page is not content.
 
 2. webrain_observe {what:"pixel", tile_width:900, tile_height:1200,
-                    max_tiles:8, tiles_dir:"output/tiles/<name>"}
+                    max_tiles:8, tiles_dir:"output/tiles/<name>",
+                    format:"webp"}
    -> {count, tiles:[{index,x,y,width,height,path}]}   # NO base64 in the reply
 
 3. webrain_vision {op:"ask", images:["output/tiles/<name>/tile_000.png", ...],
@@ -41,6 +42,11 @@ a VLM pass to re-read text that `observe{what:"fit"}` already returns.
 
 Pass **paths**, never `png_b64`. `images` reads from disk: no second capture, and the
 tool call stays a few hundred bytes.
+
+`format` applies to tiles (`png` | `jpeg` | `webp`; `avif` is rejected) — prefer
+`webp`: it is lossless, so OCR/colour work is unaffected. `jpeg` is smaller but
+blurs glyph and curve edges. A clipped tile is worth more than a big one: crop to
+the element that holds the answer and the model parses only that.
 
 ## Tile geometry
 
