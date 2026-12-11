@@ -2367,8 +2367,13 @@ mod tests {
     fn session_ids_are_128_bit_random_hex() {
         let a = new_session_id();
         let b = new_session_id();
-        assert_eq!(a.len(), 32, "{a}");
-        assert!(a.chars().all(|c| c.is_ascii_hexdigit()), "{a}");
+        // Do not interpolate the id into a panic message: CodeQL rightly treats a
+        // session id as a credential, and a failing assertion would log it.
+        assert_eq!(a.len(), 32, "session id must be 32 hex chars");
+        assert!(
+            a.chars().all(|c| c.is_ascii_hexdigit()),
+            "session id is not hex"
+        );
         assert_ne!(a, b);
         assert!(!a.starts_with("sess-"));
     }
