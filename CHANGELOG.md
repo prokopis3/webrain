@@ -105,7 +105,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **skills: ClawHub security-review fixes (skill content 0.13.6, published 1.0.3).** The published skill
+- **skills: ClawHub security-review fixes (skill content 0.13.9, published 1.0.6).** The published skill
   failed ClawHub's review (`security.status_not_clean`: ClawScan suspicious, SkillSpector 59/HIGH).
   Consent clicks now fail closed inside a verified consent dialog instead of falling back to a
   page-wide button search; every browser-launch recipe carries a CDP trust-boundary warning
@@ -115,7 +115,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "token"); anti-pattern bullets no longer read as autonomous high-impact actions; the build
   script reads its own `SKILL.md` entry instead of enumerating skill content; the lightpanda
   example binds `127.0.0.1` instead of `0.0.0.0`; auth-media-vision warns that its exported cookie
-  jar is live authentication material and that download/mux overwrite output files.
+  jar is live authentication material and that download/mux overwrite output files. The mirror and the
+  published bundle were regenerated from the repo source, and scripts/build-skill.sh ships LF line
+  endings so it runs on Linux/WSL instead of failing with a CRLF syntax error.
 - **Crawl/read correctness fixes.** An unreachable robots.txt (5xx or transport
   failure) now means complete disallow per RFC 9309 instead of allow-all;
   consecutive `User-agent` lines keep their group's rules; `Retry-After` is
