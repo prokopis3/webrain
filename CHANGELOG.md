@@ -316,6 +316,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`webrain_tab list` reports the live URL.** The tab map stored only the URL
+  passed to `navigate`, so after a click or an in-page route change the list
+  still showed the opening URL while `location.href` had moved on. `list_tabs`
+  now reads `Target.getTargets` for each tab's current URL (the cached value is
+  the fallback when the browser cannot answer).
 - **Selector clicks scroll the target into view first.** `webrain_interact
   {action:"click", selector}` dispatched the mouse event at `DOM.getContentQuads`
   coordinates without scrolling; those are viewport coordinates, so a link below

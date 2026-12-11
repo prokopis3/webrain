@@ -109,6 +109,9 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Fixed
 
+- **navigation**: `webrain_tab list` now shows the live URL from
+  `Target.getTargets`; it used to keep the URL passed to `navigate`, so a click or
+  in-page route change left the list stale.
 - **navigation**: `webrain_interact {action:"click", selector}` now scrolls the
   target into view before clicking. Without it, a link below the fold got a mouse
   event outside the viewport and the reply said `ok` without acting.
