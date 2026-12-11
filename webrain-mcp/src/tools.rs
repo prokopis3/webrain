@@ -989,9 +989,9 @@ pub fn list_tools() -> Vec<Value> {
         }),
         json!({
             "name": "webrain_interact",
-            "description": "Drive the page. Pick `action` (required): click, click_coords (x,y), hold (x,y,ms: trusted press-and-hold for \"Press & Hold to confirm you are human\" / PerimeterX widgets, crosses cross-origin iframes), drag (x1,y1 → x2,y2 + optional ms hold: trusted slider/drag CAPTCHAs, eased smooth path, crosses cross-origin iframes), type (index,text + optional ms for real per-key typing), press (key or a shortcut like ctrl+a / shift+Tab), scroll (direction, or x,y,delta to wheel the element under a point), nav (back|forward|reload), tab (new|switch|close|list + url/id), select (index,value), hover (index), check (index,checked), dialog (accept|dismiss + prompt_text), wait (ms|selector|text + timeout_ms), upload (index,files[]), dismiss_overlays, add_init_script (js). Element indices map to the elements[] from navigate/observe. `click` also takes `selector` — the only path that reaches a widget inside a CLOSED shadow root (pass the root-scoped css_path that observe what=a11y prints).",
+            "description": "Drive the page. Pick `action` (required): click, click_coords (x,y), hold (x,y,ms: trusted press-and-hold for \"Press & Hold to confirm you are human\" / PerimeterX widgets, crosses cross-origin iframes), drag (x1,y1 → x2,y2 + optional ms hold: trusted slider/drag CAPTCHAs, eased smooth path, crosses cross-origin iframes), type (index,text + optional ms for real per-key typing), press (key or a shortcut like ctrl+a / shift+Tab), scroll (direction, or x,y,delta to wheel the element under a point), nav (back|forward|reload), tab (new|switch|close|list + url/id), select (index,value), hover (index), check (index,checked), dialog (accept|dismiss + prompt_text), wait (ms|selector|text + timeout_ms), frame_box (url_contains + optional selector, page-space iframe box), upload (index,files[]), dismiss_overlays, add_init_script (js). Element indices map to the elements[] from navigate/observe. `click` also takes `selector` — the only path that reaches a widget inside a CLOSED shadow root (pass the root-scoped css_path that observe what=a11y prints).",
             "inputSchema": {"type": "object", "properties": {
-                "action": {"type": "string", "enum": ["click","click_coords","hold","drag","type","press","scroll","nav","tab","select","hover","check","dialog","wait","upload","dismiss_overlays","add_init_script"]},
+                "action": {"type": "string", "enum": ["click","click_coords","hold","drag","type","press","scroll","nav","tab","select","hover","check","dialog","wait","frame_box","upload","dismiss_overlays","add_init_script"]},
                 "index": {"type": "integer", "description": "Element index from navigate/observe"},
                 "selector": {"type": "string", "description": "click: CSS selector — the one path that reaches inside a CLOSED shadow root (use the root-scoped css_path from observe what=a11y); wait: CSS selector to poll for"},
                 "text": {"type": "string", "description": "type: text to type; wait: text substring to wait for"},
@@ -1015,6 +1015,8 @@ pub fn list_tools() -> Vec<Value> {
                 "ms": {"type": "integer", "description": "wait: fixed delay ms; type: per-key delay ms (real keydown/keyup typing); hold: how long to keep the button down (default 6000); drag: how long to hold the handle before moving (default 150)"},
                 "timeout_ms": {"type": "integer", "default": 15000, "description": "wait: max ms"},
                 "files": {"type": "array", "items": {"type": "string"}, "description": "upload: absolute paths"},
+                "url_contains": {"type": "string", "description": "frame_box: substring identifying the iframe target"},
+                "pick": {"type": "string", "enum": ["largest","first"], "default": "largest", "description": "frame_box: choose the largest matching iframe or the first"},
                 "js": {"type": "string", "description": "add_init_script: JS to run on every new document"}
             }, "required": ["action"]}
         }),
@@ -1826,6 +1828,7 @@ pub fn map_surface(name: &str, args: &Value) -> Option<(&'static str, Value)> {
                 "hover" => "webrain_hover",
                 "check" => "webrain_check",
                 "wait" => "webrain_wait",
+                "frame_box" => "webrain_frame_box",
                 "upload" => "webrain_upload",
                 "dismiss_overlays" => "webrain_dismiss_overlays",
                 "add_init_script" => "webrain_add_init_script",
@@ -2451,7 +2454,7 @@ pub(crate) fn family_of(name: &str) -> Option<&'static str> {
         | "webrain_flatten"
         | "webrain_annotate" => "extract",
         "webrain_select" | "webrain_hover" | "webrain_check" | "webrain_dialog"
-        | "webrain_wait" | "webrain_upload" => "interact",
+        | "webrain_wait" | "webrain_frame_box" | "webrain_upload" => "interact",
         "webrain_validate_urls"
         | "webrain_pdf"
         | "webrain_tab"
@@ -3535,6 +3538,25 @@ async fn call_extract(backend: &CdpBackend, name: &str, args: &Value) -> Value {
 async fn call_interact(backend: &CdpBackend, name: &str, args: &Value) -> Value {
     let err = |e: anyhow::Error| json!({"status": "error", "message": e.to_string()});
     match name {
+        "webrain_frame_box" => {
+            let needle = args
+                .get("url_contains")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            if needle.is_empty() {
+                return json!({"status":"error","message":"url_contains required"});
+            }
+            let pick = args
+                .get("pick")
+                .and_then(|v| v.as_str())
+                .unwrap_or("largest");
+            let selector = args.get("selector").and_then(|v| v.as_str());
+            match backend.frame_box(needle, pick, selector).await {
+                Ok(Some(v)) => json!({"status":"ok","frame":v}),
+                Ok(None) => json!({"status":"ok","frame":null}),
+                Err(e) => err(e),
+            }
+        }
         "webrain_select" => {
             // agent-browser select_option borrow: value|text match, change event,
             // error lists available options on no-match.
@@ -5423,6 +5445,13 @@ mod surface_tests {
         );
         assert_eq!(n, "webrain_nav");
         assert_eq!(a["op"], "forward");
+        // Generic frame helpers fold into the interact family.
+        let (n, a) = fold(
+            "webrain_interact",
+            json!({"action": "frame_box", "url_contains": "challenges.cloudflare"}),
+        );
+        assert_eq!(n, "webrain_frame_box");
+        assert_eq!(a["url_contains"], "challenges.cloudflare");
     }
 
     #[test]
