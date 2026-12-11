@@ -125,7 +125,12 @@ agent-browser's `--engine chrome|lightpanda`, all engines speak CDP —
 then `webrain login <service> <profile>` (vault + TOTP), or re-attach an
 already-authenticated Chrome by pointing `CDP_URL` at its port. obscura/
 lightpanda cannot pass interactive challenges. No Python sidecar — interactive
-CAPTCHAs need a human in the headed browser.
+CAPTCHAs need a human in the headed browser. One measured exception is a
+**draw-the-curve / path-trace gate** (Baidu `svcp_stk`): read the ribbon from one
+screenshot, then `webrain_interact action=drag_path points=[[x,y],…]` — ONE
+trusted press-and-paint stroke, never released mid-path. Separate strokes and
+JS-dispatched events are rejected by the widget (measured on real Chrome 158:
+valid `svcp_stk` after a 26-point stroke at `ms=200`).
 
 ### Identity coherence (proxy exit vs. what the page reads)
 Chrome reports the **host's** timezone and locale. Behind a foreign proxy that

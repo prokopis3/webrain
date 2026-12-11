@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`webrain_interact action=drag_path` — one trusted press-and-paint stroke.** Draw-the-curve
+  CAPTCHAs (Baidu's `svcp_stk` gate) reject a two-point `drag`, separate strokes (each release
+  resets the trace) and JS-dispatched events (`isTrusted` is not forgeable). `drag_path` takes
+  `points:[[x,y],…]`: one `mousePressed` at the first point, `mouseMoved` through every point with
+  the button held (~6 px steps, at most 8 per segment), one `mouseReleased` at the last — never
+  released in between. The interpolation is a pure `stroke_positions()` with a unit test (vertices
+  reached, last point exact, no teleport, short drags still move). Verified on the real gate:
+  a 26-point stroke at `ms=200` on Chrome 158 was accepted ("Verifying…") and the redirect carried
+  a valid `svcp_stk`; multi-stroke and JS paths failed first. The skill gained a CURVE section in
+  `workflows/captcha-solve.md`, a classify bullet in `references/challenges.md` and a routing row
+  (skill **0.14.0**, canonical + `clawhub` mirror).
 - **Closed-shadow/OOPIF CAPTCHA frame geometry.** `webrain_interact
   action=frame_box` resolves an iframe through the same pierced
   `resolve_css_node` path used by click/upload and returns its page-space

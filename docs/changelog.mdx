@@ -12,6 +12,10 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Added
 
+- **mcp**: `webrain_interact action=drag_path` draws one trusted stroke through `points:[[x,y],…]`
+  (single press → interpolated moves → release at the last point) for draw-the-curve CAPTCHAs such
+  as Baidu's `svcp_stk`; multi-stroke and JS-dispatched attempts are rejected by those widgets.
+  Measured on the real gate: 26-point stroke at `ms=200`, valid token after the redirect.
 - **core**: `webrain_interact action=frame_box` resolves closed-shadow/OOPIF
   iframes through `resolve_css_node` and returns their page-space box, so
   CAPTCHA widgets can be clicked with normal `click_coords`.
