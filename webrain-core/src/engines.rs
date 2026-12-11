@@ -2742,97 +2742,108 @@ impl SpiderEngine {
                 tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
             }
             let start = std::time::Instant::now();
-            // One fetch per URL; the browser is only consulted for HTML that is a
-            // JS shell (and only when the caller allowed a render). Non-HTML is
-            // routed by content type: PDF to the text layer, JSON/XML/plain as
-            // text, everything else skipped rather than decoded into mojibake.
-            let (title, content, links, error) = match self.http_get_with_retry(&url).await {
-                Ok((status, content_type, bytes, gate, attempts)) => {
-                    stats.retries += u64::from(attempts);
-                    if let Some(kind) = gate {
-                        // A block/challenge body is not content, and its links
-                        // are not the site's links.
-                        (None, None, Vec::new(), Some(format!("challenge: {kind}")))
-                    } else if !(200..400).contains(&status) {
-                        (
-                            None,
-                            None,
-                            Vec::new(),
-                            Some(format!("GET {url} -> {status}")),
-                        )
-                    } else if is_pdf_content_type(&content_type) {
-                        let text = tokio::task::spawn_blocking(move || pdf_text_from_bytes(&bytes))
-                            .await
-                            .ok()
-                            .and_then(Result::ok)
-                            .filter(|t| !t.trim().is_empty());
-                        match text {
-                            Some(t) => (None, Some(t), Vec::new(), None),
-                            None => (
-                                None,
-                                None,
-                                Vec::new(),
-                                Some(format!("pdf: no text layer at {url} (OCR needed?)")),
-                            ),
-                        }
-                    } else if !is_html_content_type(&content_type) {
-                        if is_textual_content_type(&content_type) {
-                            (
-                                None,
-                                Some(decode_http_text(&bytes, &content_type)),
-                                Vec::new(),
-                                None,
-                            )
-                        } else {
+            // Replay a successful page from `cache_dir`. Both browser crawls
+            // honour it; this path used to ignore it, so `http_only` +
+            // `cache_dir` silently re-fetched every page the caller was
+            // iterating selectors against.
+            let (title, content, links, error) = if let Some(cached) = self.cache_get(&url) {
+                let links = cached.links.clone();
+                (cached.title, cached.content, links, None)
+            } else {
+                self.cache_miss();
+                // One fetch per URL; the browser is only consulted for HTML that is
+                // a JS shell (and only when the caller allowed a render). Non-HTML is
+                // routed by content type: PDF to the text layer, JSON/XML/plain as
+                // text, everything else skipped rather than decoded into mojibake.
+                match self.http_get_with_retry(&url).await {
+                    Ok((status, content_type, bytes, gate, attempts)) => {
+                        stats.retries += u64::from(attempts);
+                        if let Some(kind) = gate {
+                            // A block/challenge body is not content, and its links
+                            // are not the site's links.
+                            (None, None, Vec::new(), Some(format!("challenge: {kind}")))
+                        } else if !(200..400).contains(&status) {
                             (
                                 None,
                                 None,
                                 Vec::new(),
-                                Some(format!("skipped: content-type {content_type}")),
+                                Some(format!("GET {url} -> {status}")),
                             )
-                        }
-                    } else {
-                        let body = decode_http_text(&bytes, &content_type);
-                        // The render decision only applies when a browser was
-                        // supplied: a browserless crawl parses whatever HTML it
-                        // got (links at least) instead of calling a short page an
-                        // error.
-                        let shell = browser.is_some() && crate::render_need::needs_render(&body);
-                        if shell {
-                            let b = browser.expect("checked above");
-                            match b.navigate_opts(&url, &self.nav_opts).await {
-                                Ok(st) if st.challenge.is_none() => {
-                                    (Some(st.title), Some(st.text), st.links, None)
-                                }
-                                Ok(st) => (
-                                    Some(st.title),
+                        } else if is_pdf_content_type(&content_type) {
+                            let text =
+                                tokio::task::spawn_blocking(move || pdf_text_from_bytes(&bytes))
+                                    .await
+                                    .ok()
+                                    .and_then(Result::ok)
+                                    .filter(|t| !t.trim().is_empty());
+                            match text {
+                                Some(t) => (None, Some(t), Vec::new(), None),
+                                None => (
+                                    None,
                                     None,
                                     Vec::new(),
-                                    Some(format!(
-                                        "challenge: {}",
-                                        st.challenge.unwrap_or_else(|| "blocked".into())
-                                    )),
+                                    Some(format!("pdf: no text layer at {url} (OCR needed?)")),
                                 ),
-                                Err(e) => (None, None, Vec::new(), Some(e.to_string())),
+                            }
+                        } else if !is_html_content_type(&content_type) {
+                            if is_textual_content_type(&content_type) {
+                                (
+                                    None,
+                                    Some(decode_http_text(&bytes, &content_type)),
+                                    Vec::new(),
+                                    None,
+                                )
+                            } else {
+                                (
+                                    None,
+                                    None,
+                                    Vec::new(),
+                                    Some(format!("skipped: content-type {content_type}")),
+                                )
                             }
                         } else {
-                            // A 200-status consent/challenge wall is still a gate;
-                            // the browser path checks this, and a browserless crawl
-                            // used to record the wall as the site's content.
-                            let title = crate::render_need::title(&body);
-                            let text = crate::render_need::main_text(&body);
-                            if let Some(kind) = crate::browser::detect_antibot(&title, &text) {
-                                (
-                                    Some(title),
-                                    None,
-                                    Vec::new(),
-                                    Some(format!("challenge: {kind}")),
-                                )
-                            } else if crate::browser::detect_consent(&title, &text).is_some() {
-                                // A CMP banner is not the article. The browser path
-                                // can accept it; a browserless crawl must not store
-                                // the wall as the page's content.
-                                (
+                            let body = decode_http_text(&bytes, &content_type);
+                            // The render decision only applies when a browser was
+                            // supplied: a browserless crawl parses whatever HTML it
+                            // got (links at least) instead of calling a short page an
+                            // error.
+                            let shell =
+                                browser.is_some() && crate::render_need::needs_render(&body);
+                            if shell {
+                                let b = browser.expect("checked above");
+                                match b.navigate_opts(&url, &self.nav_opts).await {
+                                    Ok(st) if st.challenge.is_none() => {
+                                        (Some(st.title), Some(st.text), st.links, None)
+                                    }
+                                    Ok(st) => (
+                                        Some(st.title),
+                                        None,
+                                        Vec::new(),
+                                        Some(format!(
+                                            "challenge: {}",
+                                            st.challenge.unwrap_or_else(|| "blocked".into())
+                                        )),
+                                    ),
+                                    Err(e) => (None, None, Vec::new(), Some(e.to_string())),
+                                }
+                            } else {
+                                // A 200-status consent/challenge wall is still a gate;
+                                // the browser path checks this, and a browserless crawl
+                                // used to record the wall as the site's content.
+                                let title = crate::render_need::title(&body);
+                                let text = crate::render_need::main_text(&body);
+                                if let Some(kind) = crate::browser::detect_antibot(&title, &text) {
+                                    (
+                                        Some(title),
+                                        None,
+                                        Vec::new(),
+                                        Some(format!("challenge: {kind}")),
+                                    )
+                                } else if crate::browser::detect_consent(&title, &text).is_some() {
+                                    // A CMP banner is not the article. The browser path
+                                    // can accept it; a browserless crawl must not store
+                                    // the wall as the page's content.
+                                    (
                                     Some(title),
                                     None,
                                     Vec::new(),
@@ -2841,36 +2852,37 @@ impl SpiderEngine {
                                             .to_string(),
                                     ),
                                 )
-                            } else {
-                                // Fold `rel=canonical`: a faceted/parameterised
-                                // URL that names another page must not be crawled
-                                // as separate content. Only same-domain targets
-                                // (the frontier's own filter decides) and only
-                                // once.
-                                if let Some(canonical) = canonical_href(&body, &url) {
-                                    let canonical = canonical_url(&canonical);
-                                    if canonical != canonical_url(&url)
-                                        && self.domain_ok(&canonical, &seed_host)
-                                        && visited.insert(canonical.clone())
-                                    {
-                                        stats.canonicalized += 1;
-                                        self.push_link(&mut queue, canonical, depth + 1);
+                                } else {
+                                    // Fold `rel=canonical`: a faceted/parameterised
+                                    // URL that names another page must not be crawled
+                                    // as separate content. Only same-domain targets
+                                    // (the frontier's own filter decides) and only
+                                    // once.
+                                    if let Some(canonical) = canonical_href(&body, &url) {
+                                        let canonical = canonical_url(&canonical);
+                                        if canonical != canonical_url(&url)
+                                            && self.domain_ok(&canonical, &seed_host)
+                                            && visited.insert(canonical.clone())
+                                        {
+                                            stats.canonicalized += 1;
+                                            self.push_link(&mut queue, canonical, depth + 1);
+                                        }
                                     }
+                                    if meta_noindex(&body) {
+                                        stats.noindex += 1;
+                                    }
+                                    (
+                                        Some(title),
+                                        Some(text),
+                                        parse_links_from_html(&body, &url).unwrap_or_default(),
+                                        None,
+                                    )
                                 }
-                                if meta_noindex(&body) {
-                                    stats.noindex += 1;
-                                }
-                                (
-                                    Some(title),
-                                    Some(text),
-                                    parse_links_from_html(&body, &url).unwrap_or_default(),
-                                    None,
-                                )
                             }
                         }
                     }
+                    Err(e) => (None, None, Vec::new(), Some(e.to_string())),
                 }
-                Err(e) => (None, None, Vec::new(), Some(e.to_string())),
             };
             let page_result = PageResult {
                 url: url.clone(),
@@ -2880,6 +2892,8 @@ impl SpiderEngine {
                 duration_ms: start.elapsed().as_millis() as u64,
             };
             stats.record_page(&page_result);
+            // Only a successful page is stored; cache_put itself refuses errors.
+            self.cache_put(&url, &page_result, &links);
             results.push(SpiderResult {
                 page: page_result,
                 depth,
@@ -2906,6 +2920,8 @@ impl SpiderEngine {
                 }
             }
         }
+        stats.cache_hits = self.cache_hits.load(std::sync::atomic::Ordering::Relaxed);
+        stats.cache_misses = self.cache_misses.load(std::sync::atomic::Ordering::Relaxed);
         (results, stats)
     }
 
@@ -7619,6 +7635,52 @@ mod crawl_url_tests {
             page.page.error
         );
         server.join().unwrap();
+    }
+
+    /// An `http_only` crawl replays `cache_dir`: a second run against a stopped
+    /// origin still answers, and the replay is counted.
+    #[test]
+    fn http_only_crawl_replays_cache_dir() {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let body = "<html><body><p>cached page content</p></body></html>";
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 2048];
+            let _ = s.read(&mut buf);
+            let _ = s.write_all(resp.as_bytes());
+        });
+        let dir = std::env::temp_dir().join(format!("webrain-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let engine = super::SpiderEngine::new(1, 1)
+            .with_delay_ms(0)
+            .with_cache_dir(Some(dir.clone()));
+        let url = format!("http://{addr}/");
+        let (first, _) = rt.block_on(engine.crawl_http(&url, Vec::new(), None));
+        server.join().unwrap();
+        assert_eq!(first.len(), 1);
+        // The listener is gone: only the disk cache can answer now.
+        let (second, stats) = rt.block_on(engine.crawl_http(&url, Vec::new(), None));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(second.len(), 1);
+        assert!(
+            second[0]
+                .page
+                .content
+                .as_deref()
+                .unwrap_or("")
+                .contains("cached page content"),
+            "{:?}",
+            second[0].page.content
+        );
+        assert_eq!(stats.cache_hits, 1, "{stats:?}");
     }
 
     #[test]
