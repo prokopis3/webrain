@@ -1822,6 +1822,12 @@ fn session_key_for(header: Option<&str>, arg: Option<&str>, is_management: bool)
 /// a broken/malicious client — reject it instead of buffering until OOM.
 const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
 
+/// Deadline for one HTTP read (header line or body chunk). A stalled client used
+/// to hold a task and its buffer forever; the only old limit was a SIZE cap.
+const HTTP_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+/// Cap concurrent HTTP connections so a flood cannot spawn unbounded tasks.
+const MAX_HTTP_CONNECTIONS: usize = 512;
+
 /// True when a bind address is reachable only from this machine.
 ///
 /// Loopback is the only protection an unauthenticated listener has, so this decides
@@ -1910,6 +1916,9 @@ pub async fn run_http(addr: &str) -> anyhow::Result<()> {
     // In-flight connection count, so shutdown drains instead of severing a batch
     // mid-scrape. Fly sends SIGTERM on scale-in and rolling deploys.
     let inflight = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    // Bound the number of live connection tasks. Acquisitions happen after
+    // accept, so excess clients wait in the OS backlog instead of spawning tasks.
+    let limit = Arc::new(tokio::sync::Semaphore::new(MAX_HTTP_CONNECTIONS));
     tracing::info!("webrain-mcp HTTP listening on {addr}");
 
     let mut shutdown = std::pin::pin!(shutdown_signal());
@@ -1933,8 +1942,13 @@ pub async fn run_http(addr: &str) -> anyhow::Result<()> {
         let state = state.clone();
         let inflight = inflight.clone();
         inflight.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let permit = match limit.clone().acquire_owned().await {
+            Ok(p) => p,
+            Err(_) => break,
+        };
         tokio::spawn(async move {
-            let _ = handle_http_conn(socket, state).await;
+            let _permit = permit;
+            let _ = handle_http_conn(socket, state, HTTP_READ_TIMEOUT).await;
             inflight.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
         });
     }
@@ -1970,20 +1984,106 @@ async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
 }
 
+/// How much data a read produced, or why it stopped. A timed-out read is a
+/// normal outcome of a stalled client, not an I/O error.
+enum More {
+    Data,
+    Eof,
+    TimedOut,
+}
+
+async fn read_more(
+    socket: &mut tokio::net::TcpStream,
+    buf: &mut Vec<u8>,
+    timeout: std::time::Duration,
+) -> anyhow::Result<More> {
+    use tokio::io::AsyncReadExt;
+    let mut tmp = [0u8; 8192];
+    match tokio::time::timeout(timeout, socket.read(&mut tmp)).await {
+        Err(_) => Ok(More::TimedOut),
+        Ok(Ok(0)) => Ok(More::Eof),
+        Ok(Ok(n)) => {
+            buf.extend_from_slice(&tmp[..n]);
+            Ok(More::Data)
+        }
+        Ok(Err(e)) => Err(e.into()),
+    }
+}
+
+async fn write_status(socket: &mut tokio::net::TcpStream, status: &str, body: &str) {
+    use tokio::io::AsyncWriteExt;
+    let resp = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let _ = socket.write_all(resp.as_bytes()).await;
+}
+
+/// One decoded chunked request body.
+enum Chunked {
+    Done(Vec<u8>),
+    /// The buffer ends mid-chunk; read more and call again.
+    NeedMore,
+    Bad,
+    TooLarge,
+}
+
+/// Decode RFC 9112 chunked framing from a buffer starting at `start`.
+fn decode_chunked(buf: &[u8], start: usize) -> Chunked {
+    let mut pos = start;
+    let mut out = Vec::new();
+    loop {
+        let Some(rel) = buf[pos..].windows(2).position(|w| w == b"\r\n") else {
+            return Chunked::NeedMore;
+        };
+        let line_end = pos + rel;
+        let line = String::from_utf8_lossy(&buf[pos..line_end]);
+        let Ok(size) = usize::from_str_radix(line.split(';').next().unwrap_or("").trim(), 16)
+        else {
+            return Chunked::Bad;
+        };
+        pos = line_end + 2;
+        if size == 0 {
+            // Trailers end at the first empty line.
+            loop {
+                let Some(rel) = buf[pos..].windows(2).position(|w| w == b"\r\n") else {
+                    return Chunked::NeedMore;
+                };
+                let empty = rel == 0;
+                pos += rel + 2;
+                if empty {
+                    return Chunked::Done(out);
+                }
+            }
+        }
+        if out.len() + size > MAX_BODY_BYTES {
+            return Chunked::TooLarge;
+        }
+        if buf.len() < pos + size + 2 {
+            return Chunked::NeedMore;
+        }
+        out.extend_from_slice(&buf[pos..pos + size]);
+        pos += size + 2;
+    }
+}
+
 async fn handle_http_conn(
     socket: tokio::net::TcpStream,
     state: Arc<HttpState>,
+    read_timeout: std::time::Duration,
 ) -> anyhow::Result<()> {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::io::AsyncWriteExt;
     let mut socket = socket;
     let mut buf = Vec::new();
-    let mut tmp = [0u8; 4096];
     loop {
-        let n = socket.read(&mut tmp).await?;
-        if n == 0 {
-            break;
+        match read_more(&mut socket, &mut buf, read_timeout).await? {
+            More::Data => {}
+            More::Eof => break,
+            More::TimedOut => {
+                write_status(&mut socket, "408 Request Timeout", "request timed out\n").await;
+                break;
+            }
         }
-        buf.extend_from_slice(&tmp[..n]);
         if let Some(head_end) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
             let head = String::from_utf8_lossy(&buf[..head_end]);
             // Request line first: /health is answered before any MCP parsing so
@@ -2006,6 +2106,7 @@ async fn handle_http_conn(
                 break;
             }
             let mut content_length = 0usize;
+            let mut transfer_chunked = false;
             let mut session_id: Option<String> = None;
             let mut authorization: Option<String> = None;
             let mut host: Option<String> = None;
@@ -2014,6 +2115,8 @@ async fn handle_http_conn(
                 let lower = line.to_lowercase();
                 if let Some(rest) = lower.strip_prefix("content-length:") {
                     content_length = rest.trim().parse().unwrap_or(0);
+                } else if let Some(rest) = lower.strip_prefix("transfer-encoding:") {
+                    transfer_chunked = rest.split(',').any(|t| t.trim() == "chunked");
                 } else if let Some(rest) = lower.strip_prefix("mcp-session-id:") {
                     session_id = Some(rest.trim().to_string());
                 } else if let Some(rest) = lower.strip_prefix("host:") {
@@ -2074,22 +2177,95 @@ async fn handle_http_conn(
             // `buf` until memory exhaustion (the 64 KiB guard below only covers
             // the header phase, never the body read).
             if content_length > MAX_BODY_BYTES {
-                let _ = socket
-                    .write_all(
-                        b"HTTP/1.1 413 Payload Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                    )
-                    .await;
+                write_status(
+                    &mut socket,
+                    "413 Payload Too Large",
+                    "request body too large\n",
+                )
+                .await;
                 break;
             }
-            while buf.len() < head_end + 4 + content_length {
-                let m = socket.read(&mut tmp).await?;
-                if m == 0 {
-                    break;
+            // HTTP/1.1 clients may stream with chunked framing. The old code read
+            // only Content-Length, so a valid chunked initialize was parsed as an
+            // empty body and answered "Parse error".
+            let mut body: Vec<u8> = Vec::new();
+            let mut aborted = false;
+            if transfer_chunked {
+                loop {
+                    match decode_chunked(&buf, head_end + 4) {
+                        Chunked::Done(b) => {
+                            body = b;
+                            break;
+                        }
+                        Chunked::Bad => {
+                            write_status(
+                                &mut socket,
+                                "400 Bad Request",
+                                "malformed chunked body\n",
+                            )
+                            .await;
+                            aborted = true;
+                            break;
+                        }
+                        Chunked::TooLarge => {
+                            write_status(
+                                &mut socket,
+                                "413 Payload Too Large",
+                                "request body too large\n",
+                            )
+                            .await;
+                            aborted = true;
+                            break;
+                        }
+                        Chunked::NeedMore => {
+                            match read_more(&mut socket, &mut buf, read_timeout).await? {
+                                More::Data => {}
+                                More::Eof => {
+                                    write_status(
+                                        &mut socket,
+                                        "400 Bad Request",
+                                        "incomplete chunked body\n",
+                                    )
+                                    .await;
+                                    aborted = true;
+                                    break;
+                                }
+                                More::TimedOut => {
+                                    write_status(
+                                        &mut socket,
+                                        "408 Request Timeout",
+                                        "request timed out\n",
+                                    )
+                                    .await;
+                                    aborted = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
                 }
-                buf.extend_from_slice(&tmp[..m]);
+            } else {
+                while buf.len() < head_end + 4 + content_length {
+                    match read_more(&mut socket, &mut buf, read_timeout).await? {
+                        More::Data => {}
+                        More::Eof => break,
+                        More::TimedOut => {
+                            write_status(&mut socket, "408 Request Timeout", "request timed out\n")
+                                .await;
+                            aborted = true;
+                            break;
+                        }
+                    }
+                }
+                if !aborted {
+                    body =
+                        buf[head_end + 4..(head_end + 4 + content_length).min(buf.len())].to_vec();
+                }
             }
-            let body = &buf[head_end + 4..(head_end + 4 + content_length).min(buf.len())];
-            let msg: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+            if aborted {
+                break;
+            }
+            let msg: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
 
             // Session routing: mint on initialize, reuse via Mcp-Session-Id header.
             let is_initialize = msg.get("method").and_then(|v| v.as_str()) == Some("initialize");
@@ -2424,7 +2600,7 @@ mod tests {
             let st = state.clone();
             let srv = tokio::spawn(async move {
                 let (sock, _) = listener.accept().await.unwrap();
-                let _ = handle_http_conn(sock, st).await;
+                let _ = handle_http_conn(sock, st, std::time::Duration::from_secs(5)).await;
             });
             let mut c = tokio::net::TcpStream::connect(addr).await.unwrap();
             c.write_all(req.as_bytes()).await.unwrap();
@@ -2456,6 +2632,76 @@ mod tests {
         .await;
         assert!(bad.starts_with("HTTP/1.1 404"), "{bad}");
         assert!(bad.contains("unknown session"), "{bad}");
+    }
+
+    /// One raw HTTP exchange against `handle_http_conn`, with a client-side
+    /// ceiling so a server that never answers fails the test instead of hanging it.
+    async fn http_exchange(
+        state: std::sync::Arc<HttpState>,
+        req: String,
+        read_timeout: std::time::Duration,
+    ) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let srv = tokio::spawn(async move {
+            let (sock, _) = listener.accept().await.unwrap();
+            let _ = handle_http_conn(sock, state, read_timeout).await;
+        });
+        let mut c = tokio::net::TcpStream::connect(addr).await.unwrap();
+        c.write_all(req.as_bytes()).await.unwrap();
+        let mut out = Vec::new();
+        let got =
+            tokio::time::timeout(std::time::Duration::from_secs(3), c.read_to_end(&mut out)).await;
+        let _ = srv.await;
+        if got.is_err() {
+            return "CLIENT_TIMEOUT: server never answered".to_string();
+        }
+        String::from_utf8_lossy(&out).to_string()
+    }
+
+    /// A valid `initialize` sent with chunked framing used to be parsed as an
+    /// empty body and answered `-32700 Parse error`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn http_reads_a_chunked_request_body() {
+        if std::env::var("WEBRAIN_HTTP_TOKEN").is_ok_and(|v| !v.trim().is_empty()) {
+            return;
+        }
+        let state = std::sync::Arc::new(HttpState {
+            sessions: tokio::sync::Mutex::new(Default::default()),
+            loopback: true,
+        });
+        let body = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#;
+        let req = format!(
+            "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n{len:x}\r\n{body}\r\n0\r\n\r\n",
+            len = body.len(),
+            body = body
+        );
+        let resp = http_exchange(state, req, std::time::Duration::from_secs(5)).await;
+        assert!(resp.starts_with("HTTP/1.1 200"), "{resp}");
+        assert!(
+            resp.to_lowercase().contains("mcp-session-id:"),
+            "chunked initialize must hand out a session id: {resp}"
+        );
+        assert!(!resp.contains("Parse error"), "{resp}");
+    }
+
+    /// A client that sends half a request used to hold its task forever.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn http_stalled_request_is_timed_out() {
+        if std::env::var("WEBRAIN_HTTP_TOKEN").is_ok_and(|v| !v.trim().is_empty()) {
+            return;
+        }
+        let state = std::sync::Arc::new(HttpState {
+            sessions: tokio::sync::Mutex::new(Default::default()),
+            loopback: true,
+        });
+        let req = "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{".to_string();
+        let resp = http_exchange(state, req, std::time::Duration::from_millis(200)).await;
+        assert!(
+            resp.starts_with("HTTP/1.1 408"),
+            "stalled request must time out: {resp}"
+        );
     }
 
     #[test]
