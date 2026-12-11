@@ -1380,6 +1380,29 @@ fn robots_path(link: &str) -> String {
 /// floor, and the **target origin's** floor. The largest wins, so a host that
 /// asks for 2 s is never crawled at the seed's 0.2 s (and a caller asking for
 /// 3 s is never sped up by either).
+/// Reserve the next start time for `domain`: `delay_ms` spacing that lets a
+/// parallel batch overlap while the origin still sees spaced request starts.
+fn reserve_start(
+    starts: &mut std::collections::HashMap<String, tokio::time::Instant>,
+    domain: &str,
+    delay_ms: u64,
+) -> tokio::time::Instant {
+    let now = tokio::time::Instant::now();
+    let at = starts.get(domain).copied().unwrap_or(now).max(now);
+    starts.insert(
+        domain.to_string(),
+        at + std::time::Duration::from_millis(delay_ms),
+    );
+    at
+}
+
+async fn sleep_until(at: tokio::time::Instant) {
+    let now = tokio::time::Instant::now();
+    if at > now {
+        tokio::time::sleep(at - now).await;
+    }
+}
+
 fn polite_delay_ms(base_ms: u64, seed_floor_ms: u64, origin_floor_ms: u64) -> u64 {
     base_ms.max(seed_floor_ms).max(origin_floor_ms)
 }
@@ -1630,6 +1653,16 @@ pub struct SpiderResult {
     pub page: PageResult,
     pub depth: usize,
     pub links: Vec<String>,
+}
+
+/// One HTTP-crawl page before the frontier absorbs it. Canonical/noindex are
+/// extracted from the body here and folded by the caller (which owns `visited`).
+struct HttpFetched {
+    page: PageResult,
+    links: Vec<String>,
+    retries: u64,
+    canonical: Option<String>,
+    noindex: bool,
 }
 
 /// One page stored by `cache_dir`, replayed on a later run.
@@ -2639,7 +2672,15 @@ impl SpiderEngine {
     ) -> anyhow::Result<(u16, String, Vec<u8>, Option<String>, u32)> {
         let mut attempt = 0u32;
         loop {
-            match http_get_body(url) {
+            // ureq is a blocking client. Calling it directly inside an async fn
+            // parks a tokio worker for the whole request (tokio's guidance is
+            // `spawn_blocking` for blocking I/O), which starved other sessions
+            // and made a "parallel" batch only as parallel as the worker count.
+            let target = url.to_string();
+            let fetched = tokio::task::spawn_blocking(move || http_get_body(&target))
+                .await
+                .map_err(|e| anyhow::anyhow!("http fetch task failed: {e}"))?;
+            match fetched {
                 Ok((status, retry_after, content_type, body, gate)) => {
                     let retryable = matches!(status, 429 | 503) || gate.is_some();
                     if retryable && attempt < self.retry {
@@ -2682,7 +2723,7 @@ impl SpiderEngine {
         sitemap_seeds: Vec<String>,
         browser: Option<&CdpBackend>,
     ) -> (Vec<SpiderResult>, CrawlStats) {
-        use std::collections::{HashSet, VecDeque};
+        use std::collections::{HashMap, HashSet, VecDeque};
 
         let mut stats = CrawlStats::default();
 
@@ -2711,26 +2752,152 @@ impl SpiderEngine {
             queue.push_back((seed, 0));
         }
 
+        // `http_only` used to be serial even when `concurrency` was requested:
+        // every page paid its full latency one after another. Fetch a batch at a
+        // time instead. The browser path has its own pool; this one only batches
+        // when no browser render is involved, because a shared `CdpBackend`
+        // cannot be navigated concurrently from several futures.
+        let parallel = browser.is_none() && self.concurrency > 1;
+        let worker = if parallel { self.concurrency.max(1) } else { 1 };
+        let engine = parallel.then(|| std::sync::Arc::new(self.clone()));
+        // Start-time reservations per domain, so a parallel batch still spaces
+        // requests to one host by `delay_ms` / robots Crawl-delay.
+        let mut next_start: HashMap<String, tokio::time::Instant> = HashMap::new();
+
         let mut results = Vec::new();
         let deadline = self
             .crawl_timeout_secs
             .map(|s| std::time::Instant::now() + std::time::Duration::from_secs(s));
-        while results.len() < self.max_pages {
-            if let Some(dl) = deadline
-                && std::time::Instant::now() >= dl
-            {
-                break;
+        if let Some(engine) = &engine {
+            // Sliding window: keep `worker` fetches in flight and absorb results
+            // in claim order. A fixed batch waits for its slowest page before the
+            // next claim; this refills the pool as soon as any page finishes.
+            use std::collections::BTreeMap;
+            let mut tasks: tokio::task::JoinSet<(usize, String, usize, HttpFetched)> =
+                tokio::task::JoinSet::new();
+            let mut done: BTreeMap<usize, (String, usize, HttpFetched)> = BTreeMap::new();
+            let mut next_seq = 0usize;
+            let mut next_absorb = 0usize;
+            loop {
+                if results.len() >= self.max_pages {
+                    break;
+                }
+                if let Some(dl) = deadline
+                    && std::time::Instant::now() >= dl
+                {
+                    break;
+                }
+                while tasks.len() + done.len() < worker
+                    && results.len() + tasks.len() + done.len() < self.max_pages
+                {
+                    let Some((url, depth, start_at)) = self
+                        .claim_http_url(&mut queue, &robots_cache, &mut next_start, &mut stats)
+                        .await
+                    else {
+                        break;
+                    };
+                    let seq = next_seq;
+                    next_seq += 1;
+                    let engine = engine.clone();
+                    tasks.spawn(async move {
+                        sleep_until(start_at).await;
+                        let page = engine.fetch_http_page(&url, None).await;
+                        (seq, url, depth, page)
+                    });
+                }
+                if tasks.is_empty() && done.is_empty() {
+                    break;
+                }
+                match tasks.join_next().await {
+                    Some(Ok((seq, url, depth, page))) => {
+                        done.insert(seq, (url, depth, page));
+                    }
+                    Some(Err(e)) => {
+                        // A panicked worker loses its seq; do not guess an order.
+                        tracing::warn!("http crawl worker failed: {e}");
+                        break;
+                    }
+                    None => break,
+                }
+                while let Some((url, depth, fetched)) = done.remove(&next_absorb) {
+                    next_absorb += 1;
+                    self.absorb_http_result(
+                        &url,
+                        depth,
+                        fetched,
+                        &mut results,
+                        &mut stats,
+                        &mut visited,
+                        &mut queue,
+                        &seed_host,
+                    );
+                }
             }
-            let Some((url, depth)) = queue.pop_front() else {
-                break;
-            };
-            // robots for THIS url's origin, at claim time — same rule the
-            // browser crawl follows.
+            // Wait for whatever is still in flight so the reply is complete.
+            while let Some(joined) = tasks.join_next().await {
+                if let Ok((seq, url, depth, page)) = joined {
+                    done.insert(seq, (url, depth, page));
+                }
+            }
+            while let Some((url, depth, fetched)) = done.remove(&next_absorb) {
+                next_absorb += 1;
+                self.absorb_http_result(
+                    &url,
+                    depth,
+                    fetched,
+                    &mut results,
+                    &mut stats,
+                    &mut visited,
+                    &mut queue,
+                    &seed_host,
+                );
+            }
+        } else {
+            // Serial path: render_if_needed shares one browser backend.
+            while results.len() < self.max_pages {
+                if let Some(dl) = deadline
+                    && std::time::Instant::now() >= dl
+                {
+                    break;
+                }
+                let Some((url, depth, start_at)) = self
+                    .claim_http_url(&mut queue, &robots_cache, &mut next_start, &mut stats)
+                    .await
+                else {
+                    break;
+                };
+                sleep_until(start_at).await;
+                let fetched = self.fetch_http_page(&url, browser).await;
+                self.absorb_http_result(
+                    &url,
+                    depth,
+                    fetched,
+                    &mut results,
+                    &mut stats,
+                    &mut visited,
+                    &mut queue,
+                    &seed_host,
+                );
+            }
+        }
+        stats.cache_hits = self.cache_hits.load(std::sync::atomic::Ordering::Relaxed);
+        stats.cache_misses = self.cache_misses.load(std::sync::atomic::Ordering::Relaxed);
+        (results, stats)
+    }
+
+    /// Claim the next robots-allowed URL and reserve its per-domain start slot.
+    async fn claim_http_url(
+        &self,
+        queue: &mut std::collections::VecDeque<(String, usize)>,
+        robots: &RobotsCache,
+        next_start: &mut std::collections::HashMap<String, tokio::time::Instant>,
+        stats: &mut CrawlStats,
+    ) -> Option<(String, usize, tokio::time::Instant)> {
+        loop {
+            let (url, depth) = queue.pop_front()?;
             let mut origin_floor_ms = 0u64;
             if self.respect_robots {
-                let rules = self
-                    .robots_for_origin(&origin_of(&url), &robots_cache)
-                    .await;
+                let rules = self.robots_for_origin(&origin_of(&url), robots).await;
                 if !self.robots_ok(&rules, &url) {
                     stats.links_robots += 1;
                     continue;
@@ -2738,191 +2905,240 @@ impl SpiderEngine {
                 origin_floor_ms = rules.delay_floor_ms();
             }
             let wait = polite_delay_ms(self.delay_ms, self.delay_ms, origin_floor_ms);
-            if wait > 0 {
-                tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
+            let start_at = reserve_start(next_start, &domain_of(&url), wait);
+            return Some((url, depth, start_at));
+        }
+    }
+
+    /// Fold one fetched page into results/stats/frontier. Shared by the serial
+    /// and parallel HTTP paths so canonical/noindex/link rules cannot drift.
+    #[allow(clippy::too_many_arguments)]
+    fn absorb_http_result(
+        &self,
+        url: &str,
+        depth: usize,
+        fetched: HttpFetched,
+        results: &mut Vec<SpiderResult>,
+        stats: &mut CrawlStats,
+        visited: &mut std::collections::HashSet<String>,
+        queue: &mut std::collections::VecDeque<(String, usize)>,
+        seed_host: &str,
+    ) {
+        let HttpFetched {
+            page,
+            links,
+            retries,
+            canonical,
+            noindex,
+        } = fetched;
+        stats.retries += retries;
+        stats.record_page(&page);
+        // Fold `rel=canonical`: a faceted/parameterised URL that names another
+        // page must not be crawled as separate content. Only same-domain targets
+        // (the frontier's own filter decides).
+        if let Some(canonical) = canonical {
+            let canonical = canonical_url(&canonical);
+            if canonical != canonical_url(url)
+                && self.domain_ok(&canonical, seed_host)
+                && visited.insert(canonical.clone())
+            {
+                stats.canonicalized += 1;
+                self.push_link(queue, canonical, depth + 1);
             }
-            let start = std::time::Instant::now();
-            // Replay a successful page from `cache_dir`. Both browser crawls
-            // honour it; this path used to ignore it, so `http_only` +
-            // `cache_dir` silently re-fetched every page the caller was
-            // iterating selectors against.
-            let (title, content, links, error) = if let Some(cached) = self.cache_get(&url) {
-                let links = cached.links.clone();
-                (cached.title, cached.content, links, None)
-            } else {
-                self.cache_miss();
-                // One fetch per URL; the browser is only consulted for HTML that is
-                // a JS shell (and only when the caller allowed a render). Non-HTML is
-                // routed by content type: PDF to the text layer, JSON/XML/plain as
-                // text, everything else skipped rather than decoded into mojibake.
-                match self.http_get_with_retry(&url).await {
-                    Ok((status, content_type, bytes, gate, attempts)) => {
-                        stats.retries += u64::from(attempts);
-                        if let Some(kind) = gate {
-                            // A block/challenge body is not content, and its links
-                            // are not the site's links.
-                            (None, None, Vec::new(), Some(format!("challenge: {kind}")))
-                        } else if !(200..400).contains(&status) {
+        }
+        if noindex {
+            stats.noindex += 1;
+        }
+        // Iterate the owned vec, then move it into the result: the old version
+        // cloned the whole link list per page just to keep the result copy.
+        if depth < self.max_depth {
+            for link in &links {
+                let link = canonical_url(link);
+                stats.links_seen += 1;
+                if visited.contains(&link) {
+                    stats.links_duplicate += 1;
+                    continue;
+                }
+                if !self.domain_ok(&link, seed_host) {
+                    stats.links_offsite += 1;
+                    continue;
+                }
+                if !self.url_ok(&link) {
+                    stats.links_filtered += 1;
+                    continue;
+                }
+                visited.insert(link.clone());
+                self.push_link(queue, link, depth + 1);
+            }
+        }
+        results.push(SpiderResult { page, depth, links });
+    }
+
+    /// Fetch + parse one URL for the HTTP crawl. Cache-aware, content-type aware,
+    /// and (when a browser is supplied) render-if-needed aware. Canonical and
+    /// noindex are reported for the caller to fold into the frontier.
+    async fn fetch_http_page(&self, url: &str, browser: Option<&CdpBackend>) -> HttpFetched {
+        let start = std::time::Instant::now();
+        let mut retries = 0u64;
+        let (title, content, links, error, canonical, noindex) = if let Some(cached) =
+            self.cache_get(url)
+        {
+            (
+                cached.title,
+                cached.content,
+                cached.links.clone(),
+                None,
+                None,
+                false,
+            )
+        } else {
+            self.cache_miss();
+            match self.http_get_with_retry(url).await {
+                Ok((status, content_type, bytes, gate, attempts)) => {
+                    retries = u64::from(attempts);
+                    if let Some(kind) = gate {
+                        // A block/challenge body is not content, and its links
+                        // are not the site's links.
+                        (
+                            None,
+                            None,
+                            Vec::new(),
+                            Some(format!("challenge: {kind}")),
+                            None,
+                            false,
+                        )
+                    } else if !(200..400).contains(&status) {
+                        (
+                            None,
+                            None,
+                            Vec::new(),
+                            Some(format!("GET {url} -> {status}")),
+                            None,
+                            false,
+                        )
+                    } else if is_pdf_content_type(&content_type) {
+                        let text = tokio::task::spawn_blocking(move || pdf_text_from_bytes(&bytes))
+                            .await
+                            .ok()
+                            .and_then(Result::ok)
+                            .filter(|t| !t.trim().is_empty());
+                        match text {
+                            Some(t) => (None, Some(t), Vec::new(), None, None, false),
+                            None => (
+                                None,
+                                None,
+                                Vec::new(),
+                                Some(format!("pdf: no text layer at {url} (OCR needed?)")),
+                                None,
+                                false,
+                            ),
+                        }
+                    } else if !is_html_content_type(&content_type) {
+                        if is_textual_content_type(&content_type) {
+                            let text = decode_http_text(&bytes, &content_type);
+                            // The raw bytes can be up to 32 MB; release them
+                            // before the text is carried into the reply.
+                            drop(bytes);
+                            (None, Some(text), Vec::new(), None, None, false)
+                        } else {
                             (
                                 None,
                                 None,
                                 Vec::new(),
-                                Some(format!("GET {url} -> {status}")),
+                                Some(format!("skipped: content-type {content_type}")),
+                                None,
+                                false,
                             )
-                        } else if is_pdf_content_type(&content_type) {
-                            let text =
-                                tokio::task::spawn_blocking(move || pdf_text_from_bytes(&bytes))
-                                    .await
-                                    .ok()
-                                    .and_then(Result::ok)
-                                    .filter(|t| !t.trim().is_empty());
-                            match text {
-                                Some(t) => (None, Some(t), Vec::new(), None),
-                                None => (
-                                    None,
+                        }
+                    } else {
+                        let body = decode_http_text(&bytes, &content_type);
+                        // One parse answers links, canonical and noindex; the raw
+                        // bytes are no longer needed.
+                        drop(bytes);
+                        // The render decision only applies when a browser was
+                        // supplied: a browserless crawl parses whatever HTML
+                        // it got (links at least) instead of calling a short
+                        // page an error.
+                        let shell = browser.is_some() && crate::render_need::needs_render(&body);
+                        if shell {
+                            let b = browser.expect("checked above");
+                            match b.navigate_opts(url, &self.nav_opts).await {
+                                Ok(st) if st.challenge.is_none() => {
+                                    (Some(st.title), Some(st.text), st.links, None, None, false)
+                                }
+                                Ok(st) => (
+                                    Some(st.title),
                                     None,
                                     Vec::new(),
-                                    Some(format!("pdf: no text layer at {url} (OCR needed?)")),
+                                    Some(format!(
+                                        "challenge: {}",
+                                        st.challenge.unwrap_or_else(|| "blocked".into())
+                                    )),
+                                    None,
+                                    false,
                                 ),
-                            }
-                        } else if !is_html_content_type(&content_type) {
-                            if is_textual_content_type(&content_type) {
-                                (
-                                    None,
-                                    Some(decode_http_text(&bytes, &content_type)),
-                                    Vec::new(),
-                                    None,
-                                )
-                            } else {
-                                (
-                                    None,
-                                    None,
-                                    Vec::new(),
-                                    Some(format!("skipped: content-type {content_type}")),
-                                )
+                                Err(e) => {
+                                    (None, None, Vec::new(), Some(e.to_string()), None, false)
+                                }
                             }
                         } else {
-                            let body = decode_http_text(&bytes, &content_type);
-                            // The render decision only applies when a browser was
-                            // supplied: a browserless crawl parses whatever HTML it
-                            // got (links at least) instead of calling a short page an
-                            // error.
-                            let shell =
-                                browser.is_some() && crate::render_need::needs_render(&body);
-                            if shell {
-                                let b = browser.expect("checked above");
-                                match b.navigate_opts(&url, &self.nav_opts).await {
-                                    Ok(st) if st.challenge.is_none() => {
-                                        (Some(st.title), Some(st.text), st.links, None)
-                                    }
-                                    Ok(st) => (
-                                        Some(st.title),
-                                        None,
-                                        Vec::new(),
-                                        Some(format!(
-                                            "challenge: {}",
-                                            st.challenge.unwrap_or_else(|| "blocked".into())
-                                        )),
-                                    ),
-                                    Err(e) => (None, None, Vec::new(), Some(e.to_string())),
-                                }
-                            } else {
-                                // A 200-status consent/challenge wall is still a gate;
-                                // the browser path checks this, and a browserless crawl
-                                // used to record the wall as the site's content.
-                                let title = crate::render_need::title(&body);
-                                let text = crate::render_need::main_text(&body);
-                                if let Some(kind) = crate::browser::detect_antibot(&title, &text) {
-                                    (
-                                        Some(title),
-                                        None,
-                                        Vec::new(),
-                                        Some(format!("challenge: {kind}")),
-                                    )
-                                } else if crate::browser::detect_consent(&title, &text).is_some() {
-                                    // A CMP banner is not the article. The browser path
-                                    // can accept it; a browserless crawl must not store
-                                    // the wall as the page's content.
-                                    (
+                            // A 200-status consent/challenge wall is still a
+                            // gate; the browser path checks this, and a
+                            // browserless crawl used to record the wall as
+                            // the site's content.
+                            let title = crate::render_need::title(&body);
+                            let text = crate::render_need::main_text(&body);
+                            if let Some(kind) = crate::browser::detect_antibot(&title, &text) {
+                                (
                                     Some(title),
                                     None,
                                     Vec::new(),
-                                    Some(
-                                        "consent: cookie wall — accept it in a browser (or crawl a URL that skips the wall)"
-                                            .to_string(),
-                                    ),
+                                    Some(format!("challenge: {kind}")),
+                                    None,
+                                    false,
                                 )
-                                } else {
-                                    // Fold `rel=canonical`: a faceted/parameterised
-                                    // URL that names another page must not be crawled
-                                    // as separate content. Only same-domain targets
-                                    // (the frontier's own filter decides) and only
-                                    // once.
-                                    if let Some(canonical) = canonical_href(&body, &url) {
-                                        let canonical = canonical_url(&canonical);
-                                        if canonical != canonical_url(&url)
-                                            && self.domain_ok(&canonical, &seed_host)
-                                            && visited.insert(canonical.clone())
-                                        {
-                                            stats.canonicalized += 1;
-                                            self.push_link(&mut queue, canonical, depth + 1);
-                                        }
-                                    }
-                                    if meta_noindex(&body) {
-                                        stats.noindex += 1;
-                                    }
-                                    (
+                            } else if crate::browser::detect_consent(&title, &text).is_some() {
+                                // A CMP banner is not the article. The browser
+                                // path can accept it; a browserless crawl must
+                                // not store the wall as the page's content.
+                                (
                                         Some(title),
-                                        Some(text),
-                                        parse_links_from_html(&body, &url).unwrap_or_default(),
                                         None,
+                                        Vec::new(),
+                                        Some(
+                                            "consent: cookie wall — accept it in a browser (or crawl a URL that skips the wall)"
+                                                .to_string(),
+                                        ),
+                                        None,
+                                        false,
                                     )
-                                }
+                            } else {
+                                // One DOM parse for links + canonical + noindex.
+                                let (links, canonical, noindex) = parse_html_facts(&body, url);
+                                (Some(title), Some(text), links, None, canonical, noindex)
                             }
                         }
                     }
-                    Err(e) => (None, None, Vec::new(), Some(e.to_string())),
                 }
-            };
-            let page_result = PageResult {
-                url: url.clone(),
-                title,
-                content,
-                error,
-                duration_ms: start.elapsed().as_millis() as u64,
-            };
-            stats.record_page(&page_result);
-            // Only a successful page is stored; cache_put itself refuses errors.
-            self.cache_put(&url, &page_result, &links);
-            results.push(SpiderResult {
-                page: page_result,
-                depth,
-                links: links.clone(),
-            });
-            if depth < self.max_depth {
-                for link in links {
-                    let link = canonical_url(&link);
-                    stats.links_seen += 1;
-                    if visited.contains(&link) {
-                        stats.links_duplicate += 1;
-                        continue;
-                    }
-                    if !self.domain_ok(&link, &seed_host) {
-                        stats.links_offsite += 1;
-                        continue;
-                    }
-                    if !self.url_ok(&link) {
-                        stats.links_filtered += 1;
-                        continue;
-                    }
-                    visited.insert(link.clone());
-                    self.push_link(&mut queue, link, depth + 1);
-                }
+                Err(e) => (None, None, Vec::new(), Some(e.to_string()), None, false),
             }
+        };
+        let page = PageResult {
+            url: url.to_string(),
+            title,
+            content,
+            error,
+            duration_ms: start.elapsed().as_millis() as u64,
+        };
+        // Only a successful page is stored; cache_put itself refuses errors.
+        self.cache_put(url, &page, &links);
+        HttpFetched {
+            page,
+            links,
+            retries,
+            canonical,
+            noindex,
         }
-        stats.cache_hits = self.cache_hits.load(std::sync::atomic::Ordering::Relaxed);
-        stats.cache_misses = self.cache_misses.load(std::sync::atomic::Ordering::Relaxed);
-        (results, stats)
     }
 
     /// The published URL inventory: robots.txt → sitemap index → leaves. Empty
@@ -6156,6 +6372,86 @@ pub fn meta_noindex(html: &str) -> bool {
     })
 }
 
+/// Links, `rel=canonical`, and `meta robots noindex` from ONE document parse.
+///
+/// The crawl used to parse the same DOM three times per page (links, canonical,
+/// noindex). One parse is the cheapest large win on big HTML, and it keeps the
+/// three answers consistent (the same `<base href>` resolves all of them).
+pub fn parse_html_facts(html: &str, page_url: &str) -> (Vec<String>, Option<String>, bool) {
+    let doc = scraper::Html::parse_document(html);
+    let mut base = url::Url::parse(page_url).ok();
+    if let Some(base) = base.as_mut()
+        && let Ok(bsel) = scraper::Selector::parse("base[href]")
+        && let Some(el) = doc.select(&bsel).next()
+        && let Some(href) = el.value().attr("href")
+        && let Ok(b) = base.join(href)
+    {
+        *base = b;
+    }
+    let mut canonical = None;
+    if let Ok(sel) = scraper::Selector::parse("link[rel][href]") {
+        for el in doc.select(&sel) {
+            let is_canonical = el
+                .value()
+                .attr("rel")
+                .unwrap_or("")
+                .split_whitespace()
+                .any(|r| r.eq_ignore_ascii_case("canonical"));
+            if !is_canonical {
+                continue;
+            }
+            let (Some(href), Some(base)) = (el.value().attr("href"), base.as_ref()) else {
+                continue;
+            };
+            if let Ok(u) = base.join(href)
+                && matches!(u.scheme(), "http" | "https")
+            {
+                canonical = Some(u.to_string());
+                break;
+            }
+        }
+    }
+    let noindex = scraper::Selector::parse("meta[name][content]")
+        .ok()
+        .is_some_and(|sel| {
+            doc.select(&sel).any(|el| {
+                let name = el.value().attr("name").unwrap_or("");
+                let is_robots =
+                    name.eq_ignore_ascii_case("robots") || name.eq_ignore_ascii_case("googlebot");
+                is_robots
+                    && el
+                        .value()
+                        .attr("content")
+                        .unwrap_or("")
+                        .split(',')
+                        .any(|t| t.trim().eq_ignore_ascii_case("noindex"))
+            })
+        });
+    let mut links = Vec::new();
+    if let Some(base) = base.as_ref()
+        && let Ok(sel) = scraper::Selector::parse("a[href], area[href]")
+    {
+        let mut seen = std::collections::HashSet::new();
+        for el in doc.select(&sel) {
+            let Some(href) = el.value().attr("href").map(str::trim) else {
+                continue;
+            };
+            if href.is_empty() || href.starts_with('#') || href.starts_with("javascript:") {
+                continue;
+            }
+            let Ok(u) = base.join(href) else { continue };
+            if !matches!(u.scheme(), "http" | "https") {
+                continue;
+            }
+            let s = u.to_string();
+            if seen.insert(s.clone()) {
+                links.push(s);
+            }
+        }
+    }
+    (links, canonical, noindex)
+}
+
 pub fn parse_links_from_html(body: &str, base_url: &str) -> anyhow::Result<Vec<String>> {
     let doc = scraper::Html::parse_document(body);
     let sel = scraper::Selector::parse("a[href], area[href]")
@@ -7520,6 +7816,23 @@ mod crawl_url_tests {
         assert!(!super::is_textual_content_type("image/png"));
     }
 
+    /// One parse answers all three, and the same `<base href>` resolves links
+    /// and canonical.
+    #[test]
+    fn one_parse_returns_links_canonical_and_noindex() {
+        let html = r##"<html><head><base href="/app/">
+            <link rel="canonical" href="clean">
+            <meta name="robots" content="noindex">
+            <meta name="description" content="noindex">
+        </head><body>
+            <a href="a">A</a><a href="#frag">F</a><a href="mailto:x@y">M</a>
+        </body></html>"##;
+        let (links, canonical, noindex) = super::parse_html_facts(html, "https://site/app/page");
+        assert_eq!(links, vec!["https://site/app/a".to_string()]);
+        assert_eq!(canonical, Some("https://site/app/clean".to_string()));
+        assert!(noindex);
+    }
+
     #[test]
     fn canonical_and_noindex_are_read_from_the_head() {
         let html = r#"<html><head>
@@ -7681,6 +7994,76 @@ mod crawl_url_tests {
             second[0].page.content
         );
         assert_eq!(stats.cache_hits, 1, "{stats:?}");
+    }
+
+    /// `http_only` used to ignore `concurrency`: the HTTP crawl was one serial
+    /// loop, so asking for 6 workers cost the same as 1. Five 200 ms pages must
+    /// overlap.
+    #[test]
+    fn http_crawl_uses_concurrency() {
+        use std::io::{Read, Write};
+        use std::sync::Arc;
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop_srv = stop.clone();
+        let server = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            while !stop_srv.load(std::sync::atomic::Ordering::Relaxed)
+                && std::time::Instant::now() < deadline
+            {
+                let Ok((mut s, _)) = listener.accept() else {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    continue;
+                };
+                // One thread per CONNECTION, or the fixture serializes the very
+                // concurrency the crawl is supposed to provide.
+                std::thread::spawn(move || {
+                    s.set_nonblocking(false).ok();
+                    let mut buf = [0u8; 2048];
+                    let n = s.read(&mut buf).unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let path = req.split_whitespace().nth(1).unwrap_or("/");
+                    let body = if path == "/" {
+                        let mut links = String::new();
+                        for i in 1..=5 {
+                            links.push_str(&format!(r#"<a href="/p{i}">p{i}</a>"#));
+                        }
+                        format!("<html><body>{links}</body></html>")
+                    } else {
+                        std::thread::sleep(std::time::Duration::from_millis(200));
+                        format!("<html><body><p>page {path}</p></body></html>")
+                    };
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = s.write_all(resp.as_bytes());
+                });
+            }
+        });
+        let seed = format!("http://{addr}/");
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let serial_engine = super::SpiderEngine::new(2, 20).with_delay_ms(0);
+        let t = std::time::Instant::now();
+        let (serial, _) = rt.block_on(serial_engine.crawl_http(&seed, Vec::new(), None));
+        let serial_ms = t.elapsed().as_millis();
+        let parallel_engine = super::SpiderEngine::new(2, 20)
+            .with_delay_ms(0)
+            .with_concurrency(6);
+        let t = std::time::Instant::now();
+        let (parallel, _) = rt.block_on(parallel_engine.crawl_http(&seed, Vec::new(), None));
+        let parallel_ms = t.elapsed().as_millis();
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        let _ = server.join();
+        assert_eq!(serial.len(), 6, "seed + 5 pages");
+        assert_eq!(parallel.len(), 6, "seed + 5 pages");
+        assert!(
+            parallel_ms * 4 < serial_ms * 3,
+            "concurrency ignored: serial={serial_ms}ms parallel={parallel_ms}ms"
+        );
     }
 
     #[test]
