@@ -378,7 +378,7 @@ Extract all HTML tables on the current page to JSON. Returns arrays of `{header:
 </Accordion>
 
 <Accordion title="webrain_get_jsonld">
-Extract JSON-LD / microdata from the current page. Returns parsed `<script type="application/ld+json">` blocks — schema.org product/article/organization data. Zero LLM, zero cost.
+Extract JSON-LD / microdata from the current page. Returns parsed `<script type="application/ld+json">` blocks plus schema.org microdata (`[itemscope]`/`[itemprop]`) walked into the same shape. Zero LLM, zero cost.
 </Accordion>
 
 <Accordion title="webrain_bm25">

@@ -1020,7 +1020,7 @@ pub fn list_tools() -> Vec<Value> {
         }),
         json!({
             "name": "webrain_extract",
-            "description": "Structured extraction from the CURRENT page. Pick `mode` (required): schema (CSS-schema → JSON rows: base_selector+fields, optional adaptive), regex (built-in email/url/phone/... + custom patterns), jsonld (schema.org blocks), table (HTML tables → JSON), autoschema (discover repeated containers), bm25 (relevance-filter texts: query+items+top_k). Zero-LLM.",
+            "description": "Structured extraction from the CURRENT page. Pick `mode` (required): schema (CSS-schema → JSON rows: base_selector+fields, optional adaptive), regex (built-in email/url/phone/... + custom patterns), jsonld (JSON-LD blocks + schema.org microdata), table (HTML tables → JSON), autoschema (discover repeated containers), bm25 (relevance-filter texts: query+items+top_k). Zero-LLM.",
             "inputSchema": {"type": "object", "properties": {
                 "mode": {"type": "string", "enum": ["schema","regex","jsonld","table","autoschema","bm25"]},
                 "base_selector": {"type": "string", "description": "schema: CSS selector per repeated item"},
@@ -1031,7 +1031,8 @@ pub fn list_tools() -> Vec<Value> {
                 "min_occurrences": {"type": "integer", "default": 3, "description": "autoschema: min repeats"},
                 "query": {"type": "string", "description": "bm25: what the kept items should be about"},
                 "items": {"type": "array", "items": {"type": "string"}, "description": "bm25: texts to rank"},
-                "top_k": {"type": "integer", "default": 10, "description": "bm25: max results"}
+                "top_k": {"type": "integer", "default": 10, "description": "bm25: max results"},
+                "dedupe_rows": {"type": "boolean", "default": false, "description": "schema: drop near-duplicate rows (SimHash, 3-bit radius) and report `duplicates`; off by default because faceted catalogues repeat rows on purpose"}
             }, "required": ["mode"]}
         }),
         json!({
@@ -3283,6 +3284,25 @@ async fn call_extract(backend: &CdpBackend, name: &str, args: &Value) -> Value {
             match backend.evaluate(&js).await {
                 Ok(v) => {
                     let arr = parse_json_str(&v);
+                    // Opt-in: a faceted catalogue intentionally repeats a row with
+                    // one changed field, so the caller decides whether that is noise.
+                    if args
+                        .get("dedupe_rows")
+                        .and_then(|b| b.as_bool())
+                        .unwrap_or(false)
+                        && let Some(rows) = arr.as_array()
+                    {
+                        let (kept, duplicates) = webrain_core::engines::dedupe_records(
+                            rows,
+                            webrain_core::engines::RECORD_DUPLICATE_RADIUS,
+                        );
+                        return json!({
+                            "status": "ok",
+                            "count": kept.len(),
+                            "duplicates": duplicates,
+                            "data": kept
+                        });
+                    }
                     json!({"status": "ok", "count": arr_len(&arr), "data": arr})
                 }
                 Err(e) => err(e),
@@ -3301,7 +3321,27 @@ async fn call_extract(backend: &CdpBackend, name: &str, args: &Value) -> Value {
         }
         "webrain_get_jsonld" => {
             // browsemind extract_identity: JSON-LD / microdata, zero LLM.
-            let js = r#"JSON.stringify(Array.from(document.querySelectorAll('script[type="application/ld+json"]')).map(s => { try { return JSON.parse(s.textContent); } catch(e) { return null; } }).filter(Boolean))"#;
+            // Microdata is walked as well: the tool described "JSON-LD / microdata"
+            // while only `script[type=application/ld+json]` was read, and WDC 2024
+            // measured microdata on 46% of annotating sites.
+            let js = r#"JSON.stringify([
+  ...Array.from(document.querySelectorAll('script[type="application/ld+json"]')).map(s => { try { return JSON.parse(s.textContent); } catch(e) { return null; } }).filter(Boolean),
+  ...Array.from(document.querySelectorAll('[itemscope]')).map(scope => {
+    const type = scope.getAttribute('itemtype') || '';
+    const out = {};
+    if (type) out['@type'] = type.split('/').filter(Boolean).pop();
+    for (const el of scope.querySelectorAll('[itemprop]')) {
+      if (el.closest('[itemscope]') !== scope) continue;
+      const name = el.getAttribute('itemprop');
+      if (!name) continue;
+      const val = el.getAttribute('content') ?? el.getAttribute('href') ?? el.getAttribute('src') ?? (el.textContent || '').trim();
+      if (out[name] === undefined) out[name] = val;
+      else if (Array.isArray(out[name])) out[name].push(val);
+      else out[name] = [out[name], val];
+    }
+    return Object.keys(out).some(k => k !== '@type') ? out : null;
+  }).filter(Boolean)
+])"#;
             match backend.evaluate(js).await {
                 Ok(v) => {
                     let arr = parse_json_str(&v);
@@ -5855,5 +5895,46 @@ mod watch_schema_tests {
                 .is_some_and(|r| r.is_empty()),
             "url is one of two alternatives (the other is sources)"
         );
+    }
+}
+
+#[cfg(test)]
+mod jsonld_live_tests {
+    use super::call_tool;
+    use serde_json::json;
+
+    /// Live: JSON-LD blocks and schema.org microdata arrive in one list.
+    /// Run: `$env:CDP_URL="http://127.0.0.1:9444"; cargo test -p webrain-mcp --lib -- --ignored live_jsonld`.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs a real Chrome at CDP_URL"]
+    async fn live_jsonld_and_microdata_are_combined() {
+        let html = r#"<!doctype html><html><head>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Widget"}</script>
+</head><body>
+<div itemscope itemtype="https://schema.org/Person">
+  <span itemprop="name">Alice</span>
+  <a itemprop="url" href="https://example.com/alice">profile</a>
+</div>
+</body></html>"#;
+        let path = std::env::temp_dir().join("webrain-jsonld-fixture.html");
+        std::fs::write(&path, html).unwrap();
+        let url = format!("file:///{}", path.to_string_lossy().replace('\\', "/"));
+        let cdp = std::env::var("CDP_URL").unwrap_or_else(|_| "http://127.0.0.1:9222".into());
+        let b = webrain_core::backends::cdp::CdpBackend::connect_with_url(&cdp)
+            .await
+            .expect("connect to CDP_URL");
+        use webrain_core::browser::BrowserBackend as _;
+        b.navigate(&url).await.expect("fixture page");
+        let reply = call_tool(&b, "webrain_get_jsonld", &json!({})).await;
+        assert_eq!(reply["status"], "ok", "{reply}");
+        assert!(reply["count"].as_u64().unwrap_or(0) >= 2, "{reply}");
+        let arr = reply["jsonld"].as_array().expect("jsonld array");
+        assert!(arr.iter().any(|v| v["@type"] == "Product"), "{reply}");
+        let person = arr
+            .iter()
+            .find(|v| v["@type"] == "Person")
+            .expect("microdata Person");
+        assert_eq!(person["name"], "Alice", "{reply}");
+        assert_eq!(person["url"], "https://example.com/alice", "{reply}");
     }
 }
