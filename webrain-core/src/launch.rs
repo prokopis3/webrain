@@ -175,6 +175,29 @@ fn validate_profile_component(name: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Chrome is the only engine the HTTP `/json/version` probe can verify; obscura
+/// and lightpanda expose raw CDP over WS, so they fall back to a port check.
+/// The caller passes `"Chrome"` (capitalised) — a case-sensitive compare made
+/// Chrome take the weaker fallback and accept a foreign listener.
+fn verify_by_cdp_signature(name: &str) -> bool {
+    name.eq_ignore_ascii_case("chrome")
+}
+
+/// Chrome's `--proxy-server` cannot carry credentials: it answers
+/// `ERR_PROXY_AUTH_UNSUPPORTED` (or a 407 page read as content) instead of
+/// authenticating. Refusing here is honest — the HTTP path supports `user:pass@`,
+/// the browser path needs an auth extension or Fetch.authRequired handling.
+pub(crate) fn reject_browser_proxy_auth(proxy: &str) -> anyhow::Result<()> {
+    if let Ok(u) = url::Url::parse(proxy)
+        && (!u.username().is_empty() || u.password().is_some())
+    {
+        anyhow::bail!(
+            "browser proxy {proxy:?} carries credentials, which Chrome's --proxy-server does not support; use an unauthenticated exit, a per-request HTTP proxy (webrain_scrape/serp), or a proxy-auth extension"
+        );
+    }
+    Ok(())
+}
+
 /// Shared engine spawn: spawn `bin`, wait up to 20s for the CDP port, kill on
 /// drop. ponytail: one wait loop for Chrome/lightpanda/obscura.
 fn spawn_and_wait(
@@ -214,7 +237,7 @@ fn spawn_and_wait(
         // expose raw CDP over WS (no /json/version), so fall back to a
         // port-open check for them (the connect/handshake catches a foreign
         // listener downstream).
-        if cdp_ready(port) || (name != "chrome" && port_open(port)) {
+        if cdp_ready(port) || (!verify_by_cdp_signature(name) && port_open(port)) {
             return Ok(launched);
         }
         std::thread::sleep(Duration::from_millis(250));
@@ -280,6 +303,7 @@ fn launch_chrome_opt(
         args.push("--incognito".to_string());
     }
     if let Some(p) = proxy {
+        reject_browser_proxy_auth(p)?;
         args.push(format!("--proxy-server={p}"));
     }
     if !headed {
@@ -557,6 +581,26 @@ pub fn launch_obscura(port: u16) -> anyhow::Result<Launched> {
 
 #[cfg(test)]
 mod tests {
+    use super::{reject_browser_proxy_auth, verify_by_cdp_signature};
+
+    /// The caller spells it "Chrome"; the old case-sensitive compare skipped the
+    /// CDP-signature check for exactly the engine that has one.
+    #[test]
+    fn chrome_is_verified_by_cdp_signature_in_any_case() {
+        assert!(verify_by_cdp_signature("Chrome"));
+        assert!(verify_by_cdp_signature("chrome"));
+        assert!(!verify_by_cdp_signature("obscura"));
+        assert!(!verify_by_cdp_signature("lightpanda"));
+    }
+
+    #[test]
+    fn credentialed_browser_proxies_are_refused_but_http_ones_work() {
+        assert!(reject_browser_proxy_auth("http://user:pass@proxy:8080").is_err());
+        assert!(reject_browser_proxy_auth("socks5://user@proxy:1080").is_err());
+        assert!(reject_browser_proxy_auth("http://proxy:8080").is_ok());
+        assert!(reject_browser_proxy_auth("socks5://proxy:1080").is_ok());
+    }
+
     // The extras are what the retry path keys on: an empty vec must mean "no
     // retry", so an unset knob can never cost a second spawn.
     #[test]
