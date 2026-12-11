@@ -2782,7 +2782,7 @@ impl SpiderEngine {
                             // the browser path checks this, and a browserless crawl
                             // used to record the wall as the site's content.
                             let title = crate::render_need::title(&body);
-                            let text = crate::render_need::body_text(&body);
+                            let text = crate::render_need::main_text(&body);
                             if let Some(kind) = crate::browser::detect_antibot(&title, &text) {
                                 (
                                     Some(title),

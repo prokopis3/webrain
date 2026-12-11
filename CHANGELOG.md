@@ -286,6 +286,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Crawl content is the article, not the chrome.** The HTTP crawl now uses a
+  simplified Readability pass: `nav`/`footer`/`aside`/`header`/`form`/`button`
+  (and SVG/iframe/template) are dropped, then the densest paragraph-ish block is
+  kept when it holds at least a quarter of the visible text; an index page with no
+  dominant block falls back to the scrubbed body, so rows are never lost. Nav and
+  footer text also stopped poisoning near-duplicate detection.
 - **`mode=jsonld` returns microdata too.** The tool and docs promised "JSON-LD /
   microdata", but only `<script type="application/ld+json">` was read. Schema.org
   microdata (`[itemscope]`/`[itemprop]`, walked per scope into the same shape) now
