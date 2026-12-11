@@ -102,6 +102,13 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Fixed
 
+- **extract**: `mode=jsonld` now returns schema.org microdata (`[itemscope]`/
+  `[itemprop]`) alongside JSON-LD blocks — the tool name and docs promised both
+  while only the `<script>` blocks were read. `mode=schema` accepts
+  `dedupe_rows` to drop near-duplicate rows (SimHash, 3-bit radius) and report
+  `duplicates`. Autoschema candidates now carry a `rich` count (repeats with
+  >=2 leaf texts) and rank it above raw repetition, so a product container beats
+  list chrome.
 - **tabs**: a proxy switch closes the replaced tabs instead of orphaning live
   targets the tab budget no longer counted; `webrain_tab list` reports the
   committed URL (navigation used to leave it at `about:blank`); a crashed/closed
