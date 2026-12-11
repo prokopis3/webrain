@@ -212,22 +212,41 @@ impl DiskStore {
 
     /// Record a 200's metadata. An inert store remembers nothing, so the kill
     /// switch holds here as well as at `store`'s gate.
-    fn record(&mut self, k: &str, etag: Option<String>, last_modified: Option<String>, body: &str) {
+    ///
+    /// Returns whether the recorded body DIFFERS from the one this key had
+    /// before (true when nothing was recorded yet). That comparison is the only
+    /// change signal available from an origin that sends neither `ETag` nor
+    /// `Last-Modified`.
+    fn record(
+        &mut self,
+        k: &str,
+        etag: Option<String>,
+        last_modified: Option<String>,
+        body: &str,
+    ) -> bool {
+        let sha256 = sha256_hex(body.as_bytes());
+        let kh = key_hash(k);
+        let changed = self
+            .map
+            .get(&kh)
+            .map(|m| m.sha256 != sha256)
+            .unwrap_or(true);
         if self.path.is_none() {
-            return;
+            return changed;
         }
         let now = unix_secs();
         self.map.insert(
-            key_hash(k),
+            kh,
             Meta {
                 etag,
                 last_modified,
-                sha256: sha256_hex(body.as_bytes()),
+                sha256,
                 checked_at: now,
             },
         );
         self.prune(now);
         self.persist();
+        changed
     }
 
     fn lookup(&self, k: &str) -> Option<(Option<String>, Option<String>)> {
@@ -394,12 +413,18 @@ pub fn fingerprint(k: &str) -> Option<String> {
 }
 
 /// Record a fresh 200 response: memory keeps the body, disk keeps metadata.
-pub fn store(k: &str, etag: Option<String>, last_modified: Option<String>, body: &str) {
+///
+/// Returns whether the body differs from the one recorded for this key before
+/// (true when nothing was recorded, or when the cache is switched off and no
+/// comparison is possible). An origin that sends no validator has no other
+/// change signal, so this is what lets a recurring monitor tell "same page"
+/// from "new page" without re-reading it.
+pub fn store(k: &str, etag: Option<String>, last_modified: Option<String>, body: &str) -> bool {
     if disabled() {
         // One gate for both layers — disk must switch off with memory, or the
         // kill switch only half works. `DiskStore::record` repeats the check for
         // the case where no directory was resolvable.
-        return;
+        return true;
     }
     let now = Instant::now();
     {
@@ -418,7 +443,7 @@ pub fn store(k: &str, etag: Option<String>, last_modified: Option<String>, body:
     // Hashing and the file write happen outside the memory lock, so a slow disk
     // cannot stall a reader that only wants a validator.
     let mut d = disk().lock().unwrap_or_else(|e| e.into_inner());
-    d.record(k, etag, last_modified, body);
+    d.record(k, etag, last_modified, body)
 }
 
 /// Refresh an entry's age after the server revalidated it (304), so a busy URL

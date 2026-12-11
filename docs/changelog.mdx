@@ -21,6 +21,12 @@ All notable changes, in reverse chronological order. The full version lives in
 - **core**: the browserless HTTP paths decode with the `Content-Type` charset
   (Shift_JIS/GBK/windows-1252 pages were silent mojibake) and read up to 32 MB
   instead of ureq's 10 MB body cap.
+- **mcp**: `webrain_scrape {if_changed:true}` is a conditional GET — `{url, status, changed}`, body
+  returned only when it changed. An unchanged page costs a 304 (or a stored body-hash compare when
+  the origin sends no validator); measured 59 ms / 0 bytes on the second check across processes.
+- **mcp**: `webrain_batch {op:"scrape", if_changed:true}` applies it per URL — unchanged rows are a
+  flag with no extraction, changed rows extract from the same GET.
+
 - **mcp**: `webrain_crawl {render_if_needed:true}` fetches each page over HTTP first and renders
   only the JS shells, so a static site costs ~100 ms/page instead of a browser tab. Measured on
   example.com through MCP: 805 ms vs 1 174 ms including process start.
@@ -101,6 +107,10 @@ All notable changes, in reverse chronological order. The full version lives in
   memory row remains the earlier Docker reference.
 
 ### Fixed
+
+- **crawl**: `http_only` / `render_if_needed` now honour `cache_dir` (replay +
+  store + `cache_hits`), matching the browser crawl — they silently re-fetched
+  every page before.
 
 - **crawl**: response routing now follows the head and the `Content-Type`:
   `<meta charset>` is a decode fallback after the transport charset, PDFs go

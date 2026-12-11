@@ -2742,97 +2742,108 @@ impl SpiderEngine {
                 tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
             }
             let start = std::time::Instant::now();
-            // One fetch per URL; the browser is only consulted for HTML that is a
-            // JS shell (and only when the caller allowed a render). Non-HTML is
-            // routed by content type: PDF to the text layer, JSON/XML/plain as
-            // text, everything else skipped rather than decoded into mojibake.
-            let (title, content, links, error) = match self.http_get_with_retry(&url).await {
-                Ok((status, content_type, bytes, gate, attempts)) => {
-                    stats.retries += u64::from(attempts);
-                    if let Some(kind) = gate {
-                        // A block/challenge body is not content, and its links
-                        // are not the site's links.
-                        (None, None, Vec::new(), Some(format!("challenge: {kind}")))
-                    } else if !(200..400).contains(&status) {
-                        (
-                            None,
-                            None,
-                            Vec::new(),
-                            Some(format!("GET {url} -> {status}")),
-                        )
-                    } else if is_pdf_content_type(&content_type) {
-                        let text = tokio::task::spawn_blocking(move || pdf_text_from_bytes(&bytes))
-                            .await
-                            .ok()
-                            .and_then(Result::ok)
-                            .filter(|t| !t.trim().is_empty());
-                        match text {
-                            Some(t) => (None, Some(t), Vec::new(), None),
-                            None => (
-                                None,
-                                None,
-                                Vec::new(),
-                                Some(format!("pdf: no text layer at {url} (OCR needed?)")),
-                            ),
-                        }
-                    } else if !is_html_content_type(&content_type) {
-                        if is_textual_content_type(&content_type) {
-                            (
-                                None,
-                                Some(decode_http_text(&bytes, &content_type)),
-                                Vec::new(),
-                                None,
-                            )
-                        } else {
+            // Replay a successful page from `cache_dir`. Both browser crawls
+            // honour it; this path used to ignore it, so `http_only` +
+            // `cache_dir` silently re-fetched every page the caller was
+            // iterating selectors against.
+            let (title, content, links, error) = if let Some(cached) = self.cache_get(&url) {
+                let links = cached.links.clone();
+                (cached.title, cached.content, links, None)
+            } else {
+                self.cache_miss();
+                // One fetch per URL; the browser is only consulted for HTML that is
+                // a JS shell (and only when the caller allowed a render). Non-HTML is
+                // routed by content type: PDF to the text layer, JSON/XML/plain as
+                // text, everything else skipped rather than decoded into mojibake.
+                match self.http_get_with_retry(&url).await {
+                    Ok((status, content_type, bytes, gate, attempts)) => {
+                        stats.retries += u64::from(attempts);
+                        if let Some(kind) = gate {
+                            // A block/challenge body is not content, and its links
+                            // are not the site's links.
+                            (None, None, Vec::new(), Some(format!("challenge: {kind}")))
+                        } else if !(200..400).contains(&status) {
                             (
                                 None,
                                 None,
                                 Vec::new(),
-                                Some(format!("skipped: content-type {content_type}")),
+                                Some(format!("GET {url} -> {status}")),
                             )
-                        }
-                    } else {
-                        let body = decode_http_text(&bytes, &content_type);
-                        // The render decision only applies when a browser was
-                        // supplied: a browserless crawl parses whatever HTML it
-                        // got (links at least) instead of calling a short page an
-                        // error.
-                        let shell = browser.is_some() && crate::render_need::needs_render(&body);
-                        if shell {
-                            let b = browser.expect("checked above");
-                            match b.navigate_opts(&url, &self.nav_opts).await {
-                                Ok(st) if st.challenge.is_none() => {
-                                    (Some(st.title), Some(st.text), st.links, None)
-                                }
-                                Ok(st) => (
-                                    Some(st.title),
+                        } else if is_pdf_content_type(&content_type) {
+                            let text =
+                                tokio::task::spawn_blocking(move || pdf_text_from_bytes(&bytes))
+                                    .await
+                                    .ok()
+                                    .and_then(Result::ok)
+                                    .filter(|t| !t.trim().is_empty());
+                            match text {
+                                Some(t) => (None, Some(t), Vec::new(), None),
+                                None => (
+                                    None,
                                     None,
                                     Vec::new(),
-                                    Some(format!(
-                                        "challenge: {}",
-                                        st.challenge.unwrap_or_else(|| "blocked".into())
-                                    )),
+                                    Some(format!("pdf: no text layer at {url} (OCR needed?)")),
                                 ),
-                                Err(e) => (None, None, Vec::new(), Some(e.to_string())),
+                            }
+                        } else if !is_html_content_type(&content_type) {
+                            if is_textual_content_type(&content_type) {
+                                (
+                                    None,
+                                    Some(decode_http_text(&bytes, &content_type)),
+                                    Vec::new(),
+                                    None,
+                                )
+                            } else {
+                                (
+                                    None,
+                                    None,
+                                    Vec::new(),
+                                    Some(format!("skipped: content-type {content_type}")),
+                                )
                             }
                         } else {
-                            // A 200-status consent/challenge wall is still a gate;
-                            // the browser path checks this, and a browserless crawl
-                            // used to record the wall as the site's content.
-                            let title = crate::render_need::title(&body);
-                            let text = crate::render_need::main_text(&body);
-                            if let Some(kind) = crate::browser::detect_antibot(&title, &text) {
-                                (
-                                    Some(title),
-                                    None,
-                                    Vec::new(),
-                                    Some(format!("challenge: {kind}")),
-                                )
-                            } else if crate::browser::detect_consent(&title, &text).is_some() {
-                                // A CMP banner is not the article. The browser path
-                                // can accept it; a browserless crawl must not store
-                                // the wall as the page's content.
-                                (
+                            let body = decode_http_text(&bytes, &content_type);
+                            // The render decision only applies when a browser was
+                            // supplied: a browserless crawl parses whatever HTML it
+                            // got (links at least) instead of calling a short page an
+                            // error.
+                            let shell =
+                                browser.is_some() && crate::render_need::needs_render(&body);
+                            if shell {
+                                let b = browser.expect("checked above");
+                                match b.navigate_opts(&url, &self.nav_opts).await {
+                                    Ok(st) if st.challenge.is_none() => {
+                                        (Some(st.title), Some(st.text), st.links, None)
+                                    }
+                                    Ok(st) => (
+                                        Some(st.title),
+                                        None,
+                                        Vec::new(),
+                                        Some(format!(
+                                            "challenge: {}",
+                                            st.challenge.unwrap_or_else(|| "blocked".into())
+                                        )),
+                                    ),
+                                    Err(e) => (None, None, Vec::new(), Some(e.to_string())),
+                                }
+                            } else {
+                                // A 200-status consent/challenge wall is still a gate;
+                                // the browser path checks this, and a browserless crawl
+                                // used to record the wall as the site's content.
+                                let title = crate::render_need::title(&body);
+                                let text = crate::render_need::main_text(&body);
+                                if let Some(kind) = crate::browser::detect_antibot(&title, &text) {
+                                    (
+                                        Some(title),
+                                        None,
+                                        Vec::new(),
+                                        Some(format!("challenge: {kind}")),
+                                    )
+                                } else if crate::browser::detect_consent(&title, &text).is_some() {
+                                    // A CMP banner is not the article. The browser path
+                                    // can accept it; a browserless crawl must not store
+                                    // the wall as the page's content.
+                                    (
                                     Some(title),
                                     None,
                                     Vec::new(),
@@ -2841,36 +2852,37 @@ impl SpiderEngine {
                                             .to_string(),
                                     ),
                                 )
-                            } else {
-                                // Fold `rel=canonical`: a faceted/parameterised
-                                // URL that names another page must not be crawled
-                                // as separate content. Only same-domain targets
-                                // (the frontier's own filter decides) and only
-                                // once.
-                                if let Some(canonical) = canonical_href(&body, &url) {
-                                    let canonical = canonical_url(&canonical);
-                                    if canonical != canonical_url(&url)
-                                        && self.domain_ok(&canonical, &seed_host)
-                                        && visited.insert(canonical.clone())
-                                    {
-                                        stats.canonicalized += 1;
-                                        self.push_link(&mut queue, canonical, depth + 1);
+                                } else {
+                                    // Fold `rel=canonical`: a faceted/parameterised
+                                    // URL that names another page must not be crawled
+                                    // as separate content. Only same-domain targets
+                                    // (the frontier's own filter decides) and only
+                                    // once.
+                                    if let Some(canonical) = canonical_href(&body, &url) {
+                                        let canonical = canonical_url(&canonical);
+                                        if canonical != canonical_url(&url)
+                                            && self.domain_ok(&canonical, &seed_host)
+                                            && visited.insert(canonical.clone())
+                                        {
+                                            stats.canonicalized += 1;
+                                            self.push_link(&mut queue, canonical, depth + 1);
+                                        }
                                     }
+                                    if meta_noindex(&body) {
+                                        stats.noindex += 1;
+                                    }
+                                    (
+                                        Some(title),
+                                        Some(text),
+                                        parse_links_from_html(&body, &url).unwrap_or_default(),
+                                        None,
+                                    )
                                 }
-                                if meta_noindex(&body) {
-                                    stats.noindex += 1;
-                                }
-                                (
-                                    Some(title),
-                                    Some(text),
-                                    parse_links_from_html(&body, &url).unwrap_or_default(),
-                                    None,
-                                )
                             }
                         }
                     }
+                    Err(e) => (None, None, Vec::new(), Some(e.to_string())),
                 }
-                Err(e) => (None, None, Vec::new(), Some(e.to_string())),
             };
             let page_result = PageResult {
                 url: url.clone(),
@@ -2880,6 +2892,8 @@ impl SpiderEngine {
                 duration_ms: start.elapsed().as_millis() as u64,
             };
             stats.record_page(&page_result);
+            // Only a successful page is stored; cache_put itself refuses errors.
+            self.cache_put(&url, &page_result, &links);
             results.push(SpiderResult {
                 page: page_result,
                 depth,
@@ -2906,6 +2920,8 @@ impl SpiderEngine {
                 }
             }
         }
+        stats.cache_hits = self.cache_hits.load(std::sync::atomic::Ordering::Relaxed);
+        stats.cache_misses = self.cache_misses.load(std::sync::atomic::Ordering::Relaxed);
         (results, stats)
     }
 
@@ -3893,12 +3909,56 @@ mod batch_scrape_tests {
             "http://127.0.0.1:1/nothing".to_string(),
             "http://127.0.0.1:1/other".to_string(),
         ];
-        let rows = batch_scrape(&urls, "div", &[], 2, None).await;
+        let rows = batch_scrape(&urls, "div", &[], 2, None, false).await;
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].url, urls[0]);
         assert_eq!(rows[1].url, urls[1]);
         assert!(rows.iter().all(|r| r.error.is_some()), "{rows:?}");
         assert!(rows.iter().all(|r| r.data.is_none()), "{rows:?}");
+    }
+
+    /// `if_changed` monitoring on a browserless batch: the second pass over the
+    /// same list comes back as one flag per row, with no extraction and no body.
+    #[tokio::test]
+    async fn batch_scrape_if_changed_flags_unchanged_rows() {
+        use std::io::{Read as _, Write as _};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let Ok((mut s, _)) = listener.accept() else {
+                    return;
+                };
+                let mut buf = [0u8; 4096];
+                let _ = s.read(&mut buf);
+                let body =
+                    "<html><head><title>t</title></head><body><div>alpha</div></body></html>";
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(resp.as_bytes());
+            }
+        });
+        let url = format!("http://{addr}/page");
+        let urls = vec![url];
+        let first = batch_scrape(&urls, "div", &[], 1, None, true).await;
+        assert!(first[0].error.is_none(), "{first:?}");
+        assert_eq!(
+            first[0].data.as_ref().unwrap()["changed"],
+            true,
+            "{first:?}"
+        );
+        let second = batch_scrape(&urls, "div", &[], 1, None, true).await;
+        assert!(second[0].error.is_none(), "{second:?}");
+        assert_eq!(
+            second[0].data.as_ref().unwrap(),
+            &json!({"changed": false}),
+            "an unchanged row carries no payload: {second:?}"
+        );
+        assert!(second[0].text.is_empty(), "{second:?}");
+        let _ = server.join();
     }
 
     /// `op=read` is the same promise in markdown form: one row per URL, the failure
@@ -4552,6 +4612,7 @@ pub async fn batch_scrape(
     fields: &[Value],
     concurrency: usize,
     proxy: Option<&str>,
+    if_changed: bool,
 ) -> Vec<BatchResult> {
     let proxy = proxy.map(str::to_string);
     let mut out = Vec::with_capacity(urls.len());
@@ -4565,6 +4626,54 @@ pub async fn batch_scrape(
                 let proxy = proxy.clone();
                 tokio::task::spawn_blocking(move || {
                     let t0 = std::time::Instant::now();
+                    // Monitoring mode: a page the origin revalidated (or whose
+                    // body hash matches) is answered without extracting it, so a
+                    // list of watched pages costs one row of flags, not N bodies.
+                    // A changed page is extracted from THIS response — one GET,
+                    // not a check followed by a second download.
+                    if if_changed {
+                        match http_fetch_if_changed_raw(&u, proxy.as_deref()) {
+                            Ok((_, false, _)) => {
+                                return BatchResult {
+                                    url: u,
+                                    title: String::new(),
+                                    text: String::new(),
+                                    data: Some(json!({"changed": false})),
+                                    error: None,
+                                    ms: t0.elapsed().as_millis() as u64,
+                                    retries: 0,
+                                };
+                            }
+                            Ok((status, true, Some(body))) if (200..300).contains(&status) => {
+                                let mut v = extract_doc(&u, &body, &base, &fields);
+                                v["status"] = json!(status);
+                                v["changed"] = json!(true);
+                                return BatchResult {
+                                    url: u,
+                                    title: v
+                                        .get("title")
+                                        .and_then(|t| t.as_str())
+                                        .unwrap_or("")
+                                        .to_string(),
+                                    text: String::new(),
+                                    data: Some(v),
+                                    error: None,
+                                    ms: t0.elapsed().as_millis() as u64,
+                                    retries: 0,
+                                };
+                            }
+                            Ok((status, _, _)) => {
+                                let mut r = batch_err(&u, anyhow::anyhow!("GET {u} -> {status}"));
+                                r.ms = t0.elapsed().as_millis() as u64;
+                                return r;
+                            }
+                            Err(e) => {
+                                let mut r = batch_err(&u, e);
+                                r.ms = t0.elapsed().as_millis() as u64;
+                                return r;
+                            }
+                        }
+                    }
                     let mut r = match http_fetch_extract(&u, &base, &fields, proxy.as_deref()) {
                         Ok(v) => BatchResult {
                             url: u,
@@ -5177,6 +5286,61 @@ pub(crate) fn serp_http_get_auth(
 
 /// One GET, returning `(status, etag, last-modified, body)`. Validators are
 /// optional so the same helper serves both the conditional and the plain path.
+/// Conditional GET for recurring monitoring: did the page change since the last
+/// check?
+///
+/// Two signals, in order:
+/// * the stored validators (`If-None-Match` / `If-Modified-Since`) — an
+///   unchanged page costs a `304` and no body at all, which is the cheap path
+///   the revalidation cache exists to produce;
+/// * the stored body hash — for an origin that sends no validator, the only way
+///   to tell "same page" from "new page".
+///
+/// The body is returned only when it changed, so a monitor that just wants "still
+/// the same" pays no tokens for a page it already has.
+pub fn http_fetch_if_changed(url: &str, proxy: Option<&str>) -> anyhow::Result<Value> {
+    let (status, changed, body) = http_fetch_if_changed_raw(url, proxy)?;
+    let mut out = json!({"url": url, "status": status, "changed": changed});
+    match body {
+        Some(body) => {
+            out["bytes"] = json!(body.len());
+            out["text"] = json!(body.chars().take(3000).collect::<String>());
+        }
+        None => {
+            out["bytes"] = json!(0);
+        }
+    }
+    Ok(out)
+}
+
+/// The conditional GET itself: `(status, changed, body when changed)`.
+///
+/// Split out so a caller that needs the body (the monitoring batch) extracts
+/// from THIS response instead of fetching the URL a second time.
+pub fn http_fetch_if_changed_raw(
+    url: &str,
+    proxy: Option<&str>,
+) -> anyhow::Result<(u16, bool, Option<String>)> {
+    guard_url(url)?;
+    let agent = http_agent(proxy)?;
+    let ck = crate::httpcache::key(proxy, url);
+    let validators = crate::httpcache::validators(&ck);
+    let (status, etag, last_modified, body) = get_full(&agent, url, validators.as_ref())?;
+    if status == 304 {
+        // The origin vouches the stored copy is current.
+        crate::httpcache::touch(&ck);
+        return Ok((status, false, None));
+    }
+    // Only a 200 is a page worth remembering; an error status is reported as a
+    // change (state unknown, the caller should look) without poisoning the cache.
+    let changed = if status == 200 {
+        crate::httpcache::store(&ck, etag, last_modified, &body)
+    } else {
+        true
+    };
+    Ok((status, changed, Some(body)))
+}
+
 fn get_full(
     agent: &ureq::Agent,
     url: &str,
@@ -5460,19 +5624,28 @@ pub fn http_fetch_extract(
     proxy: Option<&str>,
 ) -> anyhow::Result<Value> {
     let (status, content_type, html) = http_get_full(url, proxy)?;
+    // A gate body is not data: the anti-bot classifier came from main, and the
+    // monitoring split below must not bypass it.
     if let Some(e) = html_gate_error(status, &html) {
         return Err(e);
     }
-    let rows = extract_fields(&html, base_selector, fields);
-    Ok(json!({
+    let mut v = extract_doc(url, &html, base_selector, fields);
+    v["status"] = json!(status);
+    v["content_type"] = json!(content_type);
+    Ok(v)
+}
+
+/// The extraction half of `http_fetch_extract`, split out so a caller that
+/// already has the body (the monitoring batch) does not fetch it twice.
+fn extract_doc(url: &str, html: &str, base_selector: &str, fields: &[Value]) -> Value {
+    let rows = extract_fields(html, base_selector, fields);
+    json!({
         "url": url,
-        "title": title_of(&html),
-        "status": status,
-        "content_type": content_type,
+        "title": title_of(html),
         "rows": rows.len(),
         "data": rows,
         "bytes": html.len(),
-    }))
+    })
 }
 
 /// The document's `<title>`, or "" — the cheapest "which page did I read" signal,
@@ -7464,6 +7637,52 @@ mod crawl_url_tests {
         server.join().unwrap();
     }
 
+    /// An `http_only` crawl replays `cache_dir`: a second run against a stopped
+    /// origin still answers, and the replay is counted.
+    #[test]
+    fn http_only_crawl_replays_cache_dir() {
+        use std::io::{Read, Write};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let body = "<html><body><p>cached page content</p></body></html>";
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 2048];
+            let _ = s.read(&mut buf);
+            let _ = s.write_all(resp.as_bytes());
+        });
+        let dir = std::env::temp_dir().join(format!("webrain-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let engine = super::SpiderEngine::new(1, 1)
+            .with_delay_ms(0)
+            .with_cache_dir(Some(dir.clone()));
+        let url = format!("http://{addr}/");
+        let (first, _) = rt.block_on(engine.crawl_http(&url, Vec::new(), None));
+        server.join().unwrap();
+        assert_eq!(first.len(), 1);
+        // The listener is gone: only the disk cache can answer now.
+        let (second, stats) = rt.block_on(engine.crawl_http(&url, Vec::new(), None));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(second.len(), 1);
+        assert!(
+            second[0]
+                .page
+                .content
+                .as_deref()
+                .unwrap_or("")
+                .contains("cached page content"),
+            "{:?}",
+            second[0].page.content
+        );
+        assert_eq!(stats.cache_hits, 1, "{stats:?}");
+    }
+
     #[test]
     fn fetch_links_http_resolves_relative_links_and_skips_non_http() {
         use std::io::{Read, Write};
@@ -7694,6 +7913,93 @@ mod crawl_url_tests {
             2,
             "the throttled URL must be requested twice: {asked:?}"
         );
+    }
+
+    /// `http_fetch_if_changed` answers a monitor's only question: did it change?
+    /// A validator origin answers 304 on the second check; an origin with no
+    /// validators is caught by the stored body hash.
+    #[test]
+    fn http_fetch_if_changed_reports_304_and_body_hash_changes() {
+        use std::io::{Read, Write};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::{Arc, Mutex};
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let hits = Arc::new(Mutex::new(Vec::<String>::new()));
+        let hits_srv = hits.clone();
+        let mutable = Arc::new(AtomicUsize::new(0));
+        let mutable_srv = mutable.clone();
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop_srv = stop.clone();
+        let server = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while !stop_srv.load(Ordering::Relaxed) && std::time::Instant::now() < deadline {
+                let Ok((mut s, _)) = listener.accept() else {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    continue;
+                };
+                s.set_nonblocking(false).ok();
+                let mut buf = [0u8; 4096];
+                let n = s.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let path = req.split_whitespace().nth(1).unwrap_or("/").to_string();
+                hits_srv.lock().unwrap().push(path.clone());
+                // `/etag` revalidates, `/stable` has no validators but a fixed
+                // body, `/mutable` has no validators and changes every hit.
+                let (status, extra, body) = if path == "/etag" {
+                    if req.to_ascii_lowercase().contains("if-none-match: \"v1\"") {
+                        ("304 Not Modified", "ETag: \"v1\"\r\n", String::new())
+                    } else {
+                        ("200 OK", "ETag: \"v1\"\r\n", "page one".to_string())
+                    }
+                } else if path == "/stable" {
+                    ("200 OK", "", "stable body".to_string())
+                } else {
+                    let n = mutable_srv.fetch_add(1, Ordering::Relaxed) + 1;
+                    ("200 OK", "", format!("body {n}"))
+                };
+                let resp = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: text/html\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(resp.as_bytes());
+            }
+        });
+
+        let etag_url = format!("http://{addr}/etag");
+        let first = super::http_fetch_if_changed(&etag_url, None).unwrap();
+        assert_eq!(first["changed"], true, "first check is a change: {first}");
+        assert_eq!(first["text"], "page one");
+        let second = super::http_fetch_if_changed(&etag_url, None).unwrap();
+        assert_eq!(second["status"], 304, "{second}");
+        assert_eq!(second["changed"], false, "304 means unchanged: {second}");
+        assert!(
+            second.get("text").is_none(),
+            "an unchanged page must not resend the body: {second}"
+        );
+
+        // No validators at all: the stored body hash is the only signal.
+        let stable = format!("http://{addr}/stable");
+        let s1 = super::http_fetch_if_changed(&stable, None).unwrap();
+        assert_eq!(s1["changed"], true, "first check is a change: {s1}");
+        assert_eq!(s1["text"], "stable body");
+        let s2 = super::http_fetch_if_changed(&stable, None).unwrap();
+        assert_eq!(
+            s2["changed"], false,
+            "the same body without a validator is unchanged: {s2}"
+        );
+
+        // …and a genuinely different body is still detected.
+        let mutable_url = format!("http://{addr}/mutable");
+        let m1 = super::http_fetch_if_changed(&mutable_url, None).unwrap();
+        assert_eq!(m1["changed"], true, "{m1}");
+        let m2 = super::http_fetch_if_changed(&mutable_url, None).unwrap();
+        assert_eq!(m2["changed"], true, "a new body is a change: {m2}");
+
+        stop.store(true, Ordering::Relaxed);
+        let _ = server.join();
     }
 }
 

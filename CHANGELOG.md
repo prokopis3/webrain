@@ -25,6 +25,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "nothing readable". The extraction paths now decode via BOM / `Content-Type`
   charset / UTF-8 and read up to 32 MB (`engines::decode_http_text`,
   `http_body_text`).
+- **`webrain_scrape {if_changed:true}` — conditional GET for recurring monitoring.** The
+  revalidation cache already stored `ETag`/`Last-Modified` and a body hash, and its header says
+  "a change stays detectable", but nothing exposed that to a caller: every check re-downloaded the
+  page and no reply said whether it had changed. `if_changed` answers the monitor's question —
+  `{url, status, changed}` — and includes the body **only when it changed**, so a recrawl loop pays
+  no tokens for pages it already has. Two signals, in order: the stored validators (an unchanged
+  page costs a `304` and no body) and, for an origin that sends no validator, the persistent body
+  hash (`httpcache::fingerprint` finally has a consumer). Measured through the MCP server on
+  `example.com` across two processes: first check `changed:true`, status 200, 577 bytes; second
+  check `changed:false`, status 304, 0 bytes in **59 ms** — the disk layer revalidated without
+  re-downloading. A `TcpListener` test pins both paths (304 revalidation and hash-only change
+  detection); the default fetch path is untouched (opt-in). The same flag on
+  `webrain_batch {op:"scrape"}` turns a list of watched pages into one row of flags: an unchanged
+  row carries `data.changed:false` and skips extraction entirely, and a changed row is extracted
+  from the SAME response (one GET per URL, not a check plus a second download). The shipped skill
+  gained a "Monitoring a page for changes" recipe (skill version **0.13.6**, canonical + `clawhub`
+  mirror), so an agent reaches for the conditional GET instead of re-scraping on a timer.
 
 - **Bench recovery code path.** `webrain_pdf` extraction now marks a low-text
   result with `ocr_needed: true` so a scanned manual is routed to `op=render` +
@@ -285,6 +302,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   through one shared predicate.
 
 ### Fixed
+
+- **An `http_only` / `render_if_needed` crawl now honours `cache_dir`.** Both
+  browser crawls replayed the page cache (title, text, links, TTL) and counted
+  `cache_hits`, but `crawl_http` — the fast path static sites use — never read
+  or wrote it, so `webrain_crawl {http_only:true, cache_dir:"…"}` silently
+  re-fetched every page. It now checks the cache before the GET (a hit skips
+  the polite delay too, matching the browser path) and stores successful pages
+  afterwards; the `TcpListener` test re-runs the crawl against a stopped origin
+  to prove the replay.
 
 - **Crawl routes by content type and reads the head correctly.** The HTTP crawl
   now decodes with a `<meta charset>` fallback after the transport charset, sends
