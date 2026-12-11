@@ -5,7 +5,7 @@ license: MIT
 compatibility: Requires the webrain binary on the host plus an MCP-capable client (or the webrain CLI); browser engines are installed by `webrain install` and need network access on first run.
 allowed-tools: Bash Read
 metadata:
-  version: "0.13.5"
+  version: "0.13.8"
   homepage: https://github.com/prokopis3/webrain
   repository: https://github.com/prokopis3/webrain
   author: prokopis3
@@ -186,7 +186,7 @@ Do not re-read the Rust source to learn any of this — it is documented here an
 
 DO NOT: start protected workflows statelessly · discard a working profile/session ·
 switch to a fresh browser after a challenge · treat challenge detection as success ·
-assume CAPTCHA handling exists without checking runtime capability · use the stealth
+assume CAPTCHA handling exists — check runtime capability first · use the stealth
 sidecar as the primary path · claim an unverified bypass · extract challenge/login/
 consent pages as target content · write sequential loops when `webrain_batch` exists.
 

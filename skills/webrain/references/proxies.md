@@ -16,6 +16,21 @@ document, XHR/fetch, WebSocket, fonts, and images share that browser's network
 stack. Rotation therefore belongs at the **lane** or **session** boundary, not
 at the HTTP-request boundary.
 
+## Proxy trust boundary (read before enabling one)
+
+A proxy is a third party added to the browsing path. Its operator can see every
+destination host and the connection metadata around it, and with a
+TLS-interception certificate it can read content and credentials. Before
+enabling one:
+
+- name the provider and say what it can observe, and get explicit approval for
+  *that* provider — routing egress is a privacy decision, not a performance knob;
+- keep TLS certificate verification on; never install an interception CA or
+  disable verification;
+- do not route an authenticated session through a proxy the user has not
+  approved; with no approved proxy, report the block instead of switching egress
+  silently.
+
 ## Decision table
 
 | Need | Use | Why |

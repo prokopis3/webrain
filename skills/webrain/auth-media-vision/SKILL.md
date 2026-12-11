@@ -5,7 +5,7 @@ allowed-tools: Bash Read Write
 license: MIT
 compatibility: Requires the webrain binary on the host plus an MCP-capable client (or the webrain CLI); browser engines are installed by `webrain install` and need network access on first run.
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
   argument-hint: "extract top <N> posts from <site/feed> and describe them"
 ---
 
@@ -16,6 +16,13 @@ the failures, not theory.
 
 **Prereqs.** A real Chrome with a logged-in profile reachable over CDP
 (`--port 9222`), plus an exported cookie jar (`webrain cookies --port 9222 --out out/auth.json`).
+
+> **Security — the cookie jar is live authentication material.** The export is a
+> full session for the account you are logged into: keep it outside the repo with
+> user-only permissions, never paste its contents into a prompt or commit it, and
+> delete it when the run finishes. Prefer a dedicated automation profile over your
+> personal one, keep the CDP endpoint loopback-only, and close the debugging
+> browser afterwards — its profile keeps login state.
 
 ---
 
@@ -93,6 +100,11 @@ The fix is order-dependent:
    video's, which is how you pick the right track from the preloaded next-reel.
 
 ## Step 3 — download (webrain_download, engine=http)
+
+> **Overwrite warning.** `webrain_download` writes into `dir` and the `ffmpeg -y`
+> below replaces `full.mp4` of the same name without asking. Point both at a fresh
+> output directory, or confirm the existing files are disposable before re-running
+> a step.
 
 `webrain_download` with `dir`, `engine: "http"`, `filter_extension: ".mp4"`, all URLs at once.
 Signed CDN URLs work **without cookies** — but pass the jar if a site does require it.

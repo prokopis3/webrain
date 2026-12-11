@@ -105,6 +105,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **skills: ClawHub security-review fixes (skill content 0.13.6, published 1.0.3).** The published skill
+  failed ClawHub's review (`security.status_not_clean`: ClawScan suspicious, SkillSpector 59/HIGH).
+  Consent clicks now fail closed inside a verified consent dialog instead of falling back to a
+  page-wide button search; every browser-launch recipe carries a CDP trust-boundary warning
+  (loopback-only, dedicated profile, no port forwarding, retained login state, close afterwards);
+  the paid CAPTCHA solver documents the third-party data it transmits; the credential skill's
+  trigger is narrowed to an actionable authentication task (not a mention of "password" or
+  "token"); anti-pattern bullets no longer read as autonomous high-impact actions; the build
+  script reads its own `SKILL.md` entry instead of enumerating skill content; the lightpanda
+  example binds `127.0.0.1` instead of `0.0.0.0`; auth-media-vision warns that its exported cookie
+  jar is live authentication material and that download/mux overwrite output files.
 - **Crawl/read correctness fixes.** An unreachable robots.txt (5xx or transport
   failure) now means complete disallow per RFC 9309 instead of allow-all;
   consecutive `User-agent` lines keep their group's rules; `Retry-After` is

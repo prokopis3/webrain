@@ -1,6 +1,6 @@
 ---
 name: credentials
-description: 'Secure credential handoff for any MCP-server task. Use automatically when a task prompt mentions login, credentials, password, sign in, log in, auth, or token (e.g. "login to instagram with credentials then scrape posts"). The rule: secrets NEVER pass through the model — have the user type them into a terminal or headed browser, set env vars, or store them in the local vault; reference them without ever seeing, printing, or logging the values.'
+description: 'Secure credential handoff for an MCP task that must authenticate to a target service (login, sign in, password entry, token handoff), e.g. "login to instagram with credentials then scrape posts". It does not apply to discussing credentials, reviewing password-validation code, or counting tokens. The rule: secrets NEVER pass through the model — have the user type them into a terminal or headed browser, set env vars, or store them in the local vault; reference them without ever seeing, printing, or logging the values.'
 license: MIT
 compatibility: Requires the webrain binary on the host plus an MCP-capable client (or the webrain CLI); browser engines are installed by `webrain install` and need network access on first run.
 metadata:
@@ -9,8 +9,11 @@ metadata:
 
 # /credentials — never see the secret
 
-Any task mentioning login / credentials / password / sign-in / token fires
-this. **Secrets never pass through the model.** Anything asked in chat
+This applies when the task must actually authenticate to a service (a login
+screen, a protected endpoint, a token handoff). A request that merely mentions
+the words — a conceptual question, a security review of password-handling code,
+token counting — does not transfer credentials and does not start this protocol.
+**Secrets never pass through the model.** Anything asked in chat
 round-trips through the LLM and lands in session logs — so never ask in chat.
 
 ## Protocol (stop, pick ONE channel)

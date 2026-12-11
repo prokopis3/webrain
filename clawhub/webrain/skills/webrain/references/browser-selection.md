@@ -13,7 +13,7 @@ state. Never pick an engine from memory — read the `challenge` field after eve
 | COMPLEX SPA (Material, dropdowns, calendars, segmented controls) | real Chrome (`cdp_urls:["http://127.0.0.1:9222"]`) | Needs a real layout+paint engine. Never obscura/lightpanda. |
 | JAVASCRIPT + PUBLIC, engine already running | Moli (external CDP: `moli serve -p <port> [--lazy] [--resource]`) | DOM/text/a11y/file inputs on the default mock layout; `--lazy` for pixels + coordinates, `--resource` for images. External endpoint only; no challenge handling. |
 | AUTHENTICATED (login required) | persistent profile + real Chrome + session | `webrain_session(op=login, ...)` / `webrain launch` + `webrain login`. |
-| PROTECTED (Cloudflare / Turnstile / CAPTCHA / blocked) | persistent profile + real Chrome + session | Native login first; sidecar only as last resort. |
+| PROTECTED (Cloudflare / Turnstile / CAPTCHA / blocked) | persistent profile + real Chrome + session | Native login (`webrain_session(op=login)`); an interactive challenge the native path can't claim → a human in the headed browser. No sidecar. |
 | PROTECTED + CHALLENGE (interactive Turnstile / hCaptcha) | real Chrome + human-in-the-loop | Native login auto-waits; interactive challenges need the human in the headed browser. |
 
 ## Engine matrix
