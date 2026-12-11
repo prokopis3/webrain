@@ -32,7 +32,10 @@ pub fn tool_names() -> Vec<String> {
 
 /// The MCP dispatcher, for a caller that is not a transport: `webrain tool`
 /// reuses it so the CLI surface cannot drift from the MCP one.
-pub use tools::{browserless_tool, call_tool};
+pub use tools::{
+    browserless_tool, call_tool, crawl_without_browser, fetch_http_from_args, serp_from_args,
+    watch_from_args,
+};
 
 /// `(name, hint)` per tool, for a menu that has to fit on one row. The hint is
 /// the first sentence of the description — `webrain_pdf` and `webrain_vision`
@@ -1776,11 +1779,36 @@ type Session = Arc<SessionMeta>;
 
 struct HttpState {
     sessions: tokio::sync::Mutex<std::collections::HashMap<String, Session>>,
-    next_id: std::sync::atomic::AtomicU64,
     /// Bound loopback-only, so a non-loopback Host/Origin means a browser page
     /// reached the port rather than a local client (see
     /// `request_authority_allowed`).
     loopback: bool,
+}
+
+/// 128-bit random session id. An `Mcp-Session-Id` addresses one browser profile
+/// (cookies, localStorage), so it is a bearer token: `sess-<n>` was guessable and
+/// let any client route into another tenant's session.
+fn new_session_id() -> String {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).expect("OS random source unavailable for a session id");
+    let mut out = String::with_capacity(32);
+    for b in bytes {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
+
+/// Which session id a request addresses. A management call stays on the header
+/// session; any other call may route via `arguments.session_id` (that is how
+/// `webrain_open_session(cdp_url=...)` switches navigate/batch). `"default"` is
+/// the header-less single-user session and is created on demand; every other id
+/// must already exist (see the rejection in `handle_http_conn`).
+fn session_key_for(header: Option<&str>, arg: Option<&str>, is_management: bool) -> String {
+    if is_management {
+        header.unwrap_or("default").to_string()
+    } else {
+        arg.or(header).unwrap_or("default").to_string()
+    }
 }
 
 /// Max accepted HTTP request body. MCP tool args are small; anything bigger is
@@ -1870,7 +1898,6 @@ pub async fn run_http(addr: &str) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(addr).await?;
     let state = Arc::new(HttpState {
         sessions: tokio::sync::Mutex::new(Default::default()),
-        next_id: std::sync::atomic::AtomicU64::new(1),
         loopback: bind_is_loopback(addr),
     });
     // In-flight connection count, so shutdown drains instead of severing a batch
@@ -2060,12 +2087,8 @@ async fn handle_http_conn(
             // Session routing: mint on initialize, reuse via Mcp-Session-Id header.
             let is_initialize = msg.get("method").and_then(|v| v.as_str()) == Some("initialize");
             let session_key = if is_initialize {
-                let id = format!(
-                    "sess-{}",
-                    state
-                        .next_id
-                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-                );
+                // Random, not a counter: the id is a bearer token for one browser.
+                let id = new_session_id();
                 let mut map = state.sessions.lock().await;
                 // Bound the map: a long-lived server must not leak one session
                 // (and its CDP backend) per initialize forever. Evict an entry
@@ -2091,7 +2114,8 @@ async fn handle_http_conn(
                 map.insert(id.clone(), Arc::new(Default::default()));
                 id
             } else {
-                session_id.unwrap_or_else(|| "default".to_string())
+                // `default` is created on demand below; any other id must exist.
+                session_id.clone().unwrap_or_else(|| "default".to_string())
             };
 
             // ── session management tools (no CDP connect, operate on HttpState) ──
@@ -2129,21 +2153,46 @@ async fn handle_http_conn(
                 tool_name,
                 "webrain_open_session" | "webrain_close_session" | "webrain_list_sessions"
             );
-            let route_key = if is_session_mgmt {
+            let route_key = if is_initialize {
                 session_key.clone()
             } else {
-                args.get("session_id")
-                    .and_then(|v| v.as_str())
-                    .map(String::from)
-                    .unwrap_or_else(|| session_key.clone())
+                session_key_for(
+                    session_id.as_deref(),
+                    args.get("session_id").and_then(|v| v.as_str()),
+                    is_session_mgmt,
+                )
             };
 
             // Grab the (routed) session Arc, drop the map lock, then await on it.
+            // An unknown id is REJECTED, never created: `entry().or_insert` used to
+            // mint an empty session for any guessed/fabricated id and then serve it.
             let session = {
                 let mut map = state.sessions.lock().await;
-                map.entry(route_key.clone())
-                    .or_insert_with(|| Arc::new(Default::default()))
-                    .clone()
+                match map.get(&route_key).cloned() {
+                    Some(s) => s,
+                    None if route_key == "default" => map
+                        .entry("default".to_string())
+                        .or_insert_with(|| Arc::new(Default::default()))
+                        .clone(),
+                    None => {
+                        let body = serde_json::to_string(&json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "error": {
+                                "code": -32600,
+                                "message": format!("unknown session {route_key}; initialize to create one")
+                            }
+                        }))?;
+                        let resp = format!(
+                            "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        );
+                        socket.write_all(resp.as_bytes()).await?;
+                        socket.flush().await?;
+                        break;
+                    }
+                }
             };
             // Touch the stamp so cap eviction sees this session as in use.
             if let Ok(mut t) = session.used.lock() {
@@ -2173,14 +2222,7 @@ async fn handle_http_conn(
                             .get("session_id")
                             .and_then(|v| v.as_str())
                             .map(String::from)
-                            .unwrap_or_else(|| {
-                                format!(
-                                    "sess-{}",
-                                    state
-                                        .next_id
-                                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-                                )
-                            });
+                            .unwrap_or_else(new_session_id);
                         let cdp = args
                             .get("cdp_url")
                             .and_then(|v| v.as_str())
@@ -2318,6 +2360,96 @@ async fn handle_http_conn(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Session ids are bearer tokens for one browser profile; the old counter
+    /// (`sess-1`, `sess-2`, …) let one client address another tenant's session.
+    #[test]
+    fn session_ids_are_128_bit_random_hex() {
+        let a = new_session_id();
+        let b = new_session_id();
+        // Do not interpolate the id into a panic message: CodeQL rightly treats a
+        // session id as a credential, and a failing assertion would log it.
+        assert_eq!(a.len(), 32, "session id must be 32 hex chars");
+        assert!(
+            a.chars().all(|c| c.is_ascii_hexdigit()),
+            "session id is not hex"
+        );
+        assert_ne!(a, b);
+        assert!(!a.starts_with("sess-"));
+    }
+
+    #[test]
+    fn session_routing_prefers_the_call_arg_and_management_stays_on_header() {
+        // A normal call may route via `arguments.session_id` (open_session's
+        // contract); management tools stay on the header session.
+        assert_eq!(session_key_for(Some("hdr"), Some("arg"), false), "arg");
+        assert_eq!(session_key_for(Some("hdr"), None, false), "hdr");
+        assert_eq!(session_key_for(None, None, false), "default");
+        assert_eq!(session_key_for(Some("hdr"), Some("other"), true), "hdr");
+    }
+
+    /// An unknown id is refused with 404 instead of being minted on the fly.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn http_unknown_session_id_is_rejected_not_minted() {
+        if std::env::var("WEBRAIN_HTTP_TOKEN").is_ok_and(|v| !v.trim().is_empty()) {
+            return; // this drives the unauthenticated listener
+        }
+        let state = std::sync::Arc::new(HttpState {
+            sessions: tokio::sync::Mutex::new(Default::default()),
+            loopback: true,
+        });
+        fn request(body: &str, sid: Option<&str>) -> String {
+            let mut s = format!(
+                "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
+                body.len()
+            );
+            if let Some(sid) = sid {
+                s.push_str(&format!("Mcp-Session-Id: {sid}\r\n"));
+            }
+            s.push_str("\r\n");
+            s.push_str(body);
+            s
+        }
+        async fn send(state: std::sync::Arc<HttpState>, req: String) -> String {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let st = state.clone();
+            let srv = tokio::spawn(async move {
+                let (sock, _) = listener.accept().await.unwrap();
+                let _ = handle_http_conn(sock, st).await;
+            });
+            let mut c = tokio::net::TcpStream::connect(addr).await.unwrap();
+            c.write_all(req.as_bytes()).await.unwrap();
+            let mut out = Vec::new();
+            let _ = c.read_to_end(&mut out).await;
+            let _ = srv.await;
+            String::from_utf8_lossy(&out).to_string()
+        }
+        let init = send(
+            state.clone(),
+            request(
+                r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#,
+                None,
+            ),
+        )
+        .await;
+        assert!(init.starts_with("HTTP/1.1 200"), "{init}");
+        assert!(
+            init.to_lowercase().contains("mcp-session-id:"),
+            "initialize must hand out a session id: {init}"
+        );
+        let bad = send(
+            state.clone(),
+            request(
+                r#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}"#,
+                Some("sess-1"),
+            ),
+        )
+        .await;
+        assert!(bad.starts_with("HTTP/1.1 404"), "{bad}");
+        assert!(bad.contains("unknown session"), "{bad}");
+    }
 
     #[test]
     fn dead_socket_detection() {

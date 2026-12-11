@@ -102,6 +102,19 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Fixed
 
+- **http**: MCP session ids are 128 random bits, and an unknown `Mcp-Session-Id`
+  (or routed `session_id`) answers 404 instead of being minted on the fly. The
+  sequential `sess-<n>` counter was guessable, so one client could address
+  another tenant's browser/cookies.
+- **cookies**: `setcookies` now reports `rejected` with the reason
+  (`SameSite=None` without `Secure`, expired, missing name) and forwards
+  `partitionKey` — a CHIPS cookie was silently un-partitioned on import.
+- **cli**: `diff --max N` no longer treats `N` as a third page; `click`/`type`
+  reject a non-numeric index instead of clicking element 0; `login`/`setcookies`
+  exit non-zero on missing usage/credentials/empty cookie file; `launch`/`login`
+  parse flags before positionals (so `--headless` is not read as the URL); and
+  `webrain tool` runs scrape/watch/serp/sitemap/`http_only` crawl without a CDP
+  endpoint.
 - **cookies**: `webrain_session(op=cookies, url|domain)` exports only that
   site's cookies (`scope` in the reply); without a scope the historical whole
   profile jar is returned with `scope: null`. `op=setcookies` reports `accepted`

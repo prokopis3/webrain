@@ -286,6 +286,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **MCP session ids are unguessable and unknown ids are refused.** `Mcp-Session-Id`
+  is a bearer token for one browser profile (cookies, localStorage), yet ids were
+  minted as `sess-<n>` and any unknown header/argument id was created on demand —
+  one client could route into another tenant's session. Ids are now 128 random bits
+  and an unknown id answers 404, telling the client to initialize.
+- **Cookie import names its rejections and keeps partition keys.** `setcookies`
+  returns `rejected: [{name, domain, reason}]` for the cookies Chrome will drop
+  (`SameSite=None` without `Secure`, expired, missing name) and forwards
+  `partitionKey`, so a CHIPS cookie is no longer silently un-partitioned.
+- **CLI argument and exit-code fixes.** `diff --max N` no longer counts `N` as a
+  third page; `click`/`type` fail on a non-numeric index instead of clicking
+  element 0; `login`/`setcookies` exit 2 on missing usage and 1 on missing
+  credentials/empty cookie files; `launch`/`login` skip flags and their values when
+  reading positionals (`--headless` was read as the URL); and `webrain tool` runs
+  scrape/watch/serp/sitemap/`http_only` crawl without a CDP endpoint.
 - **Cookie export can be scoped to a site, and import readback is honest.**
   `op=cookies` with `url`/`domain` returns only that host's cookies (`scope` in
   the reply); without one the whole profile jar is returned with `scope: null`,

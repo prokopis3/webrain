@@ -72,6 +72,44 @@ pub fn imported_cookie_count(jar: &[serde_json::Value], sent: &[serde_json::Valu
     jar.iter().filter(|c| wanted.contains(&key(c))).count()
 }
 
+/// Why Chrome would reject each imported cookie, predicted before the network
+/// call so `setcookies` can name the drop instead of returning a silent
+/// `accepted` shortfall. Only rules Chrome applies at `Network.setCookies`:
+/// `SameSite=None` requires `Secure`, a name is required, and an expiry in the
+/// past is dropped. Secure-over-http cannot be judged here (no origin).
+pub fn cookie_import_problems(
+    sent: &[serde_json::Value],
+    now_epoch: u64,
+) -> Vec<serde_json::Value> {
+    let mut out = Vec::new();
+    for c in sent {
+        let name = c["name"].as_str().unwrap_or("");
+        let domain = c["domain"].as_str().unwrap_or("");
+        let reason = if name.trim().is_empty() {
+            Some("missing name")
+        } else if c["sameSite"]
+            .as_str()
+            .is_some_and(|s| s.eq_ignore_ascii_case("none"))
+            && c["secure"].as_bool() != Some(true)
+        {
+            Some("SameSite=None requires Secure")
+        } else if let Some(expires) = c["expires"].as_f64()
+            && expires > 0.0
+            && expires < now_epoch as f64
+        {
+            Some("expires in the past")
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            out.push(serde_json::json!({
+                "name": name, "domain": domain, "reason": reason
+            }));
+        }
+    }
+    out
+}
+
 /// Classify a page as an anti-bot challenge/block page from its title+visible text.
 /// crawl4ai `antibot_detector`, trimmed to the markers we actually hit. No HTML/network.
 /// ponytail: tiny marker list; add structural HTML markers if sites evade it.
@@ -755,6 +793,30 @@ mod tests {
             selector: format!("a:nth-of-type({})", index + 1),
             visible,
         }
+    }
+
+    /// A failed cookie import must say why, not just report a short `accepted`.
+    #[test]
+    fn cookie_import_problems_name_the_likely_drops() {
+        let now = 1_700_000_000u64;
+        let problems = cookie_import_problems(
+            &[
+                serde_json::json!({"name": "a", "domain": "x", "sameSite": "None"}),
+                serde_json::json!({"name": "b", "domain": "x", "sameSite": "None", "secure": true}),
+                serde_json::json!({"name": "", "domain": "x"}),
+                serde_json::json!({"name": "old", "domain": "x", "expires": now as f64 - 10.0}),
+                serde_json::json!({"name": "fresh", "domain": "x", "expires": now as f64 + 100.0}),
+            ],
+            now,
+        );
+        assert_eq!(problems.len(), 3, "{problems:?}");
+        let names: Vec<&str> = problems
+            .iter()
+            .map(|p| p["name"].as_str().unwrap())
+            .collect();
+        assert!(names.contains(&"a"));
+        assert!(names.contains(&""));
+        assert!(names.contains(&"old"));
     }
 
     /// A scoped cookie export and the honest import readback both key off the
