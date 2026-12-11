@@ -12,6 +12,9 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Added
 
+- **core**: `webrain_interact action=frame_box` resolves closed-shadow/OOPIF
+  iframes through `resolve_css_node` and returns their page-space box, so
+  CAPTCHA widgets can be clicked with normal `click_coords`.
 - **core**: anti-bot detection now covers the non-Cloudflare gates. A DOM probe
   classifies Turnstile/reCAPTCHA/hCaptcha, DataDome, PerimeterX, Imperva, Kasada
   and AWS WAF widgets (a login form carrying a CAPTCHA is not a block), and the

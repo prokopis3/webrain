@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Closed-shadow/OOPIF CAPTCHA frame geometry.** `webrain_interact
+  action=frame_box` resolves an iframe through the same pierced
+  `resolve_css_node` path used by click/upload and returns its page-space
+  `{x,y,width,height}`, so CAPTCHA widgets inside closed shadow roots can be
+  driven with ordinary `click_coords`. Tested on a Cloudflare Turnstile frame
+  (300x65 box); no solver claim.
 - **Anti-bot detection now covers the non-Cloudflare gates.** The browser path
   probes the DOM for markup-only signals that never reach `innerText`
   (`#challenge-form`, Turnstile/reCAPTCHA/hCaptcha widgets, PerimeterX,

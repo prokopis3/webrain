@@ -3726,6 +3726,139 @@ impl CdpBackend {
     }
 }
 
+impl CdpBackend {
+    /// Page-space box of the iframe whose `src` contains `url_contains`.
+    /// `selector` (from `observe what=a11y`) goes through `resolve_css_node`,
+    /// so closed-shadow iframes resolve the same way as click/upload.
+    pub async fn frame_box(
+        &self,
+        url_contains: &str,
+        pick: &str,
+        selector: Option<&str>,
+    ) -> anyhow::Result<Option<Value>> {
+        self.ensure_page_attached().await?;
+        let _ = self.send_cmd("DOM.enable", json!({})).await;
+
+        if let Some(selector) = selector.filter(|s| !s.is_empty()) {
+            if let Some(node_id) = resolve_css_node(self, selector).await {
+                let model = self
+                    .send_cmd("DOM.getBoxModel", json!({"nodeId": node_id}))
+                    .await?;
+                if let Some(quad) = model["model"]["content"].as_array() {
+                    let xs: Vec<f64> = quad.iter().step_by(2).filter_map(|v| v.as_f64()).collect();
+                    let ys: Vec<f64> = quad
+                        .iter()
+                        .skip(1)
+                        .step_by(2)
+                        .filter_map(|v| v.as_f64())
+                        .collect();
+                    if xs.len() >= 2 && ys.len() >= 2 {
+                        let minx = xs.iter().cloned().fold(f64::INFINITY, f64::min);
+                        let maxx = xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+                        let miny = ys.iter().cloned().fold(f64::INFINITY, f64::min);
+                        let maxy = ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+                        return Ok(Some(json!({
+                            "x": (minx + maxx) / 2.0,
+                            "y": (miny + maxy) / 2.0,
+                            "width": maxx - minx,
+                            "height": maxy - miny,
+                            "selector": selector,
+                        })));
+                    }
+                }
+            }
+        }
+
+        let doc = self
+            .send_cmd("DOM.getDocument", json!({"depth": -1, "pierce": true}))
+            .await?;
+
+        fn walk(node: &Value, needle: &str, out: &mut Vec<Value>) {
+            let attrs = node
+                .get("attributes")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let src = attrs
+                .chunks(2)
+                .find(|p| p.first().and_then(|v| v.as_str()) == Some("src"))
+                .and_then(|p| p.get(1))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            if node.get("nodeName").and_then(|v| v.as_str()) == Some("IFRAME")
+                && src.contains(needle)
+            {
+                out.push(node.clone());
+            }
+            for child in node
+                .get("children")
+                .and_then(|v| v.as_array())
+                .into_iter()
+                .flatten()
+            {
+                walk(child, needle, out);
+            }
+            for shadow in node
+                .get("shadowRoots")
+                .and_then(|v| v.as_array())
+                .into_iter()
+                .flatten()
+            {
+                walk(shadow, needle, out);
+            }
+        }
+
+        let mut nodes = Vec::new();
+        walk(&doc["root"], url_contains, &mut nodes);
+        let mut best: Option<(f64, Value)> = None;
+        for node in nodes {
+            let Some(backend_id) = node.get("backendNodeId").and_then(|v| v.as_i64()) else {
+                continue;
+            };
+            let model = match self
+                .send_cmd("DOM.getBoxModel", json!({"backendNodeId": backend_id}))
+                .await
+            {
+                Ok(v) => v,
+                Err(_) => continue,
+            };
+            let Some(quad) = model["model"]["content"].as_array() else {
+                continue;
+            };
+            let xs: Vec<f64> = quad.iter().step_by(2).filter_map(|v| v.as_f64()).collect();
+            let ys: Vec<f64> = quad
+                .iter()
+                .skip(1)
+                .step_by(2)
+                .filter_map(|v| v.as_f64())
+                .collect();
+            if xs.len() < 2 || ys.len() < 2 {
+                continue;
+            }
+            let minx = xs.iter().cloned().fold(f64::INFINITY, f64::min);
+            let maxx = xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            let miny = ys.iter().cloned().fold(f64::INFINITY, f64::min);
+            let maxy = ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            let width = maxx - minx;
+            let height = maxy - miny;
+            let value = json!({
+                "x": (minx + maxx) / 2.0,
+                "y": (miny + maxy) / 2.0,
+                "width": width,
+                "height": height,
+            });
+            if pick == "first" {
+                return Ok(Some(value));
+            }
+            let area = width * height;
+            if best.as_ref().map(|(a, _)| area > *a).unwrap_or(true) {
+                best = Some((area, value));
+            }
+        }
+        Ok(best.map(|(_, v)| v))
+    }
+}
+
 #[async_trait::async_trait]
 impl BrowserBackend for CdpBackend {
     async fn navigate(&self, url: &str) -> anyhow::Result<PageState> {
