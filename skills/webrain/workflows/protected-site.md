@@ -48,3 +48,5 @@ flowchart TD
 - stateless first attempt → blocked → fresh browser → fresh profile
 - discarding a working profile/session after a challenge
 - reintroducing an external Python sidecar (challenge handling is native)
+- switching egress to a proxy or new exit/IP without naming its operator and
+  getting approval — it adds a third party that can observe the session

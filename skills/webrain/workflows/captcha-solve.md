@@ -34,6 +34,13 @@ tile) — set ANY cloud key for accurate solving; local is the offline fallback.
   and a token you read off the page remains the only ground truth.
   The call blocks while polling (up to ~2.5 min), so do not run it inside a
   batch interaction.
+  > **Privacy — the solver is a third party.** A solve transmits the page URL, the
+  > sitekey, any enterprise `data_s` payload and (when supplied) the proxy URL and
+  > its credentials to the vendor (CapSolver or 2Captcha). URLs can carry private
+  > paths or tokens. Before the first solve for a task, state which vendor gets
+  > which data and obtain explicit approval; minimize the URL, never hand over a
+  > proxy credential you do not own, and prefer the human/vision path for pages
+  > whose URL is itself sensitive.
 
 ## The one true flow
 This generic tool flow (proven live) solves ANY challenge — there is no

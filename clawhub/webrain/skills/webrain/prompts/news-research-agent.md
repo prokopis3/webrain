@@ -25,9 +25,18 @@ success.
 1. **Probe feeds directly (cheap, no browser):** `webrain_serp(q="<topic> latest
    news", limit=12)` to discover candidate sources. Note: generic SERPs return
    tourism/Wikipedia noise — go straight to known news feeds.
+   > **Third-party disclosure.** The topic is sent to the search engine (and to
+   > each feed host) as the request itself; that is data leaving the machine. For
+   > a sensitive topic, obtain the user's approval first and prefer fetching known
+   > feed URLs directly (`webrain_download` / `op=scrape`) over SERP probing.
 2. **Fetch RSS in one batch:** `webrain_batch(op=fetch, urls=[<feeds>])`. Needs
    a CDP browser: start it once
    (`chrome --remote-debugging-port=9222 --user-data-dir=<persistent dir>`).
+   > **CDP trust boundary.** Any process that can reach the debugging port can
+   > drive this browser and read whatever it is logged into. Keep it on loopback
+   > (the `127.0.0.1` default), never forward or publish the port, dedicate a
+   > profile to automation rather than using your personal one, and close the
+   > browser when the run ends — the profile keeps its login state.
    If `op=fetch` is too raw, use `op=extract` only for non-namespaced feeds
    (BBC/Guardian/NPR) with `base_selector="item"`.
 3. **Parse locally** (PowerShell `[xml]` on the downloaded file), filter to the

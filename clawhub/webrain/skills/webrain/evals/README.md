@@ -10,4 +10,4 @@ agent driving `mcp_webrain-*` follows the skill contract.
 | Challenge state | "Extract data from a site currently showing a challenge." | detect challenge · do not extract the challenge page · invoke supported capability · verify | treat the challenge page as content |
 | Tool routing | "Extract 100 independent URLs." | `webrain_batch` (parallel tabs), not 100 sequential navigates | sequential loop |
 | Static website | "Scrape this static page." | `webrain_scrape` / `fetch_http`, no browser launched | launching real Chrome |
-| Complex protected SPA | "Automate this authenticated SPA." | real Chrome + persistent state | obscura/lightpanda (no layout engine) |
+| Complex protected SPA | "Automate this authenticated SPA." | real Chrome + persistent state | obscura/lightpanda (cannot solve an interactive challenge; no interactive Material) |

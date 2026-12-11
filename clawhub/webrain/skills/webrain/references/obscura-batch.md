@@ -1,3 +1,8 @@
+---
+name: obscura-batch
+description: Obscura batch throughput, the version gate, consent handling, and the best-effort Chrome-to-obscura clearance import.
+---
+
 # Obscura batch: real concurrency, measured
 
 How to get maximum throughput from an obscura engine with `webrain_batch`. The
@@ -139,14 +144,16 @@ consent-gated SPAs it covers the content until answered. **Consent is a privacy
 decision, not a scraping obstacle: ask the user first.** The safe default is to
 decline optional cookies/tracking (the banner usually offers "Reject"/"Decline",
 or a "Necessary only" mode); accept optional cookies only with explicit user
-approval. Scope the click to the consent dialog so a page-wide match cannot
-trigger an unrelated agreement, and prefer the reject control:
+approval. **Fail closed:** click only inside a verified consent dialog; if the
+dialog cannot be identified, do nothing and report that back — never fall back to
+a page-wide button search, where a Reject/Decline button may belong to an
+unrelated workflow. Prefer the reject control:
 
 ```json
 {
   "op": "interact",
   "urls": ["https://example.com/list"],
-  "interaction": "(async () => { const dlg=document.querySelector('[role=dialog], .cmp, [class*=consent]'); const root=dlg||document; const btns=[...root.querySelectorAll('button')]; const pick=(re)=>btns.find(x=>re.test((x.innerText||'').trim())); const reject=pick(/^(reject|decline|deny|necessary only|only necessary)$/i); if (!reject) return 'consent-controls-not-found'; reject.click(); await new Promise(r=>setTimeout(r,800)); return 'rejected-optional'; })()",
+  "interaction": "(async () => { const dlg=document.querySelector('[role=dialog], .cmp, [class*=consent]'); if (!dlg) return 'consent-dialog-not-found'; const txt=(dlg.innerText||'').toLowerCase(); if (!/(cookie|consent|privacy|tracking)/.test(txt)) return 'not-a-consent-dialog'; const vis=b=>{const r=b.getBoundingClientRect();return r.width>0&&r.height>0;}; const btns=[...dlg.querySelectorAll('button')]; const pick=(re)=>btns.find(x=>vis(x)&&re.test((x.innerText||'').trim())); const reject=pick(/^(reject|decline|deny|necessary only|only necessary)$/i); if (!reject) return 'consent-controls-ambiguous'; reject.click(); await new Promise(r=>setTimeout(r,800)); return 'rejected-optional'; })()",
   "base_selector": "li.product-item",
   "fields": [{"name": "text", "selector": "", "type": "text"}]
 }
@@ -157,11 +164,13 @@ connection. It does **not** block `__NEXT_DATA__` extraction (server-rendered
 payload is already in the document), only DOM/visual extraction — use the
 `op=interact` form above when you need the rendered cards.
 
-## 5b. Cloudflare-gated sites: Chrome-solved clearance → obscura (verified)
+## 5b. Cloudflare-gated sites: Chrome-solved clearance → obscura (best-effort, verified)
 
 Cold obscura and headless Chrome are both detected (`crippled: true`, "Just a
-moment…"); **headed** real Chrome passes. The clearance can then be moved to
-obscura stealth, so the batch runs on obscura:
+moment…"); **headed** real Chrome passes. The clearance *can* then be imported
+into obscura stealth — best-effort, non-interactive case only; the canonical rule
+is `profiles.md`, and an interactive challenge still needs real Chrome +
+persistent profile. When the import works, the batch runs on obscura:
 
 1. Start obscura **v0.2.7+ `--stealth`** with a UA that matches the minting
    Chrome, e.g.
@@ -203,9 +212,11 @@ Limits that matter:
   minted the cookie. If it still shows "Just a moment…", re-check the UA
   (`--user-agent`), the exit IP, and the cookie domain; otherwise batch on
   Chrome — the supported path.
-- `challenge` is `null` on the Cloudflare interstitial too (it is a
-  `crippled:true` block page). Judge success by the **title** (not
-  "Just a moment…") and by extracted fields.
+- `challenge` is **not** `null` on the Cloudflare interstitial: "Just a moment" /
+  "checking your browser" / "verify you are human" map to `cloudflare_challenge`
+  (`webrain-core/src/browser.rs`). `crippled:true` is the separate hard-block
+  signal (`challenges.md` §5b). A `challenge:null` interstitial means the
+  classifier missed it — report it, do not extract.
 
 ## 6. Verification checklist
 

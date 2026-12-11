@@ -144,14 +144,16 @@ consent-gated SPAs it covers the content until answered. **Consent is a privacy
 decision, not a scraping obstacle: ask the user first.** The safe default is to
 decline optional cookies/tracking (the banner usually offers "Reject"/"Decline",
 or a "Necessary only" mode); accept optional cookies only with explicit user
-approval. Scope the click to the consent dialog so a page-wide match cannot
-trigger an unrelated agreement, and prefer the reject control:
+approval. **Fail closed:** click only inside a verified consent dialog; if the
+dialog cannot be identified, do nothing and report that back — never fall back to
+a page-wide button search, where a Reject/Decline button may belong to an
+unrelated workflow. Prefer the reject control:
 
 ```json
 {
   "op": "interact",
   "urls": ["https://example.com/list"],
-  "interaction": "(async () => { const dlg=document.querySelector('[role=dialog], .cmp, [class*=consent]'); const root=dlg||document; const btns=[...root.querySelectorAll('button')]; const pick=(re)=>btns.find(x=>re.test((x.innerText||'').trim())); const reject=pick(/^(reject|decline|deny|necessary only|only necessary)$/i); if (!reject) return 'consent-controls-not-found'; reject.click(); await new Promise(r=>setTimeout(r,800)); return 'rejected-optional'; })()",
+  "interaction": "(async () => { const dlg=document.querySelector('[role=dialog], .cmp, [class*=consent]'); if (!dlg) return 'consent-dialog-not-found'; const txt=(dlg.innerText||'').toLowerCase(); if (!/(cookie|consent|privacy|tracking)/.test(txt)) return 'not-a-consent-dialog'; const vis=b=>{const r=b.getBoundingClientRect();return r.width>0&&r.height>0;}; const btns=[...dlg.querySelectorAll('button')]; const pick=(re)=>btns.find(x=>vis(x)&&re.test((x.innerText||'').trim())); const reject=pick(/^(reject|decline|deny|necessary only|only necessary)$/i); if (!reject) return 'consent-controls-ambiguous'; reject.click(); await new Promise(r=>setTimeout(r,800)); return 'rejected-optional'; })()",
   "base_selector": "li.product-item",
   "fields": [{"name": "text", "selector": "", "type": "text"}]
 }

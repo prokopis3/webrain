@@ -90,7 +90,7 @@ import is a best-effort transfer for the non-interactive case (obscura v0.2.7
 stealth, matching UA + egress IP); an interactive challenge still needs real
 Chrome + persistent profile; verify the `challenge` field afterwards.
 
-Evidence (2026-11-01, skroutz.gr): lightpanda (jar preloaded via `--cookie`,
+Evidence (2026-11-01, a large retailer search page): lightpanda (jar preloaded via `--cookie`,
 `--user-agent` set to Chrome's) and obscura (`--user-agent` set, 4/4 cookies
 incl. `cf_clearance`, 46 s wait) both still got `Just a moment...`, while the
 same Chrome that minted the cookie returned 200. Evidence for the transfer
@@ -106,8 +106,15 @@ binary flags:
 | Engine | Start | Identity |
 |---|---|---|
 | obscura | `obscura serve --host 127.0.0.1 --port 9224 --stealth [--user-agent "<UA>"] [--storage-dir <dir>]` | `--storage-dir` = a real profile: writes `<dir>/cookies.json`, survives a server restart (verified: 5/5 cookies read back after kill + relaunch) |
-| lightpanda | `lightpanda serve --host 0.0.0.0 --port 9222 [--user-agent "<UA>"] [--cookie jar.json] [--cookie-jar out.json]` | `--cookie` loads a jar read-only at boot, `--cookie-jar` saves on exit |
+| lightpanda | `lightpanda serve --host 127.0.0.1 --port 9222 [--user-agent "<UA>"] [--cookie jar.json] [--cookie-jar out.json]` | `--cookie` loads a jar read-only at boot, `--cookie-jar` saves on exit |
 
+- **CDP is a trust boundary, not a toggle.** Any process that can reach the
+  debugging host/port can drive that browser and read its authenticated pages.
+  Bind it to loopback (`127.0.0.1`), never forward or publish the port, give
+  automation a dedicated profile rather than a personal one, and close the
+  debugging browser when the task ends — the profile retains login state.
+  `0.0.0.0` is only acceptable inside a container where the network namespace is
+  the boundary; obscura then requires `OBSCURA_CDP_TOKEN`.
 - `webrain obscura` passes **only** `--stealth` — no `--storage-dir`, no
   `--user-agent`. For persistent identity or a UA override, launch the binary
   directly: `%LOCALAPPDATA%/webrain/browsers/obscura-*/obscura.exe`.

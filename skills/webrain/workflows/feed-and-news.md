@@ -29,7 +29,12 @@ A site's `/rss/` path is often a WAF-blocked decoy. Find the real feed:
 
 `op=fetch|extract|interact|eval|screenshot|assets|network` need a CDP browser:
 start one first (`chrome --remote-debugging-port=9222 --user-data-dir=...`) or it
-errors "CDP endpoint not reachable". `op=scrape|read` are browserless — for a
+errors "CDP endpoint not reachable".
+   > **CDP trust boundary.** Any process that can reach the debugging port can
+   > drive this browser and read whatever it is logged into. Keep it on loopback
+   > (the `127.0.0.1` default), never forward or publish the port, dedicate a
+   > profile to automation rather than using your personal one, and close the
+   > browser when the run ends — the profile keeps its login state. `op=scrape|read` are browserless — for a
 plain XML feed use `op=scrape, full=true` (raw XML in `text`; `op=pdf` is
 `webrain_pdf`).
 
