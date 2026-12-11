@@ -3618,6 +3618,13 @@ impl CdpBackend {
         let node_id = resolve_css_node(self, css).await.ok_or_else(|| {
             anyhow::anyhow!("selector not found (light DOM and pierced shadow roots): {css}")
         })?;
+        // `getContentQuads` returns VIEWPORT coordinates, and a mouse event
+        // dispatched outside the viewport is a silent no-op. A below-the-fold
+        // target therefore used to answer `ok` without acting; scroll first
+        // (idempotent for a visible node) so the quads are clickable.
+        let _ = self
+            .send_cmd("DOM.scrollIntoViewIfNeeded", json!({"nodeId": node_id}))
+            .await;
         let quads = self
             .send_cmd("DOM.getContentQuads", json!({"nodeId": node_id}))
             .await?;
@@ -5416,6 +5423,68 @@ mod tests {
             .await
             .expect_err("metadata click must be refused");
         assert!(err.to_string().contains("refusing"), "{err}");
+    }
+
+    /// Live: selecting a link below the fold must scroll it into view and then
+    /// click it. `getContentQuads` gives viewport coordinates, so the old path
+    /// dispatched the click outside the viewport and reported success without
+    /// navigating.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs a real Chrome at CDP_URL"]
+    async fn live_selector_click_below_the_fold_navigates() {
+        let (addr, stop) = spawn_fixture(vec![
+            (
+                "/a",
+                "200 OK",
+                "Content-Type: text/html\r\n",
+                r#"<html><body><h1>top</h1><div style="height:2000px"></div><a id="go" href="/b">go</a></body></html>"#,
+            ),
+            (
+                "/b",
+                "200 OK",
+                "Content-Type: text/html\r\n",
+                "<html><body><h1>page b</h1></body></html>",
+            ),
+        ]);
+        let cdp = std::env::var("CDP_URL").unwrap_or_else(|_| "http://127.0.0.1:9222".into());
+        let b = super::CdpBackend::connect_with_url(&cdp)
+            .await
+            .expect("connect to CDP_URL");
+        let opts = super::NavOpts {
+            wait_timeout_secs: Some(5),
+            ..Default::default()
+        };
+        b.navigate_opts(&format!("http://{addr}/a"), &opts)
+            .await
+            .expect("navigate to fixture");
+        let below = b
+            .eval_js("document.getElementById('go').getBoundingClientRect().top > innerHeight")
+            .await
+            .expect("measure");
+        assert_eq!(
+            below,
+            serde_json::json!(true),
+            "fixture link must be below the fold"
+        );
+        b.click_css("#go").await.expect("selector click");
+        let mut href = String::new();
+        for _ in 0..50 {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            href = b
+                .eval_js("location.href")
+                .await
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_string))
+                .unwrap_or_default();
+            if href.ends_with("/b") {
+                break;
+            }
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(
+            href.ends_with("/b"),
+            "click did not navigate, location={href}"
+        );
     }
 
     /// Live: navigation records the committed URL on the tab, so `webrain_tab
