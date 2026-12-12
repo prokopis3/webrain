@@ -83,6 +83,10 @@
 .landing h1 em { font-style: italic; font-family: inherit; color: var(--accent); }
 
 .landing .lede { margin-top: 1.4rem; max-width: 42ch; font-size: 1.25rem; line-height: 1.6; color: var(--muted); }
+.landing .hero-proof { margin-top: 1.05rem; max-width: 48ch; padding-left: 0.8rem; border-left: 2px solid rgba(var(--accent-rgb),0.5); font-size: 0.82rem; line-height: 1.55; color: var(--faint); }
+.landing .hero-proof b { color: var(--text); font-weight: 600; }
+.landing .hero-proof a { color: var(--accent-2); border-bottom: 1px solid rgba(127,231,255,0.3); }
+.landing .hero-proof time { color: var(--muted); }
 
 .landing .cta-row { display: flex; flex-wrap: wrap; gap: 0.85rem; margin-top: 2.25rem; }
 
@@ -236,7 +240,9 @@
 
 /* install block — premium terminal window with OS tabs + working copy */
 .landing .install-block { margin-top: 2rem; max-width: 46ch; }
-.landing .install-tabs { display: inline-flex; gap: 0.2rem; padding: 0.2rem; margin-bottom: 0.6rem; border: 1px solid var(--hairline); border-radius: 9999px; background: rgba(255,255,255,0.02); }
+.landing .install-note { margin-top: 0.7rem; font-size: 0.72rem; line-height: 1.5; color: var(--faint); }
+.landing .install-note a { color: var(--accent-2); border-bottom: 1px solid rgba(127,231,255,0.3); }
+.landing .install-tabs { display: inline-flex; flex-wrap: wrap; gap: 0.2rem; padding: 0.2rem; margin-bottom: 0.6rem; border: 1px solid var(--hairline); border-radius: 9999px; background: rgba(255,255,255,0.02); }
 .landing .install-os { font-family: inherit; font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); background: none; border: 0; padding: 0.26rem 0.8rem; border-radius: 9999px; cursor: pointer; transition: color 0.3s var(--ease), background 0.3s var(--ease), box-shadow 0.3s var(--ease); }
 .landing .install-os:hover { color: var(--muted); }
 .landing .install-os.active { color: var(--accent-2); background: rgba(var(--accent-rgb),0.13); box-shadow: inset 0 0 0 1px rgba(56,240,255,0.28); }
@@ -359,7 +365,19 @@
 .landing .marquee-track:hover { animation-play-state: paused; }
 
 /* focus-visible (a11y) */
-.landing a:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 3px; border-radius: 6px; }
+.landing a:focus-visible,
+.landing button:focus-visible,
+.landing input:focus-visible,
+.landing [tabindex]:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 3px; border-radius: 6px; }
+
+/* Pause motion — the html class is set from localStorage by the React control.
+   animation-play-state stops the loops without hiding content; the CTA GIF
+   falls back to its poster because CSS cannot pause a GIF frame clock. */
+html.motion-paused .landing *,
+html.motion-paused .landing *::before,
+html.motion-paused .landing *::after { animation-play-state: paused !important; }
+html.motion-paused .landing .cta-mesh-gif { display: none; }
+html.motion-paused .landing .cta-mesh-still { display: block; }
 
 /* ===== responsive ===== */
 @media (max-width: 1024px) {
@@ -659,7 +677,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .landing *, .landing *::before, .landing *::after { animation: none !important; transition: none !important; }
+  .landing *, .landing *::before, .landing *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  .landing .motion-row { display: none; }
 }
 
 /* ===== runtime layers (agent -> webrain -> engines) ===== */
@@ -741,6 +760,13 @@
 .landing .tb-track i { display: block; height: 100%; border-radius: 9999px; background: linear-gradient(90deg, #b6f36a, #3dffa2); }
 .landing .bench-cmp.is-zero .tb-track i { width: 2px !important; background: var(--accent-2); }
 
+.landing .motion-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: 0.8rem; }
+.landing .motion-toggle { display: inline-flex; align-items: center; gap: 0.4rem; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.7rem; letter-spacing: 0.02em; color: var(--muted); background: rgba(255,255,255,0.03); border: 1px solid var(--hairline); border-radius: 9999px; padding: 0.3rem 0.75rem; cursor: pointer; transition: color 0.25s var(--ease), border-color 0.25s var(--ease); }
+.landing .motion-toggle:hover { color: var(--accent-2); border-color: rgba(56,240,255,0.4); }
+.landing .motion-toggle .motion-label-resume { display: none; }
+html.motion-paused .landing .motion-toggle .motion-label { display: none; }
+html.motion-paused .landing .motion-toggle .motion-label-resume { display: inline; }
+.landing .motion-hint { font-size: 0.7rem; color: var(--faint); }
 .landing .hero-meta { display: flex; flex-wrap: wrap; gap: 0.45rem 1.1rem; margin-top: 1.5rem; font-size: 0.76rem; color: var(--faint); }
 .landing .hero-meta span { display: inline-flex; align-items: baseline; gap: 0.35rem; }
 .landing .hero-meta b { font-family: 'Geist Mono', ui-monospace, monospace; color: var(--text); font-weight: 600; }
@@ -764,6 +790,14 @@
 .landing .agent-door a { color: var(--accent-2); }
 
 /* real-run recording + caption */
+.landing .mcp-live { margin: 2.2rem 0 1.2rem; padding: 1.4rem; border: 1px solid var(--hairline); border-radius: 1.25rem; background: var(--bg-soft); }
+.landing .mcp-live-head h3 { margin-top: 0.5rem; font-size: 1.2rem; font-weight: 600; letter-spacing: -0.02em; }
+.landing .mcp-live-head p { margin-top: 0.5rem; max-width: 70ch; color: var(--muted); font-size: 0.92rem; line-height: 1.6; }
+.landing .mcp-trace { display: grid; grid-template-columns: 0.9fr 1.1fr 1.1fr; gap: 1rem; margin-top: 1.2rem; }
+.landing .mcp-step { display: flex; flex-direction: column; gap: 0.45rem; min-width: 0; padding: 0.9rem; border: 1px solid var(--hairline); border-radius: 0.9rem; background: rgba(10,10,12,0.55); }
+.landing .mcp-tag { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.64rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent-2); }
+.landing .mcp-prompt { color: var(--text); font-size: 0.9rem; line-height: 1.55; }
+.landing .mcp-code { margin: 0; padding: 0.65rem 0.75rem; border: 1px solid var(--hairline); border-radius: 0.65rem; background: #070b14; color: var(--muted); font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.68rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: auto; }
 .landing .proof-media { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 1.6rem; align-items: center; margin: 2.2rem 0 1.2rem; }
 .landing .proof-media-term { border: 1px solid var(--hairline); border-radius: 1.1rem; overflow: hidden; background: #070b14; box-shadow: inset 0 1px 0 rgba(255,255,255,0.05); }
 .landing .proof-media-term img { display: block; width: 100%; height: auto; }
@@ -787,6 +821,8 @@
 
 @media (max-width: 860px) {
   .landing .proof-strip-grid { grid-template-columns: 1fr; }
+  .landing .mcp-trace { grid-template-columns: 1fr; }
+  .landing .mcp-live { padding: 1rem; }
   .landing .proof-media { grid-template-columns: 1fr; }
   .landing .news-item { grid-template-columns: 1fr auto; }
   .landing .news-tag { grid-column: 1; grid-row: 1; }

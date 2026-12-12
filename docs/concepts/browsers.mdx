@@ -27,6 +27,9 @@ working click and a silent no-op.
 
 | Capability | Chrome for Testing | Obscura | Moli (external) | Lightpanda | `scrape` |
 |---|---|---|---|---|---|
+| Binary size / startup | 300 MB+, ~2 s | **~70 MB, instant** | external process | ~10 MB, instant | none |
+| JavaScript | full Chromium | V8; mounts React/Vue SPAs on v0.2.7+ | bundle/data mounting on 1.1.29 | partial: grid/flex from v1.0.5+, range media queries from v1.0.7+ | none |
+| Stealth | real fingerprints + persistent profile | built-in per-session fingerprint noise + tracker blocking; `--stealth` build adds TLS impersonation | not handled | minimal | header-level only |
 | Paint / layout engine | ✅ real | ⚠️ v0.2.0+ render builds (not full Chromium parity) | ⚠️ with `--lazy` or experimental `--realtime`; the default `--mock` has synthetic geometry and no paint | ⚠️ layout-only, from v1.0.5 | ❌ |
 | Real screenshots (`observe` what=screenshot/pixel) | ✅ | ✅ v0.2.0+ render builds (PNG/JPEG/WebP, full-page) | ✅ with `--lazy` or `--realtime`; the explicit layout error belongs to the default `--mock` mode | ⚠️ real PNG from v1.0.6 (`--png-mode reader` restores the old text dump) | ❌ |
 | PDF export (`pdf` op=page) | ✅ | ✅ v0.2.0+ render builds (raster-backed) | ✅ with `--lazy` or `--realtime` (verified on macOS and Windows; the probe does not test PDF) | ❌ | ❌ |
@@ -80,6 +83,31 @@ CDP endpoint directly:
 ```json
 { "op": "extract", "urls": ["..."], "cdp_urls": ["http://127.0.0.1:9222"] }
 ```
+
+### Obscura build variants
+
+| Command | What you get |
+|---|---|
+| `webrain install` | Chrome for Testing (the default, full browser) |
+| `webrain install --engine obscura` | obscura **render** build — JS + screenshot/PDF |
+| `webrain install --engine obscura --stealth` | + TLS impersonation (BoringSSL) and tracker blocking |
+| `webrain install --engine obscura --no-render` | JS only, no paint (~30 MB RAM) |
+| `webrain install --engine obscura --no-render --stealth` | JS + stealth, no paint |
+| `webrain install --engine lightpanda` | Lightpanda binary |
+
+Some obscura capabilities exist only when the server **starts** — a CDP client
+cannot set them afterwards. `webrain obscura` forwards them from
+`WEBRAIN_OBSCURA_WORKERS`, `WEBRAIN_OBSCURA_PROXY`, `WEBRAIN_OBSCURA_USER_AGENT`,
+`WEBRAIN_OBSCURA_STORAGE_DIR`, `WEBRAIN_OBSCURA_ALLOW_PRIVATE_NETWORK`,
+`WEBRAIN_OBSCURA_OBEY_ROBOTS` and `WEBRAIN_OBSCURA_ARGS`; the exact flags and
+effects are in [Environment Variables](/reference/environment).
+
+**Obscura CDP surface:** webrain drives `Target`, `Page` (navigate, screenshot,
+PDF), `Runtime`, `DOM`, `Network`, `Storage` and `Input`. Obscura also exposes
+`Fetch` (request interception), `IO` (chunked streaming) and `LP.getMarkdown`;
+webrain has its own extraction and markdown paths and does not call those, so
+treat them as available to you through `webrain_eval`/CDP, not as webrain
+features.
 
 ## Moli (external CDP)
 

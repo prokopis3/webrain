@@ -8,6 +8,25 @@ description: Every way to install webrain — one-liners, package managers, from
 Pick a path. All of them give you the `webrain` binary; the first run of
 `webrain install` downloads the browser engine.
 
+## Set it up through your AI agent
+
+Paste this into Claude Code, Cursor, Copilot, Codex, DeepSeek Harness, or another
+agent with shell access:
+
+```text
+Install webrain from https://docs.webrayn.dev/installation (or a release binary).
+Run `webrain install` once so a browser engine is available.
+Register `webrain mcp` as a stdio MCP server in my client configuration.
+Verify with `webrain doctor`, then call webrain_navigate and webrain_extract
+on https://example.com. Report the doctor result and the first tool result,
+or tell me what I need to restart.
+```
+
+That path is intentionally executable: this page carries the commands and the
+install paths, [MCP Clients](/mcp/server) carries the client configuration,
+[Quickstart](/quickstart) carries the first tool call, and
+<https://webrayn.dev/llms.txt> indexes the rest.
+
 ## Global installation (recommended)
 
 <CodeGroup>
@@ -24,19 +43,27 @@ irm https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.ps1
 
 <Note>
   The script verifies the download against the release's `checksums.txt` before
-  installing, into `~/.local/bin` (override with `WEBRAIN_INSTALL_DIR`). On
-  Debian/Ubuntu that directory is already on `PATH` via `~/.profile`, so a new
-  shell is all you need afterwards — the installer checks the login shell and
-  says so instead of asking you to edit your profile. Inside WSL the same
-  command works as-is and picks the glibc `linux-x86_64` build.
+  installing (it warns and skips only if `checksums.txt` cannot be fetched).
+  Unix installs into `~/.local/bin` (override with `WEBRAIN_INSTALL_DIR`); on
+  Windows the PowerShell script uses `%LOCALAPPDATA%\Programs\webrain` and adds
+  that directory to the user `PATH`. On Debian/Ubuntu `~/.local/bin` is already
+  on `PATH` via `~/.profile`, so a new shell is all you need afterwards — the
+  installer checks the login shell and says so instead of asking you to edit your
+  profile. Inside WSL the same command works as-is and picks the glibc
+  `linux-x86_64` build.
 </Note>
 
-Then, in any terminal:
+Then, in any terminal — the quick path:
 
 ```bash
-webrain install          # Download Chrome for Testing (first time only)
-webrain mcp --http 9223  # start the MCP server
+webrain install          # 1. Download Chrome for Testing (first time only)
+webrain doctor           # 2. Verify engines, CDP ports, vault and MCP
+webrain mcp --http 9223  # 3. Start the MCP server on http://127.0.0.1:9223/mcp
 ```
+
+Prefer stdio? `webrain mcp` with no flag serves the same 19 tools over stdio.
+Already have Node 18+? [The npx path](/installation-npx) downloads the same
+release binary.
 
 ### Manual download
 
@@ -201,19 +228,22 @@ webrain install
 webrain install --engine obscura
 ```
 
-If you use `webrain chat`, two more steps belong to every upgrade. The Copilot
+If you use `webrain chat`, two more pieces belong to every upgrade. The Copilot
 runtime and the browser page are installed outside the binary, so a new version
 does not run the old ones:
 
 ```bash
 webrain install chat-ui            # the new page; an old one fails its digest check
-webrain install copilot --force    # without --force it sees the old runtime and stops
+webrain install copilot            # keyed on this build's pin, so no --force
 ```
 
-`install chat-ui` swaps an out-of-date page by itself (it verifies the unpacked
-files against this build's digests). `install copilot` has no version check —
-it finds *a* runtime and reports "already installed" — so `--force` is the step
-that gets missed.
+`webrain upgrade` refreshes both in the same run, and only the ones already on
+disk. `install chat-ui` swaps an out-of-date page by itself (it verifies the
+unpacked files against this build's digests). `install copilot` is keyed on the
+pin compiled into this build: a runtime from another version is replaced instead
+of reported as "already installed", and the old one is deleted once the new one
+verifies. `--force` is only for re-downloading the *same* pin, such as a truncated
+archive.
 
 ## OS compatibility
 

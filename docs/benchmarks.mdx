@@ -1,0 +1,293 @@
+---
+title: Benchmarks
+description: The dated benchmark record — the 50-page extraction run, engine scaling, the Browser Use protocol, and how to reproduce each.
+---
+
+# Benchmarks
+
+Every webrain number on this page is either **dated** or marked **undated, from
+origin/main README** (retrieved 2026-12-11). No number was produced by this page,
+and none was re-run while it was written. The webrain rows are end-to-end tool
+runs, not synthetic micro-benchmarks; the Browser Use rows are upstream results,
+labelled as such.
+
+![50-page benchmark sorted fastest to slowest: local obscura 10.5 s, local Chrome 11.7 s, WSL-native Lightpanda 1.0.7 via DSH MCP 21.6 s at 6 CDP connections and 22.2 s at 4, one-tab obscura 23.9 s, Lightpanda Cloud 36.9 s, cloud Chrome 37.6 s](/images/bench-50-pages.svg)
+
+## Browser Use BU Bench V2.1 — protocol only, no score claimed
+
+**Status:** protocol only. **No WebRain score has been produced.** This section
+exists so a future run is reproducible instead of comparing unrelated numbers.
+
+Upstream: [browser-use/benchmark](https://github.com/browser-use/benchmark),
+release **v2.1.1**; the public summary is
+[browser-use.com/browser-harness](https://browser-use.com/browser-harness).
+
+### Dataset verification (local only)
+
+The v2.1.1 `BU_Bench_V2.enc` was downloaded and decrypted **in memory only** for
+inspection (not committed, not published):
+
+- `n_tasks`: **200**
+- `revision`: `2026-09-25-reuters-playback`
+- encrypted-file SHA-256: `0c014b056192e261b06f04ed6da6dcf37f2135150cf58c87ea839bd4e150e5c3`
+- task IDs: `bu2-001` … `bu2-200` (per-task text/rubric intentionally not recorded)
+
+This verifies the task set and its revision, not a score. The score requires the
+runner, model/judge keys and a WebRain arm as described below.
+
+### What the upstream benchmark measures
+
+- 200 tasks, weighted findings rubric, score 0–100.
+- BrowserCode executor, GPT-6.1 Terra medium for the published harness rows;
+  findings judge `gpt-5.6-luna`, xhigh.
+- 60 minutes per task; one run per row; live sites drift.
+- Published rows include Browser Harness, Browser Use, Playwright MCP, Chrome
+  DevTools MCP, agent-browser, Stagehand and OpenCode browse.
+
+The tasks are encrypted in `BU_Bench_V2.enc` to keep them out of crawlers and
+model training. **Do not publish decrypted tasks or rubrics.**
+
+### Reproduce the upstream baseline
+
+```bash
+git clone --branch v2.1.1 --single-branch https://github.com/browser-use/benchmark.git
+cd benchmark
+uv sync --frozen --python 3.12
+curl -fsSL https://bcode.sh/install | bash -s -- --version 0.1.20 --no-modify-path
+cp .env.example .env
+# set OPENAI_API_KEY (Luna executor + judge)
+# set BROWSER_USE_API_KEY (Cloud browser + BrowserCode fetch)
+uv run python run_eval.py
+```
+
+For a short check: `uv run python run_eval.py --tasks 5` or exact IDs with
+`--task-ids bu2-171 bu2-185`. Record the release tag, commit, encrypted-file
+checksum and the full `run_data/.../config.json`.
+
+### WebRain arm requirements
+
+A WebRain score is only comparable if all of these match the upstream arm:
+
+1. **Same tasks and judge** — no task subset in the published row.
+2. **Same executor model and reasoning effort** — a different model is a
+   different row, not a WebRain-vs-Browser-Harness result.
+3. **Same browser and timeout** — local Chrome vs Cloud browser is a different
+   arm; record it.
+4. **WebRain as the browser tool** — the executor must call WebRain's MCP tools
+   rather than BrowserCode's own CDP helpers.
+5. **Full evidence** — save task JSON, judge input/output, screenshots and the
+   config; do not publish decrypted task text.
+
+There is no WebRain adapter in the upstream runner yet. Until that adapter is
+written and the 200-task run completes, the Browser Use row below stays
+**“not run — no score claimed.”**
+
+### Published rows (upstream, not ours)
+
+| Benchmark | Arm | Score | Cost/task | Evidence |
+|---|---|---:|---:|---|
+| BU Bench V2.1 | Browser Harness / Codex | 70.5 | $0.73 | upstream JSON |
+| BU Bench V2.1 | Browser Harness / own loop | 75.0 | $1.06 | upstream JSON |
+| BU Bench V2.1 | Browser Use 1.0.3 | 76.0 | $0.67 | upstream JSON |
+| BU Bench V2.1 | **WebRain** | **not run** | — | — |
+
+Do not put this score on the same axis as WebRain's 50-page extraction wall time:
+one is a rubric score across 200 agent tasks, the other is page throughput.
+
+## The 50-page extraction run
+
+**Date: undated.** The numbers were recorded in
+[`origin/main` README](https://github.com/prokopis3/webrain/blob/083a239/README.md)
+(retrieved 2026-12-11); no run date was kept. The two WSL-native Lightpanda rows
+are the exception — they were measured **2026-12-07**.
+
+These are measured end-to-end runs of `webrain_batch`. The 50-page runs use the
+same recipe URLs; the local Lightpanda rows use a **compact JSON-LD read** rather
+than the 7-field full-extraction schema, so their payload and wall time are not
+directly comparable to the Chrome/obscura rows.
+
+### The test rig
+
+| | Spec |
+|---|---|
+| **CPU** | 12th Gen Intel® Core™ i5-12600K — 10 cores / 16 threads |
+| **RAM** | 31.8 GB (15 GB free during the runs) |
+| **OS** | Windows 10 Pro 22H2, build 19045 |
+| **Local Chrome** | Chrome for Testing **158.0.8127.38**, headed, persistent profile |
+| **Local obscura** | **obscura 0.2.7**, render + stealth build (BoringSSL TLS impersonation) |
+| **Cloud** | Lightpanda Cloud, `euwest`, `fast_dc` proxy — `browser=chrome` and `browser=lightpanda`, one token, ~5–6 concurrent CDP connections |
+
+### Workload
+
+| Job | Pages | Page weight | Extracted |
+|---|---|---|---|
+| **Recipe catalogue behind Cloudflare** | **50** | ~1 MB HTML, server-rendered JSON-LD | ingredients, sectioned method steps, nutrition, rating, hero image, YouTube video + thumbnails, ~33–81 links/page — **~10.5 KB JSON per recipe** |
+| **Heavy Next.js SPA product pages** | 20 | ~1.07 MB HTML + large JS bundle | `__NEXT_DATA__` product fields; client-rendered prices excluded (they need a delivery slot) |
+
+### 50 pages — local vs cloud
+
+| Backend | Lane setup | Wall | Throughput | Avg / page | JSON payload |
+|---|---|---:|---:|---:|---:|
+| **local obscura 0.2.7** | **6 tabs, one connection** | **10.5 s** | **4.74 pages/s** | 1.18 s | 873 KB ¹ |
+| **local Chrome 158** | 6 tabs | **11.7 s** | **4.26 pages/s** | 1.31 s | 1,000 KB |
+| lightpanda 1.0.7 (WSL, DSH MCP, **2026-12-07**) | 6 CDP connections | 21.6 s | 2.32 pages/s | 2.33 s | compact JSON-LD (~400 KB) |
+| **lightpanda 1.0.7** (WSL, DSH MCP, **2026-12-07**) | 4 CDP connections | 22.2 s | 2.25 pages/s | 1.61 s | compact JSON-LD (~400 KB) |
+| local obscura 0.2.7 (serial reference) | 1 tab | 23.9 s | 2.10 pages/s | **0.46 s** | 873 KB |
+| **Lightpanda Cloud `browser=lightpanda`** | 5 connections | 36.9 s | 1.36 pages/s | 3.27 s | 863 KB |
+| **Lightpanda Cloud `browser=chrome`** | 5 connections | 37.6 s | 1.33 pages/s | 3.36 s | 889 KB |
+
+¹ Payload is the full-extraction JSON from the 1-tab run; the 6-tab wall uses the
+same page-load path with a compact JSON-LD read (full extraction adds <0.1 s/page).
+Recipe content is byte-for-byte identical across the **full-extraction** engines
+(0/50 field mismatches). The two local Lightpanda rows are a compact JSON-LD read
+(`url,title,recipe`, ~400 KB total) on the same 50 URLs, so do not read their wall
+time as equivalent. They were measured with the WSL-native Lightpanda 1.0.7
+binary through DSH MCP, repeating the endpoint in `cdp_urls` with
+`per_backend_concurrency: 1`.
+
+**Reading it:** the local engine is ~3.5× faster than the cloud because every page
+crosses the internet once; the cloud number is dominated by RTT, not parsing. The
+serial obscura row is the "fastest per page" trap: 0.46 s latency, but one lane
+means `50 × 0.46 ≈ 23 s` wall. Give the same connection 6 tabs and the wall drops
+to 10.5 s.
+
+### Obscura concurrency scaling (50 pages)
+
+| Tabs (K) | Wall | Throughput | Avg / page |
+|---:|---:|---:|---:|
+| 1 | 23.9 s | 2.10/s | 462 ms |
+| **6** | **10.5 s** | **4.74/s** | 1.18 s |
+| 10 | 10.1 s | 4.95/s | 1.85 s |
+
+The knee is at **K≈6**: K=10 buys 0.4 s and costs +57% per-page latency. On a
+Cloudflare-gated site the tabs share the cleared connection's cookie jar, so one
+`cf_clearance` import covers the whole batch.
+
+### Heavy SPA pages are origin-bound, not engine-bound
+
+**Date: undated** (obscura 0.2.5, 20 pages of a ~1 MB Next.js SPA, once-per-page
+cost ~3.2 s):
+
+| Layout | Wall | Result |
+|---|---:|---|
+| 1 connection | 3.2 s | 1/1 |
+| **4 connections** | **7.4 s** | 4/4 — 0.54 pages/s, the sweet spot |
+| 8 connections | 20.1 s | 8/8 |
+| 8 separate processes × 1 tab | 20.5 s | 8/8 — same as one process × 8 connections |
+| 20 tabs on one connection | 30.5 s | **0/20** — all hit the fixed 30 s `Page.navigate` cap |
+| 20 pages, 10 processes × 2 tabs | 42.1 s | 13/20, then retry 7/7 → **54.5 s** all 20 |
+
+On 0.2.7 the same 20 pages: **K=4 → 20/20 in 43.3 s**; K=6 → 52.4 s; K=20 → 0/20.
+More lanes stop helping once the origin throttles; retry the tail instead of
+raising K.
+
+### Retries, timeouts and dead endpoints (measured, since patched)
+
+**Date: undated.** The 30 s `Page.navigate` ceiling is no longer a dead end:
+`retry` re-navigates the **same tab**, `navigate_timeout_ms` (5 000–120 000) raises
+the per-command cap, and a refused CDP endpoint is no longer a result row.
+
+| Case | Before | After |
+|---|---|---|
+| 6 URLs whose first response stalls past 30 s | 0/6 ok, 30.4 s | **6/6 ok, 32.2 s, `retries_used=6`** |
+| 3 URLs stall 31.5 s, `navigate_timeout_ms: 45000` | 0/3, 30.3 s | **3/3, 31.8 s** |
+| 20 × ~1 MB SPA pages at K=20, obscura 0.2.5 | 8/20 ok, 62.2 s | **18/20 ok, 86.8 s, `retries_used=14`** |
+| 6 URLs + one dead `cdp_url` | `count=7`, first row = the dead endpoint | `count=6`, `connect_errors=1`, `suggested_concurrency=6` |
+
+Retries are opt-in (`retry: 0`) because they trade wall time for rows. `retry_on`
+defaults to `"timeout"`; a DNS or auth failure is not retried. `delay_ms` plus
+`autothrottle` adds a per-URL pause and grows it on failure (12 URLs / 2 lanes at
+`delay_ms: 300` = +2.0 s), reported as `stats.autothrottled`.
+
+### Memory footprint
+
+**Date: undated.** Measured with the same 50-page runs (`WorkingSet64`, all
+processes per engine, **Chrome/obscura only**):
+
+| Engine | Processes | Total working set | Largest process | Notes |
+|---|---:|---:|---:|---|
+| **Chrome 158** (profile + tabs) | 14 | **951–1,001 MB** | 257.6 MB (browser proc 189 MB / 45 threads) | ~56 MB per tab is the admission figure |
+| **obscura 0.2.7** (all local engines) | 14 | **517–582 MB** | 83.4 MB | serving process **73–83 MB**, 9–10 threads — pages add only a few MB each and are reclaimed per row |
+
+The 50-page batches open and close one tab per URL, so transient per-tab growth
+does not stay resident; free RAM during the runs stayed at **12.7–15 GB**. The
+Lightpanda memory reference (179–349 MiB) is an earlier Docker/WSL2 container
+measurement, not this native WSL run, and cannot be read with Windows
+`WorkingSet64`. If you size a fleet, use the per-tab figure for Chrome and the
+single-process footprint for obscura.
+
+## Other measured jobs
+
+**Date: undated, from origin/main README** (retrieved 2026-12-11). These are
+single runs on one machine; treat them as existence proofs, not guarantees.
+
+| Job | Result |
+|---|---|
+| Product scrape, live store | 407 products, ~17 tool calls, ~46K tokens |
+| Parallel batch | 132 products in one call, ~2–4 s/page on Lightpanda |
+| PDF text layer, 9-page paper ([arxiv 2408.09869](https://arxiv.org/pdf/2408.09869)) | **5.2 s**, 48 KB markdown, 32,401 chars, 10 table rows |
+| Same PDF via render + tiles + local vision | 157.9 s (render 4.6 + tiles 2.3 + vision 151.0), 17,330 chars |
+| Vision on a page the text layer lost | page 7: **0 chars** in text, recovered the appendix heading and the Figure 2 caption in 16 s |
+| Domain link crawl, static docs site — HTTP-only, sitemap-seeded, 20 routes, 8 workers | **20 pages, 0 errors, 400 unique same-domain links in 2.1 s** |
+| Sitemap inventory, same site | **38 URLs** from 2 sitemaps in **~274 ms** |
+| Same 40 docs pages vs Crawl4AI 0.9.6, 6 lanes each, both markdown | `webrain_batch` over MCP HTTP **5.6–11.8 s** (median 11.3 s) vs Crawl4AI **18.0–28.9 s** (median 21.5 s), 40/40 both |
+
+The Crawl4AI row has the method, repeats and caveats on
+[vs Crawl4AI](/comparisons/crawl4ai); treat that page as the source for the
+comparison, and this table as the summary.
+
+## Reproduce it
+
+The exact 50 recipe URLs and the saved payloads from the original runs are **not
+committed**, so these commands reproduce the method on your own list rather than
+replaying the identical pages.
+
+```bash
+# 1. One local engine with 6 lanes (the obscura row).
+#    `webrain tool` calls the MCP dispatcher in-process - no server needed.
+webrain tool webrain_batch '{
+  "op": "markdown",
+  "urls": ["https://example.com/recipe/1"],
+  "concurrency": 6,
+  "disable_resources": true,
+  "block_trackers": true,
+  "retry": 1,
+  "retry_on": "timeout",
+  "navigate_timeout_ms": 30000
+}' --raw
+
+# 2. Cloud lanes: one connection per lane, one tab each.
+webrain tool webrain_batch '{
+  "op": "markdown",
+  "urls": ["https://example.com/recipe/1"],
+  "cdp_urls": ["wss://your-cloud-cdp-endpoint", "wss://your-cloud-cdp-endpoint"],
+  "per_backend_concurrency": 1,
+  "disable_resources": true,
+  "block_trackers": true
+}' --raw
+
+# 3. Read the run's own accounting, not just the wall time.
+webrain tool webrain_stats '{}'
+```
+
+The original 50-page run measured full extraction (obscura/Chrome) and a compact
+JSON-LD read (Lightpanda); `op=markdown` above reproduces the page-load wall, not
+the identical payload.
+
+The batch reply carries `tabs_allowed`, `mem_total_mb`, `mem_available_mb`,
+`throttled_by_memory`, `cost_multiplier`, `retries_used`, `connect_errors` and
+`suggested_concurrency`, so you can see *why* a run looked slow instead of taking
+a number on faith.
+
+**Caveats, so you can discount the tables properly:** single runs on a warm HTTP
+cache; page weight and origin throttling dominate heavy pages; the cloud token
+caps live connections (~5–6); a Cloudflare-gated origin needs a headed-Chrome
+solve in the profile before obscura takes over the batch. The rig is one machine
+(i5-12600K, 32 GB), and the 50-page table mixes two payload shapes (full
+extraction vs compact JSON-LD) as labelled.
+
+## Related
+
+- [Performance](/comparisons/performance) — footprint, token cost and the vendor-claims split
+- [vs Crawl4AI](/comparisons/crawl4ai) — the 40-page comparison in full
+- [Scrape at scale](/guides/scrape-at-scale) — choosing lanes, concurrency and retries

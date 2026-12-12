@@ -5,6 +5,10 @@ description: Every webrain environment variable — engine paths, browser cache 
 
 # Environment Variables
 
+Every variable is read **once**, at process start or at CDP attach. Change one and
+restart the MCP server; a stealth change also needs a fresh tab, because injected
+scripts live as long as the tab.
+
 | Variable | Description | Default |
 |---|---|---|
 | `CDP_URL` | CDP endpoint to attach to | `http://127.0.0.1:9222` |

@@ -1,0 +1,93 @@
+---
+title: Architecture
+description: The crate map and the runtime path — one binary, three crates, one CDP backend.
+---
+
+# Architecture
+
+One binary is a CLI, an MCP stdio server and an MCP HTTP server. The workspace is
+three Cargo members, edition 2024. There is **no intent detection in the code**
+and **no model in the extraction path**: the client's model chooses a tool, and
+extraction is JSON / regex / JSON-LD / table / autoschema / BM25.
+
+The canonical map is [`ARCHITECTURE.md`](https://github.com/prokopis3/webrain/blob/main/ARCHITECTURE.md);
+the decision log is [`docs/adr/`](https://github.com/prokopis3/webrain/tree/main/docs/adr).
+This page is the short version.
+
+## Crate map
+
+```text
+webrain (bin) ──────► webrain-mcp ──────► webrain-core ──────► CDP
+CLI subcommands       stdio + HTTP RPC    BrowserBackend         Chrome / Obscura / Lightpanda / external
+```
+
+| Crate / tree | Kind | Owns |
+|---|---|---|
+| `webrain-core` | library | `BrowserBackend` + `CdpBackend`, engines, extraction, vault, proxy, SERP, local media/vision, install/launch, operator skills |
+| `webrain-mcp` | library | stdio and HTTP JSON-RPC transports; `tools.rs` owns the tool surface and one `call_tool` dispatcher |
+| `webrain-cli` | binary | subcommand routing; the optional `chat` feature adds the chat runtime and browser UI |
+| `integrations/dsh-webrain` | bundle | DeepSeek Harness profile bundle wrapping the same MCP server |
+| `clawhub/` | publish tree | OpenClaw/ClawHub bundle sources and its skill copy |
+| `skills/webrain/` | shipped assets | operator skill compiled into the binary with `include_str!` |
+
+## Runtime path
+
+```text
+1. RESOLVE   argv / JSON-RPC -> command or tool (map_surface) -> handler
+2. CONNECT   CdpBackend attaches to Chrome, Obscura, Lightpanda or an external CDP endpoint
+3. ACT       navigate | eval | interact | extract | batch | crawl | ...
+4. REPORT    typed JSON over MCP or stdout - never raw HTML
+```
+
+- **Entry:** `main()` in `webrain-cli/src/main.rs:1040` is a `match`-based
+  subcommand router (no `clap`). `webrain mcp` calls
+  `webrain_mcp::run_stdio()` or `run_http(addr)`
+  (`webrain-mcp/src/lib.rs:1724`, `:1883`).
+- **Tool surface:** `list_tools()` (`webrain-mcp/src/tools.rs:900`) returns the
+  19 `webrain_*` schemas; `call_tool()` (`webrain-mcp/src/tools.rs:2352`) is the
+  dispatcher, and `map_surface()` (`:1778`) folds legacy one-action names onto the
+  consolidated arms.
+- **Backend:** `BrowserBackend` (`webrain-core/src/browser.rs:535`) is the trait;
+  `CdpBackend` is the only implementation, and every engine speaks CDP.
+- **Page state:** a navigation returns `PageState` (`webrain-core/src/browser.rs:13`)
+  with `title`, `text`, `elements[]`, links, `challenge`, `crippled` and
+  `chrome_error`.
+
+## Where the code lives
+
+| Module | Responsibility |
+|---|---|
+| `webrain-core/src/browser.rs` | backend trait; `PageState`, `PageResult`, `InteractiveElement` |
+| `webrain-core/src/backends/cdp.rs` | `CdpBackend` — navigate, eval, trusted input, screenshots, PDF |
+| `webrain-core/src/engines.rs` | spider, vision tiles, batch results, extraction, BM25 |
+| `webrain-core/src/read.rs` | page as Markdown over HTTP, no browser |
+| `webrain-core/src/install.rs` / `launch.rs` | engine/model downloads, discovery, engine spawn |
+| `webrain-core/src/vault.rs` / `login.rs` | AES-256-GCM credentials + RFC 6238 TOTP; CDP login |
+| `webrain-core/src/serp.rs` / `proxy.rs` | search-provider tiers; proxy rotation |
+| `webrain-core/src/captcha.rs` | image/grid CAPTCHA helpers and the paid reCAPTCHA-v2 solver |
+| `webrain-cli/src/chat*.rs` | chat command, local HTTP server, session/turn state, UI asset |
+
+The chat runtime is optional: static/musl builds omit it. See
+[Chat](/guides/chat) for what each release target carries.
+
+## Two invariants
+
+1. **Browser identity is state.** A profile, a session and a solved challenge are
+   runtime state, not disposable resources. Protected navigation starts with real
+   Chrome + a persistent profile + a session (`webrain launch` / `webrain login`),
+   never an anonymous retry loop.
+2. **A challenge page is not successful navigation.** Read the `challenge` field
+   on every navigate and never extract a challenge, login or consent page as
+   target content. What the code can and cannot clear is on
+   [Capabilities](/concepts/capabilities).
+
+## Deep dives
+
+- [Runtime Flow](/concepts/runtime-flow) — the line-by-line walk from entrypoint to tool executor
+- [`ARCHITECTURE.md`](https://github.com/prokopis3/webrain/blob/main/ARCHITECTURE.md) — the current map
+- [`docs/adr/`](https://github.com/prokopis3/webrain/tree/main/docs/adr) — why each layer looks this way
+- [`docs/ENGINEERING_NOTES.md`](https://github.com/prokopis3/webrain/blob/main/docs/ENGINEERING_NOTES.md) — measured constraints
+- [Tools reference](/reference/tools) — every tool and selector
+
+Verify a change against the code rather than this map: `cargo test --workspace`,
+`webrain doctor` and `list_tools()` are the executable checks.

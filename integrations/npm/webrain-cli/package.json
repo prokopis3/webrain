@@ -1,0 +1,37 @@
+{
+  "name": "@webrain/cli",
+  "version": "0.23.0",
+  "description": "Download and run the prebuilt webrain CLI and MCP server without a Rust toolchain.",
+  "license": "MIT",
+  "author": "webrain contributors",
+  "bin": {
+    "webrain": "bin/webrain.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "bin/webrain.js",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "homepage": "https://github.com/prokopis3/webrain",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/prokopis3/webrain.git",
+    "directory": "integrations/npm/webrain-cli"
+  },
+  "bugs": {
+    "url": "https://github.com/prokopis3/webrain/issues"
+  },
+  "keywords": [
+    "webrain",
+    "mcp",
+    "browser-automation",
+    "scraping",
+    "cli",
+    "downloader"
+  ]
+}

@@ -1,0 +1,71 @@
+---
+title: Capabilities
+description: What webrain can and cannot clear, stated per challenge type — implemented, best-effort, and detect-only.
+---
+
+# Capabilities
+
+Challenge handling is where documentation usually outruns code. This page states
+what the runtime actually does, per challenge type, with the file and line that
+decides it. Read it before promising a gated scrape.
+
+The short version: **webrain does not bypass anti-bot systems.** It gives real
+Chrome a persistent identity, waits or interacts where the code says it does, and
+returns a result you can verify.
+
+## The capability table
+
+| Challenge | What webrain does | Code path | Gate outcome | Where |
+|---|---|---|---|---|
+| Cloudflare interstitial | Polls the page title/body, reloads every 15 s, up to 90 s — **only in the `login` / `launch` flow**, never on a plain `navigate` | implemented | best-effort | `webrain-core/src/backends/cdp.rs:2607`, called from `webrain-core/src/login.rs:206` and `webrain-cli/src/main.rs:2162` |
+| Turnstile | Scores the widget iframe, makes **one** trusted claim attempt, then polls for a token for up to 30 s | implemented | best-effort | `webrain-core/src/backends/cdp.rs:2652` (claim guard at `:2728`, token poll at `:2707`) |
+| reCAPTCHA | Same native claim path, including the checkbox anchor offset; an optional paid solver returns **a token only** | implemented native claim; solver optional | best-effort | `webrain-core/src/backends/cdp.rs:2653-2691`; `webrain-core/src/captcha.rs:103`, `:241`, `:349` |
+| hCaptcha | **Not a solver.** The widget can be claimed natively; reading a puzzle is `webrain_vision` `op=ask` with an agent or human choosing the tiles | assisted | not guaranteed | `webrain-mcp/src/tools.rs:1236`; [`captcha-solve.md`](https://github.com/prokopis3/webrain/blob/main/skills/webrain/workflows/captcha-solve.md) |
+| Image / drag puzzles | Trusted input primitives only — `drag`, `drag_path` (one press-and-paint stroke) and `hold`; the agent or a human still decides where to move | implemented primitives | caller-driven | `webrain-mcp/src/tools.rs:992-1007` |
+| 2FA / approval | Returns `waiting_for_human: true`; a stored TOTP seed is autofilled, the human confirms | implemented wait + TOTP | human-in-the-loop | `webrain-core/src/login.rs:258-279` |
+| Hard WAF / IP block | Classified as `blocked` and reported as the navigation result | detect-only | n/a | `webrain-core/src/browser.rs:138`, `:226`, `:294` |
+
+**Implemented** means the runtime performs that action without help. **Assisted**
+means the browser primitive exists but the puzzle content needs a human or an
+agent's decision. **Detect-only** means it labels the page and stops. **Best-effort**
+is the outcome for the implemented paths: they try, they may fail, and they say
+so. There is no mode that promises a gate will clear.
+
+## Interaction is not success
+
+A clicked widget, a non-empty token and a session cookie are **evidence**, not
+proof that the destination loaded. The current code checks:
+
+- the challenge classifier no longer matches the page (`wait_out_challenge` returns
+  when `detect_antibot` is `None` — `webrain-core/src/backends/cdp.rs:2621`);
+- the hidden response textarea has a value (`wait_turnstile_token` —
+  `webrain-core/src/backends/cdp.rs:2707`), or the block copy and widget are gone
+  (`:2719-2726`);
+- a session-ish cookie is present for the login host (`webrain-core/src/login.rs:128`,
+  called at `:246`).
+
+It does **not** assert that the destination's content is present. So a caller must
+still verify the target after a gate clears: check `challenge` is `null`, then
+confirm the expected URL, title or content marker before extracting. A challenge
+shell that still carries a token is **not solved** — report the gate; do not
+extract from it.
+
+## Using it
+
+1. Read `challenge` on every `webrain_navigate` (`webrain-core/src/browser.rs:22`).
+2. Route a gated page to real Chrome + a persistent profile + a session — the
+   [native path](/concepts/challenges#the-native-way-persistent-profile-real-chrome-session).
+3. For a widget or puzzle, use the primitives and a human/agent decision; for 2FA,
+   act when the login result says `waiting_for_human`.
+4. Verify content, then extract.
+
+Obscura and Lightpanda cannot pass interactive challenges: the challenge VM needs
+real Chrome. That is a routing rule, not a tuning problem — see
+[Browser Engines](/concepts/browsers).
+
+## Related
+
+- [Challenges & Anti-Bot](/concepts/challenges) — the detection vocabulary and the login flow
+- [Agent Decision Guide](/guides/agent-decision-guide) — which tool for a gated page
+- [Protected sites](/agent/protected-sites) — the operator procedure
+- [`AGENTS.md`](https://github.com/prokopis3/webrain/blob/main/AGENTS.md) — capability-driven claims are a hard rule for contributors

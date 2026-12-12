@@ -26,7 +26,8 @@
               "index",
               "overview",
               "quickstart",
-              "installation"
+              "installation",
+              "installation-npx"
             ]
           },
           {
@@ -42,10 +43,12 @@
           {
             "group": "Concepts",
             "pages": [
+              "concepts/architecture",
               "concepts/browsers",
               "concepts/profiles",
               "concepts/sessions",
               "concepts/challenges",
+              "concepts/capabilities",
               "concepts/runtime-flow"
             ]
           },
@@ -70,6 +73,7 @@
           {
             "group": "Comparisons",
             "pages": [
+              "benchmarks",
               "comparisons/playwright",
               "comparisons/browser-use",
               "comparisons/firecrawl",
