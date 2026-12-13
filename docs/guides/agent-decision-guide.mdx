@@ -17,14 +17,14 @@ runtime by `webrain_guide`.
 | Move to a URL, read page state + challenge | `webrain_navigate` | — |
 | Read the page (a11y, semantic tree, HTML, images, screenshot, pixel) | `webrain_observe` | `what=…` |
 | Read the page's own XHR/fetch traffic, and the body of one response | `webrain_network` | `op=…` |
-| Click, type, press, scroll, select, hover, upload, dialogs | `webrain_interact` | `action=…` |
+| Click, type, press, scroll, select, hover, upload, dialogs, drag a path, frame geometry | `webrain_interact` | `action=…` |
 | Extract structured data (autoschema, schema, regex, table, JSON-LD, BM25) | `webrain_extract` | `mode=…` |
-| Fast no-browser HTTP fetch of static pages | `webrain_scrape` | — |
-| Run many URLs (fetch/extract/interact/eval/screenshot) | `webrain_batch` | `op=…` |
-| Crawl a site (spider, sitemap, scan, validate) | `webrain_crawl` | `mode=…` |
+| Fast no-browser HTTP fetch of static pages, conditional GET | `webrain_scrape` | `if_changed` |
+| Run many URLs (fetch/extract/interact/eval/screenshot; `if_changed` on scrape) | `webrain_batch` | `op=…` |
+| Crawl a site (spider, sitemap, scan, validate; `http_only`/`render_if_needed`/`dedupe_pages`) | `webrain_crawl` | `mode=…` |
 | Engine and connection stats (pool, tabs, memory budget) | `webrain_stats` | — |
 | Search the web (DDG/Google/Bing/Brave) | `webrain_search` | — |
-| Typed SERP JSON (position/title/url/domain/snippet) | `webrain_serp` | `engine=…` |
+| Typed SERP JSON (position/title/url/domain/snippet), parallel engine set + RRF | `webrain_serp` | `engine=…` / `engines=[...]` |
 | PDF page / extract / render / images | `webrain_pdf` | `op=…` |
 | Download files (HTTP / yt-dlp), media | `webrain_download` | `engine=…` |
 | Transcribe + describe a video (no browser) | `webrain_watch` | — |
@@ -38,6 +38,10 @@ runtime by `webrain_guide`.
 
 **I need to reach a page** → `webrain_navigate`. Read the returned `challenge`
 field — if non-null, the page is gated (see [Challenges](/concepts/challenges)).
+The same reply carries `caps()`: engine identity plus tri-state `layout`,
+`screenshots`, `pdf`, `a11y`, `trusted_input` and `geo_emulation` flags. `null`
+means "not proven on this connection" — do not read it as "unsupported", and do
+not assume a Chrome-shaped endpoint is Chrome.
 
 **It rendered, but nothing is clickable** → hydration, not a block. `navigate`
 returns at `readyState: complete`, before an SPA mounts, so re-probe after ~1s
@@ -66,7 +70,9 @@ canvas/audio/`canPlayType`, which made Next.js abort with
 
 **I need to click / type / scroll** → `webrain_interact` (`action=click`,
 `type`, `press`, `scroll`, `select`, `hover`, `check`, `upload`, `wait`,
-`dismiss_overlays`, …).
+`dismiss_overlays`, …). Draw-the-curve gates need `action=drag_path` with
+`points:[[x,y],…]` — one trusted press-paint stroke; `action=frame_box` returns a
+closed-shadow/OOPIF iframe's page-space box for ordinary `click_coords`.
 
 **I need data from the page** → `webrain_extract`:
 
@@ -76,9 +82,16 @@ canvas/audio/`canPlayType`, which made Next.js abort with
 
 **Static HTML, no JS?** → `webrain_scrape` (one HTTP GET: no browser process, no render, no JS).
 
+**Monitoring a page or a list?** → `webrain_scrape {if_changed:true}` (or
+`webrain_batch {op:"scrape", if_changed:true}`). An unchanged page is a 304 /
+`changed:false` with no body; a changed one returns the content and extraction
+from the same GET, so a timer never pays for a body it already has.
+
 **One URL → many pages** → `webrain_crawl` (`mode=spider`, `sitemap`, `scan`).
 `seed_from_sitemap` starts the frontier from the site's own sitemap instead of
-guessing links, and the crawler's full argument table is below.
+guessing links; `http_only` keeps a static site browserless, `render_if_needed`
+renders only JS shells, and `dedupe_pages` drops paginated near-duplicates. The
+crawler's full argument table is below.
 
 **A fixed list of URLs** → `webrain_batch` (`op=fetch | extract | interact |
 eval | screenshot`, optional `cdp_urls` fan-out).
@@ -105,6 +118,9 @@ change its behaviour, and the ones worth setting deliberately on a real site.
 |---|---|---|
 | `respect_robots` | `false` | Fetches **each origin's** `robots.txt` (cached per origin) and honours `Allow` / `Disallow` (longest match, `Allow` wins ties, `*` and `$` patterns) plus `Crawl-delay` / `Request-rate` as a **floor** under `delay_ms`. A slow host is never crawled at the seed's speed. |
 | `seed_from_sitemap` | `false` | Seeds the frontier from the site's own sitemap. Robots rules still apply to the discovered URLs. |
+| `http_only` | `false` | Every page over the pooled HTTP agent — no tab, no JS. Ideal for link discovery on static sites. |
+| `render_if_needed` | `false` | Fetch over HTTP first, render **only** JS shells; a static site costs ~100 ms/page instead of a tab. Ignored with `http_only`. |
+| `dedupe_pages` | `false` | Drop pages that are near-duplicates of one already kept (SimHash, radius 6) and report `duplicates`; keeps one row from a paginated template. |
 | `retry` | `0` (max 5) | Re-fetches a page that failed **or returned an anti-bot challenge**: 500 ms, 1 s, 2 s, 4 s, capped at 30 s and raised to the origin's `Retry-After` when it sends one. A page still blocked is recorded as `challenge: <kind>` and counted in `stats.challenged`. |
 | `concurrency` | `4` | Worker tabs. Multi-target engines only (Chrome, obscura, an external Moli endpoint); lightpanda serialises. |
 | `concurrency_per_domain` | `0` (no cap) | Max in-flight requests to one host while the global workers stay wide. A capped URL waits in the frontier: skipped, never dropped. |
@@ -132,6 +148,10 @@ Read the reply's `stats` before re-running. `challenged`, `retries` and the
 | "Get a transcript + frames of this video" | `webrain_watch` | no browser |
 | "Get the top search results as JSON" | `webrain_serp` | `engine=duckduckgo` |
 | "Log in and keep the session" | `webrain_session` | vault + TOTP |
+| "Tell me when this page changes" | `webrain_scrape` | `if_changed:true`; batch `op=scrape` for a list |
+| "Draw the curve / press and hold" | `webrain_interact` | `action=drag_path` / `action=hold` |
+| "Crawl a static site cheaply" | `webrain_crawl` | `http_only`, `render_if_needed`, `dedupe_pages` |
+| "Search several engines at once" | `webrain_serp` | `engines:[...]`, RRF-fused |
 
 ## Related
 
