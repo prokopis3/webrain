@@ -90,13 +90,14 @@ COPY --from=builder /app/webrain /usr/local/bin/webrain
 # /root/.config + /root/.cache volumes in docker-compose.yml) when the sandbox
 # story is settled.
 #
-# OCI labels: ghcr.io renders `org.opencontainers.image.description` as the
-# package description. Without it every published version reads "No description
-# provided" (0.11.0 → 0.15.3 all did). VERSION is passed by engine-image.yml from
-# the release tag; a local `docker build` leaves it at "dev".
+# OCI labels: image metadata for local inspection and OCI consumers. GHCR's
+# package page reads the manifest-index annotation set by engine-image.yml, not
+# these labels — keep the description text in sync with IMAGE_DESCRIPTION there.
+# VERSION is passed by engine-image.yml from the release tag; a local
+# `docker build` leaves it at "dev".
 ARG VERSION=dev
 LABEL org.opencontainers.image.title="webrain" \
-      org.opencontainers.image.description="Portable MCP browser-automation and scraping server: 18 CDP tools for navigation, extraction, PDF, SERP and media, driven entirely by the LLM prompt." \
+      org.opencontainers.image.description="Portable MCP browser-automation and web-scraping server: 19 tools, three engines and any external CDP endpoint, one binary, any OS." \
       org.opencontainers.image.source="https://github.com/prokopis3/webrain" \
       org.opencontainers.image.url="https://github.com/prokopis3/webrain" \
       org.opencontainers.image.documentation="https://github.com/prokopis3/webrain/blob/main/README.md" \

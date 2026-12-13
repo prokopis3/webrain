@@ -55,6 +55,9 @@ permissions:
 
 env:
   IMAGE: webrain
+  # The package page reads this from the OCI index annotation, not from the
+  # image-level LABEL in docker/Dockerfile (see the annotated push step below).
+  IMAGE_DESCRIPTION: "Portable MCP browser-automation and web-scraping server: 19 tools, three engines and any external CDP endpoint, one binary, any OS."
 
 jobs:
   publish:
@@ -185,6 +188,26 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      # GHCR renders the package description from the OCI *index* annotation,
+      # not from the image-level `org.opencontainers.image.description` label:
+      # labels live in the platform config, which the package page never reads.
+      # A second, cache-hit build pushes the index with the annotation; the
+      # first build stays local for the Docker Hub and Fly pushes below.
+      - name: Build and push annotated image to ghcr
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/${{ github.repository_owner }}/$IMAGE:${{ env.TAG }}
+          annotations: |
+            index:org.opencontainers.image.description=${{ env.IMAGE_DESCRIPTION }}
+            index:org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            index:org.opencontainers.image.licenses=MIT
+          build-args: VERSION=${{ env.TAG }}
+          cache-from: type=gha
+
       # Each push records the digest the registry ITSELF returned. Reading it from
       # `docker push` output rather than reconstructing a ref and inspecting it
       # means the summary can only ever report what was actually uploaded.
@@ -195,10 +218,10 @@ jobs:
         run: |
           set -euo pipefail
           REF="ghcr.io/${{ github.repository_owner }}/$IMAGE:$TAG"
-          docker tag "$IMAGE:$TAG" "$REF"
-          OUT="$(docker push "$REF" 2>&1)"
-          printf '%s\n' "$OUT"
-          DIGEST="$(printf '%s\n' "$OUT" | sed -n 's/.*digest: \(sha256:[a-f0-9]*\).*/\1/p' | tail -n1)"
+          # The annotated build above already pushed the version tag. Read the
+          # digest GHCR stored instead of pushing the unannotated local image
+          # over it (which is what dropped the description before).
+          DIGEST="$(docker buildx imagetools inspect "$REF" --format '{{json .Manifest.Digest}}' 2>/dev/null | tr -d '"' || true)"
           echo "| \`ghcr.io/${{ github.repository_owner }}\` | \`${DIGEST:-unknown}\` |" >> "$GITHUB_STEP_SUMMARY"
 
           # `latest` is a claim about which version is current, so it is decided by
@@ -208,8 +231,12 @@ jobs:
           # resolved to whatever the reader assumed.
           LATEST_TAG="$(gh api "repos/${{ github.repository }}/releases/latest" --jq .tag_name 2>/dev/null || true)"
           if [ "v${TAG}" = "${LATEST_TAG}" ]; then
-            docker tag "$IMAGE:$TAG" "ghcr.io/${{ github.repository_owner }}/$IMAGE:latest"
-            docker push "ghcr.io/${{ github.repository_owner }}/$IMAGE:latest"
+            # Copy the annotated version manifest to `latest`, keeping the
+            # description annotation; tagging the local unannotated image and
+            # pushing it would replace the index and clear the package page.
+            docker buildx imagetools create \
+              --annotation "index:org.opencontainers.image.description=${IMAGE_DESCRIPTION}" \
+              -t "ghcr.io/${{ github.repository_owner }}/$IMAGE:latest" "$REF"
             echo "| \`ghcr.io/${{ github.repository_owner }}/$IMAGE:latest\` | moved to \`${TAG}\` |" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "::notice::not moving :latest — newest release is '${LATEST_TAG:-unknown}', this build is '${TAG}'"
