@@ -13,7 +13,7 @@ mode: custom
   <div className="wrap">
     <div className="hero">
       <div>
-        <span className="eyebrow"><i className="eyebrow-dot" aria-hidden="true" />Open-source Rust MCP server<a className="eyebrow-ver" href="/changelog">v0.23.0</a></span>
+        <span className="eyebrow"><i className="eyebrow-dot" aria-hidden="true" />Open-source Rust MCP server<a className="eyebrow-ver" href="/changelog">v0.24.0</a></span>
         <h1><em>Real-browser</em> control for agentic software.</h1>
         <p className="lede">webrain exposes a real browser over MCP. Your agent — Claude Code, Cursor, Copilot, Codex, or your own loop — gets navigation, reading, interaction, schema-typed extraction, and crawling, with persistent profiles, selectable engines, and fully local execution. No hosted API between the agent and the page.</p>
         <div className="cta-row">
@@ -919,14 +919,14 @@ webrain tool webrain_navigate url=https://example.com
       </div>
       <div className="news">
         <a className="news-item" href="/changelog">
-          <span className="news-tag">v0.23.0</span>
-          <div><b>Cross-origin CAPTCHA frames and motion bursts</b><p><code>webrain_eval_in_frame</code> now attaches OOPIF challenge targets (hCaptcha, Turnstile, Stripe); pixel captures can take 1–8 motion frames of an animated challenge.</p></div>
-          <span className="news-date">5 Dec 2026</span>
+          <span className="news-tag">v0.24.0</span>
+          <div><b>Moli measured on one fixture</b><p>Moli joins as an externally started CDP endpoint; <code>engine-conformance</code> runs any endpoint through the same local page, and <code>caps()</code> reports only the capabilities that endpoint has proven.</p></div>
+          <span className="news-date">13 Dec 2026</span>
         </a>
         <a className="news-item" href="/changelog">
-          <span className="news-tag">v0.23.0</span>
-          <div><b>Chat keeps its runtime session</b><p>A saved provider uses its vault key, and a resumed chat reuses the SDK session instead of replaying the transcript into a blank one.</p></div>
-          <span className="news-date">5 Dec 2026</span>
+          <span class="news-tag">v0.24.0</span>
+          <div><b>Search fuses, crawl stops paying for static pages</b><p><code>engines:[...]</code> runs in parallel and RRF-fuses the answers; <code>render_if_needed</code> and <code>dedupe_pages</code> cut crawl cost, and <code>if_changed</code> turns recurring checks into conditional GETs.</p></div>
+          <span className="news-date">13 Dec 2026</span>
         </a>
         <a className="news-item" href="/comparisons/performance">
           <span className="news-tag">measured</span>
