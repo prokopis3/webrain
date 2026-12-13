@@ -38,12 +38,13 @@ Web automation shouldn't mean wiring up a driver, a browser download, and your o
 
 ## What you can do with it
 
-- **Scrape at scale** — `webrain_batch` runs one op across many URLs in parallel tabs; `webrain_crawl` handles spider / sitemap / infinite-scroll / URL-validation, both with auto-throttle and checkpoint-resume.
+- **Scrape at scale** — `webrain_batch` runs one op across many URLs in parallel tabs; `webrain_crawl` handles spider / sitemap / infinite-scroll / URL-validation, fetches static sites over HTTP (`http_only`) or renders only JS shells (`render_if_needed`), drops near-duplicate pages, and keeps auto-throttle and checkpoint-resume.
+- **Monitor pages without re-downloading** — `if_changed` on `webrain_scrape` (and on `webrain_batch op=scrape`) is a conditional GET: an unchanged page answers a 304 or `changed:false` with no body, a changed one returns the new content and extracted data from the same response.
 - **Structured data without hand-written selectors** — `webrain_extract` mode `autoschema` proposes the repeated container, then `schema` / `regex` / `table` / `jsonld` read it. All zero-LLM.
 - **Stealth login** — real-Chrome profiles with an encrypted local credential vault (AES-256-GCM + optional TOTP), plus cookie transfer across engines.
 - **Get past challenges** — every `webrain_navigate` reports a `challenge` field; protected sites are attempted with real Chrome + a persistent profile + native login, and whether a gate clears depends on the site. Native CAPTCHA/vision v2 (drag, `eval_in_frame`, vision ask) — no Python sidecar.
 - **See the page** — `webrain_observe` (state / a11y / semantic tree) plus vision tiles (screenshot → vector store) for tables and charts.
-- **Structured search** — `webrain_serp` returns typed JSON (`position`/`title`/`url`/`domain`/`snippet`), deduped and paginated, across provider tiers: free HTTP engines → Brave API key → browser render → serpapi.
+- **Structured search** — `webrain_serp` returns typed JSON (`position`/`title`/`url`/`domain`/`snippet`), deduped and paginated, across provider tiers: free HTTP engines → Brave API key → browser render → serpapi. A caller can pass its own engine set (`engines:[...]`); browser engines run in their own tabs and the answers are fused with Reciprocal Rank Fusion.
 - **Read anything** — `webrain_pdf` (extract + render), JSON-LD, media, plus `webrain_scrape` for static pages over plain HTTP with no browser process at all.
 - **Talk to it, and watch it work** — `webrain chat` drives all of the above from your own model key; `chat --serve` puts that turn in a page with tool cards you can re-run, model-written follow-up chips, conversation totals, and replies that can be laid out as cards or tables instead of prose. See [Chat](#chat).
 
@@ -51,21 +52,24 @@ Web automation shouldn't mean wiring up a driver, a browser download, and your o
 
 ### Browser automation with durable session state
 - **Three engines, one CDP contract.** Chrome, obscura, and Lightpanda — plus any external CDP server (Moli, for example) — are driven through the same backend; `cdp_urls` fans out across endpoints, and `webrain_batch` reports the concurrency it actually obtained.
+- **Honest capability reports.** `caps()` in `navigate` and batch replies names the engine and reports layout, screenshots, PDF, tabs, trusted input and geo emulation as `true`/`false`/`null`; `null` means "not proven on this connection", and a Chrome-shaped endpoint is not assumed to be Chrome.
 - **Sessions are state, not a fresh browser.** `webrain_session` keeps profiles, cookies, storage state, and authenticated tabs; profiles live on disk per service/account.
 - **Protected-site workflow.** Persistent Chrome profiles plus an encrypted vault (AES-256-GCM, optional TOTP) for native login; every navigation returns a `challenge`/`crippled` classification.
 - **Network observability.** `webrain_network` captures the page's own requests and response bodies; `webrain_stats` separates host pressure from page latency.
 
 ### Crawling and batch execution
 - **Full crawl engine.** `webrain_crawl` supports BFS/DFS/best-first spiders, sitemap discovery, infinite-scroll scanning, and URL validation, with allow/deny filters, domain allowlists, per-domain concurrency, robots.txt, retries, AutoThrottle, and `crawldir` checkpoint/resume.
+- **Pay for the page, not the browser.** `http_only` keeps static crawls browserless; `render_if_needed` fetches over HTTP and renders only JS shells; `dedupe_pages` collapses paginated near-duplicates before they reach the reply.
+- **Proxy lanes, not request rotation.** `webrain proxy-lanes` prints one browser lane per `WEBRAIN_PROXIES` exit plus a ready `cdp_urls` batch payload, because a browser's egress is fixed at launch.
 - **Batch across URLs.** `webrain_batch` runs fetch/markdown/extract/scrape/read/eval/interact/screenshot/assets over many URLs, using parallel tabs or the no-browser HTTP path.
 - **Resource control.** Disable resources, block trackers, cap memory-aware tab budgets, set navigation timeouts/retries, and pin proxies per request or profile.
 - **Recoverable by design.** Checkpoints, response caches, retry/backoff, and dead-endpoint stats keep long jobs diagnosable.
 
 ### Structured extraction and media
-- **Selectors optional.** `webrain_extract` mode `autoschema` finds the repeated container; `schema`, `regex`, `table`, `jsonld`, and `bm25` turn it into structured JSON without an LLM.
+- **Selectors optional.** `webrain_extract` mode `autoschema` finds the repeated container; `schema`, `regex`, `table`, `jsonld`, and `bm25` turn it into structured JSON without an LLM — `table` builds a real thead/colspan/rowspan grid and `jsonld` includes schema.org microdata.
 - **Read everything.** `webrain_scrape` for static HTTP, `webrain_observe` for state/a11y/semantic/Shadow DOM, `webrain_pdf` for text/render/images, and vision tiles for charts and tables.
 - **Media pipeline.** `webrain_watch` produces timestamped transcripts and frames with local Whisper, while downloads support plain HTTP and yt-dlp.
-- **Search as data.** `webrain_serp` returns typed, deduped, paginated results across HTTP engines, Brave API, browser render, and serpapi.
+- **Search as data.** `webrain_serp` returns typed, deduped, paginated results across HTTP engines, Brave API, browser render, and serpapi, with per-engine provenance; `auto` and caller-supplied `engines:[...]` fuse results with RRF, and browser searches run in isolated tabs.
 
 ### AI-native by design
 - **MCP server, not a wrapper.** 19 intent-based tools over stdio or HTTP; works with Copilot, Claude, Cursor, Codex, DeepSeek Harness, or a custom agent loop.

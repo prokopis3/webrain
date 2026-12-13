@@ -60,6 +60,12 @@ Cursor, …). Follow `docs/guides/agent-decision-guide.mdx` — or just call the
 | Lightweight / minimal, want real a11y | lightpanda — real AX tree; v1.0.6+ paints screenshots from its layout engine, v1.0.7+ supports parallel tabs; older builds returned a text-only placeholder and were single-target |
 | Static HTML, no JS/auth | `webrain_fetch_http` |
 
+`caps()` in navigate/batch replies names the engine and reports capability tri-states
+(`layout`, `screenshots`, `pdf`, `a11y`, `trusted_input`, `geo_emulation`). `null`
+means "not proven on this connection", never "unsupported"; and a Chrome-shaped
+`Browser` string is reported `unknown` because obscura mimics it — do not infer
+Chrome from identity strings alone.
+
 ### Obscura batch: tabs share the process, connections add CPU (measured)
 
 Tabs on one obscura connection **run concurrently but share one process's CPU**
@@ -130,7 +136,9 @@ CAPTCHAs need a human in the headed browser. One measured exception is a
 screenshot, then `webrain_interact action=drag_path points=[[x,y],…]` — ONE
 trusted press-and-paint stroke, never released mid-path. Separate strokes and
 JS-dispatched events are rejected by the widget (measured on real Chrome 158:
-valid `svcp_stk` after a 26-point stroke at `ms=200`).
+valid `svcp_stk` after a 26-point stroke at `ms=200`). For a widget inside a
+closed-shadow/OOPIF iframe, `action=frame_box` returns its page-space box for
+ordinary `click_coords`.
 
 ### Identity coherence (proxy exit vs. what the page reads)
 Chrome reports the **host's** timezone and locale. Behind a foreign proxy that
@@ -215,6 +223,10 @@ Prefer `webrain_extract` (`mode=schema` with a schema discovered by
 `mode=autoschema` plus `webrain_eval`), `webrain_batch` for pagination 1..N,
 `webrain_crawl` (`mode=spider`) for whole sites. Never guess selectors from
 memory — discover them.
+
+For a recurring monitor pass `if_changed:true` (scrape, or batch `op=scrape`) instead
+of re-downloading; a static crawl uses `http_only`, mixed content uses
+`render_if_needed`, and `dedupe_pages` removes paginated near-duplicates.
 
 ### Auth-gated pages: cross-browser cookie transfer
 Log in in **real Chrome** (Turnstile/Cloudflare auto-solve), export cookies

@@ -40,6 +40,19 @@ All notable changes, in reverse chronological order. The full version lives in
 - **mcp**: `webrain_crawl`'s `dedupe_pages` drops near-duplicates now — SimHash over word 3-grams
   with a measured 6-bit radius, so a paginated template with one changed number is one row while
   unrelated pages stay. It used to require byte-identical text.
+- **engines**: Moli is now documented as an externally started CDP endpoint — `moli serve -p <port>`,
+  `--lazy` (or experimental `--realtime`) for pixels/coordinates and `--resource` for images/media,
+  with the 9222 port collision and the writable-TEMP trap called out. There is no install/launch
+  wiring: point `CDP_URL` at a server you run.
+- **core**: the `engine-conformance` example probes any endpoint against a fixed local fixture and
+  reports pass/skip/fail per capability — navigation, relative assets, console, screenshot, trusted
+  overlap hit-test, cookie set → page, two-phase restart persistence, timezone/locale readback,
+  downloads, `file://` and gated-page detection. Capability gaps are named skips, not failures, and
+  `CF_FIXTURE_URL` reaches an engine in another VM/container. Measured: Chrome 20/4/0, Obscura
+  18/6/0, Lightpanda 10/14/0, Moli 19/5/0 (`--lazy --resource`) and 16/8/0 (default mock).
+- **mcp**: `observe{what:"pixel"}` honours `format`/`quality` now — webp is lossless at ~90% of the
+  PNG bytes on a puzzle crop, jpeg is ~18% but blurs edges, and avif is an explicit error for tiles
+  instead of a silent PNG.
 
 ### Changed
 
@@ -55,6 +68,12 @@ All notable changes, in reverse chronological order. The full version lives in
 - **extract**: `base_selector`/adaptive selectors survive backslashes (Tailwind
   `md:flex` used to throw), autoschema CSS-escapes class names, and
   `wait_selector_state=attached` no longer treats a failed poll as attached.
+- **core**: `caps()` reports engine identity plus tri-state capability flags — `layout`, `screenshots`,
+  `parallel_tabs_supported`, `pdf`, `a11y`, `trusted_input`, `geo_emulation` — where `null` means
+  "not proven on this connection", never a guessed `false`. Identity comes from the `/json/version`
+  response webrain already fetches; only Lightpanda's published cut-overs are derived statically
+  (layout ≥ 1.0.5, screenshots ≥ 1.0.6, tabs ≥ 1.0.7) and a Chrome-shaped endpoint stays `unknown`
+  because obscura mimics it. `stealth` now also honours `WEBRAIN_NO_STEALTH`.
 
 
 - **serp**: a short single-engine reply is filled to `--limit` from the other HTTP engines
