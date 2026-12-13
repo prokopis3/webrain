@@ -5,7 +5,15 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.24.0] - 2026-12-13
+
+This minor puts the engine boundary under a reproducible check: Moli joins Chrome,
+Obscura and Lightpanda as a documented, externally started CDP endpoint; the
+`engine-conformance` fixture measures every endpoint the same way; and `caps()`
+separates proven capability from a forgeable identity string. Search gains RRF
+fusion in isolated tabs, extraction gains a real table grid and schema.org
+microdata, crawl stops rendering static pages, and monitoring becomes a
+conditional GET.
 
 ### Added
 
@@ -608,6 +616,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   UnknownMethod`; `set_blocked_urls` treats that answer as "engine has no block
   list" instead of an attach failure, so session tools work against it while a
   real transport error still propagates.
+
+### Moli integration (issue #101, PRs #145, #166, #172, #173)
+
+Issue #101, opened on 2026-11-12 by the Lexmount/Moli team, asked WebRain to
+evaluate Moli through the existing CDP backend. The thread produced four merged
+changes:
+
+- [#145](https://github.com/prokopis3/webrain/pull/145) documents Moli as an
+  externally started endpoint and adds the `engine-conformance` example
+  (commit `17e4e21`, merged 2026-12-09).
+- [#166](https://github.com/prokopis3/webrain/pull/166) adds engine identity and
+  proven capability flags to `caps()` (commit `8350464`, merged 2026-12-09).
+- [#172](https://github.com/prokopis3/webrain/pull/172) documents screenshots and
+  PDF for `--lazy` and experimental `--realtime`, and scopes the layout-disabled
+  error to the default `--mock` mode (commit `e8ae1bc`, merged 2026-12-10).
+- [#173](https://github.com/prokopis3/webrain/pull/173) fixes the install-table
+  pipe escape (commit `1940088`, merged 2026-12-10).
+
+Measured on the conformance fixture: Chrome for Testing 151 **20/4/0**, Obscura
+v0.2.7 **18/6/0**, Lightpanda 1.0.0-nightly.5816 **10/14/0** (that build is
+single-target; 1.0.6+ paints and 1.0.7+ has parallel tabs), Moli 1.1.29
+**19/5/0** with `--lazy --resource` and **16/8/0** on the default `--mock`
+layout. The 2026-12-11 macOS follow-up reported **18/6/0** with
+`--realtime --resource`, with the image-loading row passing. PDF remains a
+manual check — the probe does not exercise it — and `--mock` does not hit-test
+z-order, so coordinate work needs `--lazy` or `--realtime`. Moli remains an
+externally started endpoint: this release adds no install or launch command for
+it.
 
 ## [0.23.0] - 2026-12-05
 
@@ -6822,7 +6858,8 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
 - **core**: regex `url` pattern unterminated-char-literal build error.
 - **core**: open-tab double-load (tab opened blank, then navigated once).
 
-[Unreleased]: https://github.com/prokopis3/webrain/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/prokopis3/webrain/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/prokopis3/webrain/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/prokopis3/webrain/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/prokopis3/webrain/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/prokopis3/webrain/compare/v0.20.0...v0.21.0

@@ -8,7 +8,13 @@ description: Version history for webrain — the 19-tool MCP surface, watch/vide
 All notable changes, in reverse chronological order. The full version lives in
 [`CHANGELOG.md`](https://github.com/prokopis3/webrain/blob/main/CHANGELOG.md).
 
-## Unreleased
+## v0.24.0 - 2026-12-13
+
+Engine support became a measured contract: Moli joins as an externally started
+CDP endpoint, `engine-conformance` runs every endpoint through the same fixture,
+and `caps()` reports only proven capability. Search fuses engines with RRF,
+extraction builds real table grids, crawl renders only when needed, and
+monitoring is a conditional GET.
 
 ### Added
 
@@ -277,6 +283,19 @@ All notable changes, in reverse chronological order. The full version lives in
   sixth lane is marginal for this CPU/origin-bound workload. Use tabs for light
   pages and separate connections for heavy pages; the docs and comments now say so
   instead of calling every Lightpanda build single-target.
+
+### Moli integration (issue #101, PRs #145, #166, #172, #173)
+
+Issue #101 asked WebRain to evaluate Moli through the existing CDP backend. Four
+PRs shipped: #145 (external endpoint docs + `engine-conformance`), #166 (`caps()`
+identity and capability flags), #172 (screenshots/PDF in `--lazy` and
+experimental `--realtime`; `--mock` owns the layout error) and #173 (install-table
+escape). Measured on the fixture: Chrome **20/4/0**, Obscura **18/6/0**,
+Lightpanda 1.0.0-nightly.5816 **10/14/0**, Moli 1.1.29 **19/5/0** with
+`--lazy --resource` and **16/8/0** on `--mock`. The macOS `--realtime --resource`
+follow-up reported **18/6/0**. PDF stays a manual check; `--mock` does not
+hit-test z-order, so coordinate work needs `--lazy`/`--realtime`. Moli remains an
+externally started endpoint; no install or launch command is added.
 
 ## v0.23.0 - 2026-12-05
 
