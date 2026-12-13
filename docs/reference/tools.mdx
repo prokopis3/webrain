@@ -108,6 +108,8 @@ can be read.
 <Accordion title="webrain_navigate">
 Navigate to a URL and return page state (title, visible text, interactive elements, deduped same-origin `links`) plus a `challenge` field (`cloudflare_challenge` | `blocked` | `captcha`) when the page is gated. Use `links` for one-call crawl / internal-link discovery. If `challenge` is set, see the Agent Decision Guide for the real-Chrome bypass.
 
+The reply also carries `caps()`: `engine`, `version`, and tri-state `layout`, `screenshots`, `parallel_tabs_supported`, `pdf`, `a11y`, `trusted_input` and `geo_emulation` flags. `null` means “not proven on this connection” — never a guessed `false`; a Chrome-shaped endpoint is reported `unknown` because obscura mimics it.
+
 Optional request-quality params: `disable_resources` (block fonts/images/media), `network_idle`, `wait_selector` + `wait_selector_state`, `css_selector` (narrow returned text), `block_trackers`. `extra_headers` (object) and its `referer` shortcut are sent with `Network.setExtraHTTPHeaders` before every navigation, merged with the browser's own set — and cleared between pages, because CDP keeps them sticky per session, so one page's `Referer` cannot follow you to the next. Names or values containing CR/LF, a colon or spaces are dropped rather than forwarded.
 </Accordion>
 
