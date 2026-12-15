@@ -60,10 +60,10 @@ use copilot_sdk::rpc::{
     McpPromptsGetRequest, McpPromptsListRequest, McpResourcesListRequest, McpResourcesReadRequest,
     McpStartServerRequest, MetadataContextHeaviestMessagesRequest, MetadataContextInfoRequest,
     ModeSetRequest, NameSetRequest, PermissionsSetModeRequest, PlanUpdateRequest,
-    QueueRemoveAtRequest, QueueSendNowRequest, QueueUpdateTextRequest, SkillsDisableRequest,
-    SkillsEnableRequest, SlashCommandInvocationResult, TasksSendMessageRequest,
-    ToolsExecuteRequest, ToolsGetBuiltinDescriptorsRequest, UIEphemeralQueryRequest,
-    UIHandlePendingElicitationRequest, UIHandlePendingSamplingRequest,
+    QueueRemoveAtRequest, QueueSendNowRequest, QueueUpdateTextRequest, ScheduleStopRequest,
+    SkillsDisableRequest, SkillsEnableRequest, SlashCommandInvocationResult,
+    TasksSendMessageRequest, ToolsExecuteRequest, ToolsGetBuiltinDescriptorsRequest,
+    UIEphemeralQueryRequest, UIHandlePendingElicitationRequest, UIHandlePendingSamplingRequest,
 };
 use copilot_sdk::session_events::{
     ElicitationRequestedData, PermissionMode, SamplingRequestedData, SessionMode,
@@ -3907,6 +3907,44 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
             });
             respond(&mut stream, 200, "application/json", &body.to_string()).await
         }
+        // The runtime's own timer registry. `/every`, `/after` and the agent's
+        // `manage_schedule` tool all write here; before this route nothing could
+        // read one back or cancel it, so a timer the model armed was invisible.
+        ("GET", "/schedules") => {
+            let live = state.live.read().await.clone();
+            let body = match live.session.rpc().schedule().list().await {
+                Ok(l) => json!({
+                    "entries": l.entries.iter()
+                        .map(|e| serde_json::to_value(e).unwrap_or(Value::Null))
+                        .collect::<Vec<_>>(),
+                }),
+                Err(e) => json!({ "entries": [], "error": e.to_string() }),
+            };
+            respond(&mut stream, 200, "application/json", &body.to_string()).await
+        }
+        // Cancel one. The runtime's own stop also emits `session.schedule_cancelled`,
+        // which is what the transcript row comes from; this only asks.
+        ("POST", "/schedules") => {
+            let v = serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null);
+            let Some(id) = v["id"].as_i64() else {
+                return respond(&mut stream, 400, "application/json", r#"{"error":"id"}"#).await;
+            };
+            let live = state.live.read().await.clone();
+            let body = match live
+                .session
+                .rpc()
+                .schedule()
+                .stop(ScheduleStopRequest { id })
+                .await
+            {
+                Ok(r) => json!({
+                    "stopped": r.entry.is_some(),
+                    "entry": r.entry.as_ref().map(|e| serde_json::to_value(e).unwrap_or(Value::Null)),
+                }),
+                Err(e) => json!({ "stopped": false, "error": e.to_string() }),
+            };
+            respond(&mut stream, 200, "application/json", &body.to_string()).await
+        }
         // One question answered against the conversation context, with no tools
         // and no history: "summarise this result" must not become a turn the
         // agent can act in.
@@ -4678,6 +4716,7 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
                 json!({"name": "rewind", "kind": "cmd", "hint": "walk the conversation back to an earlier turn, files too"}),
                 json!({"name": "instructions", "kind": "cmd", "hint": "the instruction files the model was given, in merge order"}),
                 json!({"name": "quota", "kind": "cmd", "hint": "account credits, when the provider has a plan"}),
+                json!({"name": "schedules", "kind": "cmd", "hint": "prompts on a timer — pick one to cancel it"}),
                 json!({"name": "todos", "kind": "cmd", "hint": "read the agent's todo list"}),
                 json!({"name": "jobs", "kind": "cmd", "hint": "processes it started and left running — output and exit codes"}),
                 json!({"name": "agents", "kind": "cmd", "hint": "list the agents this session is running"}),

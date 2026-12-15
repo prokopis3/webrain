@@ -1196,6 +1196,23 @@
   function runPick(r) {
     if (r.act === "rewind") return doRewind(r.event, r.text, false);
     if (r.act === "rewind-files") return doRewind(r.event, r.text, true);
+    if (r.act === "schedule-stop") {
+      fetch("/schedules", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id: r.id }),
+      })
+        .then((x) => x.json())
+        .then((j) =>
+          push({
+            kind: "note",
+            text: j.stopped
+              ? `schedule #${r.id} cancelled`
+              : `schedule #${r.id}: ${j.error || "not found"}`,
+          }),
+        )
+        .catch(() => push({ kind: "note", text: "schedules: the server is not reachable" }));
+    }
   }
 
   async function doRewind(event, label, files) {
@@ -3286,6 +3303,35 @@
         } catch {
           push({ kind: "note", text: "quota: the server is not reachable" });
         }
+      } else if (o.name === "schedules") {
+        // Every `/every`, `/after` and the agent's own `manage_schedule` lands in
+        // the runtime's registry — which nothing here could read or cancel.
+        let j;
+        try {
+          j = await (await fetch("/schedules")).json();
+        } catch {
+          return push({ kind: "note", text: "schedules: the server is not reachable" });
+        }
+        if (j.error) return push({ kind: "note", text: `schedules: ${j.error}` });
+        const rows = j.entries || [];
+        if (!rows.length) return push({ kind: "note", text: "schedules: none armed" });
+        push({
+          kind: "pick",
+          title: `schedules · ${rows.length} armed — pick one to cancel`,
+          rows: rows.map((e) => ({
+            label: e.displayPrompt || e.prompt || "?",
+            note: [
+              e.cron ? `${e.cron}${e.tz ? ` ${e.tz}` : ""}` : e.intervalMs ? `every ${ms(e.intervalMs)}` : e.at ? new Date(e.at).toLocaleString() : "",
+              e.nextRunAt ? `next ${String(e.nextRunAt).slice(0, 16).replace("T", " ")}` : "",
+              e.recurring ? "repeats" : "",
+              e.selfPaced ? "self-paced" : "",
+            ]
+              .filter(Boolean)
+              .join(" · "),
+            act: "schedule-stop",
+            id: e.id,
+          })),
+        });
       } else if (o.runtime) {
         // One of the runtime's own commands. What comes back is either what to
         // show, a prompt it wants run as a turn, or nothing it can hand a page.

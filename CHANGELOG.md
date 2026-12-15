@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **chat: `/schedules` lists the runtime's timers and cancels one.** `/every`, `/after` and the agent's own
+  `manage_schedule` tool all write to `session.schedule`, which nothing in this page could read or stop — a
+  timer the model armed was invisible. `GET /schedules` returns the registry and `POST /schedules {id}` cancels
+  an entry; the `/schedules` command shows them as pick rows (prompt, cadence, next run) and a click stops it.
+  Verified against the live server: `{"entries":[]}` and `{"stopped":false,"entry":null}` for an unknown id.
 - **chat: the page handles six more runtime events that were dropped on the floor.** `session.schedule_created`
   / `_cancelled` / `_rearmed` print the scheduled prompt the timeline otherwise never sees — an agent's own
   `manage_schedule` timer was invisible; `session.permissions_changed` re-reads the permission pill instead of
