@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **chat: `/workspace` and `/objective` read the session workspace and the autopilot objective.** `GET /workspace`
+  returns the runtime's own session directory (path, metadata, file list) and `?p=` one file's text; `GET
+  /objective` returns `autopilot_objective.getState` (status, turns, pause reason) beside the objective file
+  content. The two commands render them as a pick list and a note. Measured live: the workspace path and session
+  metadata, a clean `ENOENT` for a missing file, and `{"state":null,"content":null}` with no objective armed.
 - **chat: `/schedules` lists the runtime's timers and cancels one.** `/every`, `/after` and the agent's own
   `manage_schedule` tool all write to `session.schedule`, which nothing in this page could read or stop — a
   timer the model armed was invisible. `GET /schedules` returns the registry and `POST /schedules {id}` cancels

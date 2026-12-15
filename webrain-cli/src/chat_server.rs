@@ -64,6 +64,7 @@ use copilot_sdk::rpc::{
     SkillsDisableRequest, SkillsEnableRequest, SlashCommandInvocationResult,
     TasksSendMessageRequest, ToolsExecuteRequest, ToolsGetBuiltinDescriptorsRequest,
     UIEphemeralQueryRequest, UIHandlePendingElicitationRequest, UIHandlePendingSamplingRequest,
+    WorkspacesReadFileRequest,
 };
 use copilot_sdk::session_events::{
     ElicitationRequestedData, PermissionMode, SamplingRequestedData, SessionMode,
@@ -3945,6 +3946,61 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
             };
             respond(&mut stream, 200, "application/json", &body.to_string()).await
         }
+        // The session workspace: the runtime's own directory of files written
+        // through its file tools. `?p=` reads one of them, bare lists them.
+        ("GET", "/workspace") => {
+            let live = state.live.read().await.clone();
+            let ws = live.session.rpc().workspaces();
+            let body = if let Some(p) = param(query, "p").filter(|p| !p.is_empty()) {
+                let mut req = WorkspacesReadFileRequest::default();
+                req.path = p.clone();
+                match ws.read_file(req).await {
+                    Ok(r) => json!({ "path": p, "content": r.content }),
+                    Err(e) => json!({ "path": p, "error": e.to_string() }),
+                }
+            } else {
+                let root = ws.get_workspace().await;
+                let files = ws.list_files().await;
+                json!({
+                    "path": root.as_ref().ok().and_then(|r| r.path.clone()),
+                    "workspace": root.as_ref().ok()
+                        .and_then(|r| r.workspace.as_ref())
+                        .and_then(|w| serde_json::to_value(w).ok()),
+                    "files": files.as_ref().map(|l| json!(l.files)).unwrap_or(json!([])),
+                    "error": files.err().map(|e| e.to_string()),
+                })
+            };
+            respond(&mut stream, 200, "application/json", &body.to_string()).await
+        }
+        // The autopilot objective: its live state (progress, pause reason) and the
+        // objective file itself, which is what the continuation is working toward.
+        ("GET", "/objective") => {
+            let live = state.live.read().await.clone();
+            let rpc = live.session.rpc();
+            let state = rpc.autopilot_objective().get_state().await;
+            let file = rpc.workspaces().read_autopilot_objective().await;
+            let mut errors: Vec<String> = Vec::new();
+            let state_value = match &state {
+                Ok(r) => r.state.as_ref().and_then(|s| serde_json::to_value(s).ok()),
+                Err(e) => {
+                    errors.push(e.to_string());
+                    None
+                }
+            };
+            let content = match &file {
+                Ok(r) => r.content.clone(),
+                Err(e) => {
+                    errors.push(e.to_string());
+                    None
+                }
+            };
+            let body = json!({
+                "state": state_value,
+                "content": content,
+                "error": (!errors.is_empty()).then(|| errors.join("; ")),
+            });
+            respond(&mut stream, 200, "application/json", &body.to_string()).await
+        }
         // One question answered against the conversation context, with no tools
         // and no history: "summarise this result" must not become a turn the
         // agent can act in.
@@ -4717,6 +4773,8 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
                 json!({"name": "instructions", "kind": "cmd", "hint": "the instruction files the model was given, in merge order"}),
                 json!({"name": "quota", "kind": "cmd", "hint": "account credits, when the provider has a plan"}),
                 json!({"name": "schedules", "kind": "cmd", "hint": "prompts on a timer — pick one to cancel it"}),
+                json!({"name": "workspace", "kind": "cmd", "hint": "files the runtime keeps for this session — pick one to read it"}),
+                json!({"name": "objective", "kind": "cmd", "hint": "the autopilot objective: its status and text"}),
                 json!({"name": "todos", "kind": "cmd", "hint": "read the agent's todo list"}),
                 json!({"name": "jobs", "kind": "cmd", "hint": "processes it started and left running — output and exit codes"}),
                 json!({"name": "agents", "kind": "cmd", "hint": "list the agents this session is running"}),

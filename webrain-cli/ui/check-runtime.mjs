@@ -13,7 +13,7 @@ const srv = readFileSync(new URL("../src/chat_server.rs", import.meta.url), "utf
 
 // The catalog is the only way a `/` command is offered; a handler with no row is
 // unreachable, and a row with no handler answers a blank note.
-for (const cmd of ["schedules"]) {
+for (const cmd of ["schedules", "workspace", "objective"]) {
   assert.ok(
     srv.includes(`json!({"name": "${cmd}", "kind": "cmd"`),
     `catalog is missing /${cmd}`,
@@ -22,12 +22,19 @@ for (const cmd of ["schedules"]) {
 }
 
 // Server routes the branches call.
-for (const route of ['("GET", "/schedules")', '("POST", "/schedules")']) {
+for (const route of [
+  '("GET", "/schedules")',
+  '("POST", "/schedules")',
+  '("GET", "/workspace")',
+  '("GET", "/objective")',
+]) {
   assert.ok(srv.includes(route), `chat_server is missing ${route}`);
 }
 
 // The pick rows route through `runPick`, like rewind already did.
 assert.ok(src.includes('act: "schedule-stop"'), "a schedule row has no action");
 assert.ok(src.includes('r.act === "schedule-stop"'), "schedule-stop is not dispatched");
+assert.ok(src.includes('act: "workspace-open"'), "a workspace row has no action");
+assert.ok(src.includes('r.act === "workspace-open"'), "workspace-open is not dispatched");
 
-console.log("runtime commands: 5 assertions passed");
+console.log("runtime commands: 10 assertions passed");

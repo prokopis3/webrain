@@ -1213,6 +1213,19 @@
         )
         .catch(() => push({ kind: "note", text: "schedules: the server is not reachable" }));
     }
+    if (r.act === "workspace-open") {
+      fetch(`/workspace?p=${encodeURIComponent(r.path)}`)
+        .then((x) => x.json())
+        .then((j) =>
+          push({
+            kind: "note",
+            text: j.error
+              ? `workspace: ${j.error}`
+              : `workspace: ${r.path}\n${String(j.content || "").slice(0, 4000)}`,
+          }),
+        )
+        .catch(() => push({ kind: "note", text: "workspace: the server is not reachable" }));
+    }
   }
 
   async function doRewind(event, label, files) {
@@ -3332,6 +3345,44 @@
             id: e.id,
           })),
         });
+      } else if (o.name === "workspace") {
+        // The runtime's own directory of session files, from its API rather than
+        // a guess at the local tree.
+        let j;
+        try {
+          j = await (await fetch("/workspace")).json();
+        } catch {
+          return push({ kind: "note", text: "workspace: the server is not reachable" });
+        }
+        if (j.error) return push({ kind: "note", text: `workspace: ${j.error}` });
+        const files = j.files || [];
+        if (!files.length) {
+          return push({ kind: "note", text: `workspace: no files${j.path ? ` (${j.path})` : ""}` });
+        }
+        push({
+          kind: "pick",
+          title: `workspace · ${files.length} files${j.path ? ` · ${j.path}` : ""}`,
+          rows: files.slice(0, 40).map((f) => ({ label: f, act: "workspace-open", path: f })),
+        });
+      } else if (o.name === "objective") {
+        // Autopilot's objective is runtime state, not a transcript row: its
+        // status, the turns spent, and the text it is working toward.
+        try {
+          const j = await (await fetch("/objective")).json();
+          const s = j.state;
+          const bits = s
+            ? [`${s.status}`, `${s.turnCount ?? 0} turns`, s.pauseReason ? `paused: ${s.pauseReason}` : ""]
+                .filter(Boolean)
+                .join(" · ")
+            : "";
+          const text = String(j.content || "").trim();
+          push({
+            kind: "note",
+            text: `objective: ${bits || "none"}${text ? `\n${text.slice(0, 1200)}` : j.error ? `\n${j.error}` : ""}`,
+          });
+        } catch {
+          push({ kind: "note", text: "objective: the server is not reachable" });
+        }
       } else if (o.runtime) {
         // One of the runtime's own commands. What comes back is either what to
         // show, a prompt it wants run as a turn, or nothing it can hand a page.
