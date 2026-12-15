@@ -147,6 +147,10 @@
   let pastTurns = $state([]); // the ledger of the conversation being read
   let seededFor = ""; // which conversation the live ledger was restored for
   let busy = $state(false);
+  // The server has confirmed this turn (POST /turn succeeded), so a `busy:false`
+  // row from the server is news about the turn rather than a race with our own
+  // send — the one case in which a list read may lower `busy`.
+  let busyAck = false;
   // Which conversation the running turn belongs to, when it is not this tab's.
   // One live session serves every tab, so "busy" alone cannot say *where* work
   // is happening — a new chat opened mid-turn used to inherit the other turn's
@@ -500,6 +504,9 @@
         : "",
   );
   let ctx = $state(null); // {used, limit} from session.usage_info
+  // Which conversation `ctx` and `ctxInfo` belong to: a window is the
+  // conversation's own, so switching threads must not carry it over.
+  let ctxConvo = $state("");
   // Session info: the same accounting the runtime's own `/context` prints, asked
   // for when the panel opens rather than per frame. The six categories are the
   // runtime's normalisation — `free` and the reserved buffer describe window
@@ -518,12 +525,16 @@
   const toks = (n) =>
     n >= 1e6 ? `${(n / 1e6).toFixed(n % 1e6 ? 1 : 0)}M` : `${Math.round(n / 1000)}k`;
 
-  async function seedCtx() {
+  async function seedCtx(id = current) {
+    if (!id || ctxConvo === id) return;
+    ctxConvo = id;
+    ctx = null;
+    ctxInfo = null;
     try {
-      const j = await (await fetch(`/context?convo=${encodeURIComponent(current)}`)).json();
-      if (!ctx && j.promptTokenLimit) {
-        ctx = { used: j.totalTokens || 0, limit: j.promptTokenLimit };
-      }
+      const j = await (await fetch(`/context?convo=${encodeURIComponent(id)}`)).json();
+      // A switch while this was in flight owns the meter now.
+      if (ctxConvo !== id) return;
+      if (j.promptTokenLimit) ctx = { used: j.totalTokens || 0, limit: j.promptTokenLimit };
     } catch {
       /* no ring until the first turn reports one */
     }
@@ -1010,6 +1021,17 @@
     return id;
   }
 
+  // A tool row that never got its `tool.execution_complete` — the turn was
+  // stopped or steered, or the stream dropped the frame — must not spin forever.
+  // One rule for every way the page learns a call is dead: the turn ended, the
+  // runtime reported it interrupted, or a transcript was restored for an idle
+  // conversation.
+  function closeRuns(list, why = "no result recorded — the turn ended before it returned") {
+    return list.map((i) =>
+      i.kind === "tool" && i.status === "run" ? { ...i, status: "fail", note: why } : i,
+    );
+  }
+
   // The reasoning that belonged to the step which just finished. Attaching it to
   // the row it produced is what turns one block at the end of a turn into "this
   // is why that call happened"; the live panel is then empty again, so it only
@@ -1307,6 +1329,14 @@
           paintStream();
         }
         return;
+      // The server's fan-out lagged and dropped frames. What was lost can be a
+      // tool result or the end of the turn, so ask the server rather than guess:
+      // reconcile the turn and settle any row left spinning by the gap.
+      case "webrain.gap": {
+        syncBusy();
+        if (!busy) items = closeRuns(items);
+        return;
+      }
       case "assistant.message_delta":
         streamText += text(d);
         return paintStream();
@@ -1357,7 +1387,17 @@
       // `tool.execution_end` is not a runtime event — it was an arm that could
       // never fire. `tool.execution_complete` is the one that settles a row.
       case "tool.execution_complete": {
-        const id = cards.get(d.toolCallId || d.toolName);
+        let id = cards.get(d.toolCallId || d.toolName);
+        if (id == null) {
+          // A completion whose start this tab never saw (a reconnected stream, a
+          // reload mid-turn) still settles the newest running row of the same
+          // tool instead of being dropped while that row spins forever.
+          const norm = (d.toolName || d.tool_name || d.name || "").replace(/^webrain-/, "");
+          const row = [...items]
+            .reverse()
+            .find((i) => i.kind === "tool" && i.status === "run" && (i.raw === d.toolName || i.name === norm));
+          id = row?.id;
+        }
         if (id == null) return activity(f.type, d);
         const failed = d.success === false || !!d.error;
         // The result is what the tool actually returned — JSON, text, or the
@@ -1402,6 +1442,7 @@
       // number that tells you a conversation is about to be compacted.
       case "session.usage_info":
         ctx = { used: d.currentTokens ?? 0, limit: d.tokenLimit ?? 0 };
+        ctxConvo = f.convo || current;
         return;
       // The runtime stopping to ask for more credits. It is a stop with a reason,
       // and the only thing that explains a turn ending early with no error row.
@@ -1478,6 +1519,8 @@
         call = null;
         return;
       case "session.shutdown": {
+        items = closeRuns(items, "no result recorded — the runtime shut down");
+        busyAck = false;
         state = "ended";
         // The runtime hands over the whole bill as it goes down — tokens, what
         // each model cost, and what it changed on disk. Thrown away, the only
@@ -1508,13 +1551,16 @@
         return loadQueue();
       case "assistant.idle":
       case "session.idle": {
+        // A tool still marked running when the turn ends will never get its
+        // completion event; settle it before the summary counts failures.
+        items = closeRuns(items);
         // What the turn did, said once: only when something failed, because a
         // clean turn needs no summary — the answer is the summary, and the
         // instruments panel already counts the steps.
         const mine = items.filter((i) => i.kind === "tool" && !i.rerun);
         const bad = mine.filter((i) => i.status === "fail").length;
         // `busy` is the guard against the second end-of-turn event saying it
-        // twice: the first one lowers it. 
+        // twice: the first one lowers it.
         if (busy && bad) {
           const rest = mine.length - bad;
           push({
@@ -1523,6 +1569,7 @@
           });
         }
         busy = false;
+        busyAck = false;
         state = "ready";
         call = null;
         // The turn is over, so the reasoning block's duration is final: from its
@@ -1553,6 +1600,7 @@
       case "session.context_cleared":
         push({ kind: "note", text: `context cleared: ${d.messages_cleared ?? 0} messages` });
         ctx = { used: 0, limit: ctx?.limit || 0 };
+        ctxConvo = f.convo || current;
         return;
       // Which directory the agent believes it is in — a footgun for a tool that
       // writes files. Once per turn: it repeats at every turn start.
@@ -1575,6 +1623,11 @@
         const msg = d.message || "";
         if (!msg) return;
         const what = d.warningType || d.infoType || "info";
+        // The runtime telling us a call was abandoned is the one moment the
+        // stuck row can be settled right away, without waiting for the turn end.
+        if (String(what).includes("interrupted")) {
+          items = closeRuns(items, "interrupted — the runtime recorded no result");
+        }
         return push({ kind: "note", text: `runtime · ${what}: ${msg}${d.url ? ` — ${d.url}` : ""}` });
       }
       // The runtime talking to the model, not to us — but some failures only
@@ -1938,19 +1991,29 @@
       railNext = j.next ?? convos.length;
       // Nothing reports the window before a turn, so the ring did not exist while
       // 16k of system prompt and tool definitions were already in it. One read of
-      // the runtime's own accounting is enough to draw it.
-      if (!ctx) seedCtx();
+      // the runtime's own accounting is enough to draw it — once per conversation.
+      seedCtx(current);
       // A turn keeps running on the server across a reload; without this a
       // refreshed page looks idle while the agent is still working. Read from the
       // row of the thread ON SCREEN: the server's scalar answered for whichever
       // chat was claimed last, which is how a new chat opened showing the previous
-      // one's turn. Only ever raised here — `assistant.idle` is what lowers it, so
-      // a list refresh cannot cancel a turn this page started.
+      // one's turn.
       const onScreen = convos.find((c) => c.id === (viewing || current));
       if (onScreen?.busy && !busy) {
         busy = true;
         busyConvo = onScreen.id;
         state = "running";
+        busyAck = true;
+      } else if (busy && busyAck && onScreen?.busy === false && busyConvo === onScreen.id) {
+        // The end-of-turn frame was lost (a stream blip, a lagged fan-out). The
+        // server's own row is the authority: a spinner that never clears is worse
+        // than a page that looks one request behind.
+        const was = busyConvo;
+        busy = false;
+        busyConvo = "";
+        busyAck = false;
+        state = "ready";
+        if (was === current) items = closeRuns(items);
       }
       // The live ledger survives a reload the same way the transcript does;
       // without this the next turn would be numbered 1 again and overwrite a
@@ -1979,6 +2042,7 @@
     viewing = "";
     swapDraft(current);
     restoreSetup(current);
+    seedCtx(current);
     route(current);
   }
 
@@ -2116,7 +2180,9 @@
     if (!current || busy || viewing) return;
     const j = await loadConvo(current);
     if (!j || busy || viewing) return;
-    const disk = rowsOf(j);
+    // This conversation is idle (busy returned above), so a stored row still
+    // marked running can never get its completion — close it on the way in.
+    const disk = closeRuns(rowsOf(j));
     if (!disk.length) return;
     // First sight of this conversation: the stored copy is the whole thread.
     if (!items.length) {
@@ -2197,7 +2263,14 @@
     if (running) {
       busy = !!running.busy;
       busyConvo = busy ? id : "";
+      busyAck = busy;
     }
+    // A stored transcript can hold a tool row the runtime never completed (the
+    // turn was interrupted, or this tab posted it before the result landed): an
+    // idle conversation has nothing running, so those rows must not spin.
+    if (!busy) past = closeRuns(past);
+    // The context ring is the conversation's own, not the one you just left.
+    seedCtx(id);
     seededFor = id;
     turns = pastTurns;
     // The live pane is this conversation now, so the rows it was holding belong
@@ -2637,6 +2710,7 @@
       viewing = "";
       busy = true;
       busyConvo = current;
+      busyAck = false;
       state = "running";
       // A new turn starts with no spend, and with a fresh reasoning block, open
       // again: last turn's collapse does not carry over to a turn not yet seen.
@@ -2696,10 +2770,14 @@
       });
       if (delivery === "turn") {
         busy = false;
+        busyAck = false;
         state = "error";
       }
       return;
     }
+    // The server has the turn now, so a later "not busy" row is about this turn
+    // rather than a race with the POST.
+    if (delivery === "turn") busyAck = true;
     if (delivery !== "turn") {
       push({
         kind: "note",
@@ -2723,6 +2801,32 @@
       await fetch("/stop", { method: "POST" });
     } catch (e) {
       push({ kind: "err", text: `stop: ${e.message}` });
+    }
+  }
+
+  // The one thing that can leave this page spinning forever: the end-of-turn
+  // frame never arrived (a stream reconnect, or the server's fan-out lagged).
+  // The server's own row says whether that turn still runs, so ask it when the
+  // stream reopens and on a slow tick while a turn is live. `busyAck` keeps it
+  // from racing our own POST /turn.
+  async function syncBusy() {
+    if (!busy || !busyAck || !busyConvo) return;
+    try {
+      const r = await fetch(`/sessions?limit=${Math.max(PAGE, convos.length)}&offset=0`);
+      if (!r.ok) return;
+      const j = await r.json();
+      const row = (j.sessions || []).find((c) => c.id === busyConvo);
+      if (!row || row.busy) return;
+      const was = busyConvo;
+      busy = false;
+      busyConvo = "";
+      busyAck = false;
+      state = "ready";
+      if (was === current) items = closeRuns(items);
+      loadQueue();
+      loadSessions();
+    } catch {
+      /* the next tick tries again */
     }
   }
 
@@ -4412,6 +4516,9 @@
     // reads "error" forever after one blip.
     es.onopen = () => {
       if (state === "error") state = busy ? "running" : "ready";
+      // A reconnect may have skipped the end of the turn: re-ask the server
+      // instead of trusting a flag the lost frame would have lowered.
+      syncBusy();
     };
     es.onerror = () => {
       if (!busy) state = "error";
@@ -4447,6 +4554,10 @@
     // another tab (or a previous run) must silence the prompt here too.
     loadApprovals();
     attachEvents();
+    // While a turn is live, ask the server once in a while whether it still is:
+    // a dropped end-of-turn frame would otherwise leave the spinner up until the
+    // page is reloaded.
+    const watchdog = setInterval(syncBusy, 4000);
     const keys = (e) => {
       if ((e.key === "k" || e.key === "K") && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
@@ -4488,6 +4599,7 @@
     document.addEventListener("click", onLogClick);
     document.addEventListener("click", ripple);
     return () => {
+      clearInterval(watchdog);
       es.close();
       window.removeEventListener("keydown", keys);
       document.removeEventListener("click", onLogClick);

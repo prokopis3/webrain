@@ -64,7 +64,9 @@ assert.ok(
   "runningConvo must prefer this tab's own turn, then a foreign conversation's",
 );
 const busySets = (src.match(/busy = true;/g) || []).length;
-const owners = (src.match(/busyConvo = current;/g) || []).length;
+// `busy = true` from a rail row names that row's conversation (`onScreen.id`);
+// the composer's own send names `current`. Both record the owner.
+const owners = (src.match(/busyConvo = (current|onScreen\.id);/g) || []).length;
 assert.ok(busySets > 0, "no `busy = true` found");
 assert.equal(owners, busySets, "a `busy = true` that does not record which conversation it belongs to");
 assert.ok(src.includes("{#if busy && runningConvo === current}"), "the stop controls are not scoped to the owner");
