@@ -7,8 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **chat: the page handles six more runtime events that were dropped on the floor.** `session.schedule_created`
+  / `_cancelled` / `_rearmed` print the scheduled prompt the timeline otherwise never sees — an agent's own
+  `manage_schedule` timer was invisible; `session.permissions_changed` re-reads the permission pill instead of
+  disagreeing with the runtime; `assistant.server_tool_progress` names a provider-hosted tool in the spinner
+  (`searching the web` — no tool row and no `assistant.intent` exists for it); `mcp.oauth_required` names the
+  MCP server that needs sign-in rather than leaving its tools failing silently.
+
 ### Fixed
 
+- **chat: a reload or a stream blip restores the server state no transcript row carries.** `reconcile()` runs on
+  every SSE (re)connect (and boot now reads them too): pending ask/approval cards from `/pending`, the queue
+  from `/queue`, and the todo rail (silently — restored rows are not re-printed into the transcript). A
+  permission card raised during a reconnect used to stay invisible while the turn waited on it.
 - **chat: a tool row that never gets its completion no longer spins forever, and a turn whose
   end-of-turn frame was lost no longer leaves the page "thinking".** A tool settled only on
   `tool.execution_complete`; the runtime skips that frame when a call is interrupted (steered or

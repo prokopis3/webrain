@@ -746,6 +746,9 @@
   // arguments are still streaming — both only ever shown while a turn runs.
   let intent = $state("");
   let composing = $state("");
+  // A provider-hosted tool (today only web search) runs inside the model call,
+  // so it has no tool row and no `assistant.intent` — this is its name, live.
+  let serverTool = $state("");
   let listening = $state(false);
   let effort = $state(recall("effort", "medium"));
   // The tools chooser is a dialog, not a strip of chips: a dozen tools is a list,
@@ -984,6 +987,7 @@
     const last = [...items].reverse().find((i) => i.kind === "tool");
     if (last?.status === "run") return stepTitle(last);
     if (composing) return `asking for ${composing}`;
+    if (serverTool) return serverTool;
     // The agent's own sentence beats "thinking", which says nothing a reader
     // cannot already see from the panel below it.
     if (intent) return intent;
@@ -1345,6 +1349,8 @@
         // Whatever the model reasoned before writing this is this message's
         // thinking, so it is filed above it.
         takeThink();
+        // The terminal message is the finalized envelope for any hosted tool.
+        serverTool = "";
         // Its last line is the three follow-ups it would ask next. Kept as a
         // field on the row, removed from the text — the transcript stores what a
         // reader would copy, and the chips come back on reload.
@@ -1554,6 +1560,9 @@
         // A tool still marked running when the turn ends will never get its
         // completion event; settle it before the summary counts failures.
         items = closeRuns(items);
+        // A hosted tool whose `completed` frame was lost would otherwise keep
+        // "searching the web" on the spinner until the next turn starts.
+        serverTool = "";
         // What the turn did, said once: only when something failed, because a
         // clean turn needs no summary — the answer is the summary, and the
         // instruments panel already counts the steps.
@@ -1751,6 +1760,49 @@
         if (d.operation === "delete") plan = "";
         else loadPlan();
         return;
+      // A scheduled prompt (`/every`, `/after`, or the agent's own
+      // `manage_schedule`). Nothing else in the UI can see one, so the timeline
+      // is where it has to appear or the agent has silently armed a timer.
+      case "session.schedule_created": {
+        const label = d.displayPrompt || d.prompt || "";
+        const every = d.intervalMs ? `every ${ms(d.intervalMs)}` : "";
+        const when = d.cron ? `${d.cron}${d.tz ? ` ${d.tz}` : ""}` : d.at ? new Date(d.at).toLocaleString() : "";
+        const why = every || when;
+        return push({
+          kind: "note",
+          text: `scheduled #${d.id} · ${label}${why ? ` · ${why}` : ""}${d.recurring ? " · repeats" : ""}`,
+        });
+      }
+      case "session.schedule_cancelled":
+        return push({ kind: "note", text: `schedule #${d.id} cancelled` });
+      case "session.schedule_rearmed":
+        return push({
+          kind: "note",
+          text: `schedule #${d.id} re-armed · ${d.nextRunAt ? new Date(d.nextRunAt).toLocaleString() : ""}`,
+        });
+      // The runtime changed the permission mode itself (assisted → auto, a
+      // policy write). The pill kept the last value the page set, so re-read it
+      // and say so, the same way `session.model_change` does.
+      case "session.permissions_changed":
+        if (d.mode) push({ kind: "note", text: `permission mode · ${d.mode}` });
+        return loadPmode();
+      // A provider-hosted tool running inside the model call. It has no tool row
+      // and no `assistant.intent`, so without this the spinner reads "working"
+      // through a web search that takes seconds.
+      case "assistant.server_tool_progress": {
+        const live = d.status !== "completed";
+        const what = d.kind === "web_search" ? "searching the web" : String(d.kind || "tool").replace(/_/g, " ");
+        serverTool = live ? what : "";
+        return;
+      }
+      // An MCP server asking for OAuth. The page cannot complete the flow (the
+      // server owns the credentials), so the honest thing is to name the server
+      // instead of leaving its tools failing with no reason on screen.
+      case "mcp.oauth_required":
+        return push({
+          kind: "note",
+          text: `mcp · ${d.serverName || "a server"} needs sign-in${d.reason ? ` (${d.reason})` : ""}`,
+        });
       case "abort":
         return push({ kind: "note", text: `stopped: ${d.reason}` });
       // The verdict on a tool the page asked about, on the row itself.
@@ -2722,6 +2774,7 @@
       thinkOpen = true;
       intent = "";
       composing = "";
+      serverTool = "";
       ctxNoted = false;
     }
     push({ kind: "user", text: prompt, files, mode });
@@ -2828,6 +2881,17 @@
     } catch {
       /* the next tick tries again */
     }
+  }
+
+  // A reload or a stream blip loses the frames that carried state the server
+  // still holds: an approval card waiting for an answer, a queued prompt, the
+  // todo rail. None of that is derivable from the transcript, so read it back —
+  // a pending ask the page never saw is a turn that waits until it times out.
+  function reconcile() {
+    syncBusy();
+    loadPending();
+    loadQueue();
+    syncTodos(false, true);
   }
 
   // Stop, then send: two buttons already existed, but between them sat a turn
@@ -4451,7 +4515,7 @@
   // from printing the same three lines after every step; the `/todos` command
   // forces a print even when nothing moved.
   let todosSeen = "";
-  async function syncTodos(force = false) {
+  async function syncTodos(force = false, quiet = false) {
     try {
       const j = await (await fetch("/todos")).json();
       const rows = j.rows || [];
@@ -4460,6 +4524,9 @@
       // keep showing the ones it has.
       todos = rows;
       const line = rows.map((t) => `${t.status || "?"} · ${t.title || t.id || "?"}`).join("\n");
+      // Restoring the rail after a reload must not print the list as a transcript
+      // row: the rail already says it, and the turn that wrote it is long gone.
+      if (quiet) return void (todosSeen = line);
       if (!force && line === todosSeen) return;
       todosSeen = line;
       push({
@@ -4518,7 +4585,7 @@
       if (state === "error") state = busy ? "running" : "ready";
       // A reconnect may have skipped the end of the turn: re-ask the server
       // instead of trusting a flag the lost frame would have lowered.
-      syncBusy();
+      reconcile();
     };
     es.onerror = () => {
       if (!busy) state = "error";
@@ -4537,6 +4604,10 @@
     loadSettings();
     loadPmode();
     loadPending();
+    // The rail and the plan chip are server state too, and a reload in the middle
+    // of a run would otherwise show neither until the next event.
+    loadQueue();
+    syncTodos(false, true);
     // The address bar is the conversation: a reload on `/<id>` opens that thread
     // instead of the live one, and a link can be shared. Wait for the ids: before
     // `current` is known, every id looks like "not the live one" and the page

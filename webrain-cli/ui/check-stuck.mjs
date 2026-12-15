@@ -57,4 +57,33 @@ assert.ok(src.includes("async function seedCtx(id = current)"), "seedCtx is not 
 assert.ok(src.includes("let ctxConvo = $state"), "the ring records no conversation");
 assert.ok(src.includes("seedCtx(id);"), "switching threads does not re-read the ring");
 
-console.log("stuck rows: 18 assertions passed");
+// A reload or a reconnect restores the server state no transcript row carries:
+// a pending ask card, the queue, the todo rail.
+assert.ok(src.includes("function reconcile()"), "no reconcile on reconnect");
+const reconcile = src.slice(src.indexOf("function reconcile()"), src.indexOf("function reconcile()") + 220);
+for (const call of ["loadPending();", "loadQueue();", "syncTodos(false, true);"]) {
+  assert.ok(reconcile.includes(call), `reconcile skips ${call}`);
+}
+const onopen = src.slice(src.indexOf("es.onopen"), src.indexOf("es.onerror"));
+assert.ok(onopen.includes("reconcile();"), "a reconnect does not restore pending cards");
+const boot = src.slice(src.indexOf("$effect(() => untrack(() => {"), src.indexOf("const watchdog"));
+assert.ok(
+  boot.includes("loadQueue();") && boot.includes("syncTodos(false, true);"),
+  "boot does not restore the queue or the todo rail",
+);
+
+// Events the runtime sends that a reconnect or a reload used to drop entirely.
+for (const c of [
+  'case "session.schedule_created":',
+  'case "session.schedule_cancelled":',
+  'case "session.schedule_rearmed":',
+  'case "session.permissions_changed":',
+  'case "assistant.server_tool_progress":',
+  'case "mcp.oauth_required":',
+])
+  assert.ok(src.includes(c), `${c} is not handled`);
+
+// The hosted-tool label reaches the spinner and cannot outlive the turn.
+assert.ok(src.includes("if (serverTool) return serverTool;"), "the hosted-tool label is never shown");
+
+console.log("stuck rows: 31 assertions passed");
