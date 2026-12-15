@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **chat: `/runtime` probes the namespaces this server never called.** `GET /runtime?what=` answers `peers`
+  (`session.management.list`), `eventlog` (the runtime's own `session.eventLog.read`, last 30 by cursor),
+  `visibility` (GitHub sharing), `flags` (`session.featureFlags.read`), `board` (context-board metadata),
+  `canvas`, `workflows` (`listRuns`) and `remote`; `POST /runtime` writes the three that take it — `visibility
+  {status:"repo"|"unshared"}`, `peers {target, message}` and `remote {mode:"on"|"export"|"off"}`. Each answers
+  `{ok, data|error}` so a refusal reads in the runtime's words instead of looking like a missing feature.
+  Measured live: `visibility {"synced":false}`, `flags` refused ("requires a trusted host"), `peers` refused
+  ("tool is disabled"), `board {"config":null}`, `canvas {"canvases":[]}`, `workflows` empty runs, `eventlog`
+  real events with a cursor, and the three 400s for a bad status/mode or a missing peer target.
 - **chat: `/workspace` and `/objective` read the session workspace and the autopilot objective.** `GET /workspace`
   returns the runtime's own session directory (path, metadata, file list) and `?p=` one file's text; `GET
   /objective` returns `autopilot_objective.getState` (status, turns, pause reason) beside the objective file

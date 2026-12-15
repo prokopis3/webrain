@@ -1226,6 +1226,15 @@
         )
         .catch(() => push({ kind: "note", text: "workspace: the server is not reachable" }));
     }
+    if (r.act === "runtime-probe") {
+      fetch(`/runtime?what=${encodeURIComponent(r.what)}`)
+        .then((x) => x.json())
+        .then((j) => {
+          const body = j.error ? j.error : j.note || JSON.stringify(j.ok ? j.data : j.error);
+          push({ kind: "note", text: `runtime ${r.what}: ${String(body).slice(0, 2000)}` });
+        })
+        .catch(() => push({ kind: "note", text: "runtime: the server is not reachable" }));
+    }
   }
 
   async function doRewind(event, label, files) {
@@ -3115,6 +3124,19 @@
     document.querySelector("textarea")?.focus();
   }
 
+  // The `/runtime` probes: one name per read-only namespace the page used to
+  // never call, in the order a reader would ask about them.
+  const PROBES = [
+    ["peers", "other live sessions in this config dir"],
+    ["eventlog", "the runtime's own event log, last 30"],
+    ["visibility", "GitHub sharing status and share link"],
+    ["flags", "feature flags this runtime answers"],
+    ["board", "context-board metadata"],
+    ["canvas", "canvases declared for this session"],
+    ["workflows", "workflow runs"],
+    ["remote", "remote collaboration projection"],
+  ];
+
   async function pick(o) {
     const query = palette.query;
     palette = null;
@@ -3383,6 +3405,15 @@
         } catch {
           push({ kind: "note", text: "objective: the server is not reachable" });
         }
+      } else if (o.name === "runtime") {
+        // Read-only probes that had no reader in this page: each is one call,
+        // and the answer says whether the capability is there or the runtime
+        // declined it.
+        push({
+          kind: "pick",
+          title: "runtime state",
+          rows: PROBES.map((p) => ({ label: p[0], note: p[1], act: "runtime-probe", what: p[0] })),
+        });
       } else if (o.runtime) {
         // One of the runtime's own commands. What comes back is either what to
         // show, a prompt it wants run as a turn, or nothing it can hand a page.

@@ -54,17 +54,19 @@ use copilot_sdk::handler::{
 };
 use copilot_sdk::rpc::{
     AgentSelectRequest, AgentsDiscoverRequest, AgentsGetDiscoveryPathsRequest,
-    CommandsInvokeRequest, FleetStartRequest, HandlePendingToolCallRequest,
-    HistoryPreviewRewindRequest, HistoryRewindMode, HistoryRewindRequest, McpConfigAddRequest,
-    McpConfigRemoveRequest, McpDisableRequest, McpEnableRequest, McpListToolsRequest,
-    McpPromptsGetRequest, McpPromptsListRequest, McpResourcesListRequest, McpResourcesReadRequest,
-    McpStartServerRequest, MetadataContextHeaviestMessagesRequest, MetadataContextInfoRequest,
-    ModeSetRequest, NameSetRequest, PermissionsSetModeRequest, PlanUpdateRequest,
-    QueueRemoveAtRequest, QueueSendNowRequest, QueueUpdateTextRequest, ScheduleStopRequest,
+    CommandsInvokeRequest, EventLogReadRequest, EventsReadDirection, FleetStartRequest,
+    HandlePendingToolCallRequest, HistoryPreviewRewindRequest, HistoryRewindMode,
+    HistoryRewindRequest, McpConfigAddRequest, McpConfigRemoveRequest, McpDisableRequest,
+    McpEnableRequest, McpListToolsRequest, McpPromptsGetRequest, McpPromptsListRequest,
+    McpResourcesListRequest, McpResourcesReadRequest, McpStartServerRequest,
+    MetadataContextHeaviestMessagesRequest, MetadataContextInfoRequest, ModeSetRequest,
+    NameSetRequest, PermissionsSetModeRequest, PlanUpdateRequest, QueueRemoveAtRequest,
+    QueueSendNowRequest, QueueUpdateTextRequest, RemoteEnableRequest, RemoteSessionMode,
+    ScheduleStopRequest, SessionManagementMessageRequest, SessionVisibilityStatus,
     SkillsDisableRequest, SkillsEnableRequest, SlashCommandInvocationResult,
     TasksSendMessageRequest, ToolsExecuteRequest, ToolsGetBuiltinDescriptorsRequest,
     UIEphemeralQueryRequest, UIHandlePendingElicitationRequest, UIHandlePendingSamplingRequest,
-    WorkspacesReadFileRequest,
+    VisibilitySetRequest, WorkspacesReadFileRequest,
 };
 use copilot_sdk::session_events::{
     ElicitationRequestedData, PermissionMode, SamplingRequestedData, SessionMode,
@@ -1509,6 +1511,21 @@ fn card_frame(convo: &str, kind: &str, data: Value) -> String {
 /// whose `assistant.idle` it never heard — this frame can be acted on.
 fn gap_frame(missed: u64) -> String {
     json!({ "type": "webrain.gap", "data": { "missed": missed } }).to_string()
+}
+
+/// One `/runtime` probe: an RPC answer as `{ok, data}` or its refusal as
+/// `{ok:false, error}`. A macro rather than a function because the bound is
+/// `serde::Serialize`, which this crate does not depend on by name.
+macro_rules! probe {
+    ($call:expr) => {
+        match $call {
+            Ok(v) => json!({
+                "ok": true,
+                "data": serde_json::to_value(&v).unwrap_or(Value::Null),
+            }),
+            Err(e) => json!({ "ok": false, "error": e.to_string() }),
+        }
+    };
 }
 
 /// Save the context window a conversation finishes a turn with, so a reload or a
@@ -4001,6 +4018,105 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
             });
             respond(&mut stream, 200, "application/json", &body.to_string()).await
         }
+        // The rest of the runtime's surface, one probe per name. Every namespace
+        // below had no call site in this server, so a page could not tell "this
+        // session has no peers / no canvases / no runs" from "nobody asked". Each
+        // answers `{ok, data|error}`: a capability that is absent says so in the
+        // runtime's own words instead of looking like a missing feature.
+        ("GET", "/runtime") => {
+            let what = param(query, "what").unwrap_or_default();
+            let live = state.live.read().await.clone();
+            let rpc = live.session.rpc();
+            let body = match what.as_str() {
+                "visibility" => probe!(rpc.visibility().get().await),
+                "flags" => probe!(rpc.feature_flags().read(Default::default()).await),
+                "board" => probe!(rpc.dynamic_context().get_config().await),
+                "peers" => probe!(rpc.management().list(Default::default()).await),
+                "canvas" => probe!(rpc.canvas().list().await),
+                "workflows" => probe!(rpc.workflow().list_runs(Default::default()).await),
+                // `remote` is a write: the SDK exposes enable/disable, not a read.
+                "remote" => json!({
+                    "ok": true,
+                    "data": null,
+                    "note": "write-only: POST /runtime {what:\"remote\", mode:\"on\"|\"export\"|\"off\"}",
+                }),
+                "eventlog" => {
+                    let mut req = EventLogReadRequest::default();
+                    // The tail, not the head: a six-hour session's first thirty
+                    // events say nothing about what just happened.
+                    req.max = Some(30);
+                    req.direction = Some(EventsReadDirection::Backward);
+                    probe!(rpc.event_log().read(req).await)
+                }
+                _ => json!({
+                    "error": "what: visibility|flags|board|peers|canvas|workflows|remote|eventlog",
+                }),
+            };
+            respond(&mut stream, 200, "application/json", &body.to_string()).await
+        }
+        // The two probes that also write: the session's GitHub visibility and a
+        // message to another opted-in local session (the runtime's peer channel).
+        ("POST", "/runtime") => {
+            let v = serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null);
+            let what = v["what"].as_str().unwrap_or_default();
+            let live = state.live.read().await.clone();
+            let rpc = live.session.rpc();
+            let body = match what {
+                "visibility" => {
+                    let status = match v["status"].as_str().unwrap_or_default() {
+                        "repo" => SessionVisibilityStatus::Repo,
+                        "unshared" => SessionVisibilityStatus::Unshared,
+                        other => {
+                            let out = json!({ "error": format!("status: {other}") }).to_string();
+                            return respond(&mut stream, 400, "application/json", &out).await;
+                        }
+                    };
+                    probe!(rpc.visibility().set(VisibilitySetRequest { status }).await)
+                }
+                "peers" => {
+                    let target = v["target"].as_str().unwrap_or_default().trim().to_string();
+                    let message = v["message"].as_str().unwrap_or_default().trim().to_string();
+                    if target.is_empty() || message.is_empty() {
+                        return respond(
+                            &mut stream,
+                            400,
+                            "application/json",
+                            r#"{"error":"target and message"}"#,
+                        )
+                        .await;
+                    }
+                    let req = SessionManagementMessageRequest {
+                        message,
+                        target_session_id: target,
+                    };
+                    probe!(rpc.management().message(req).await)
+                }
+                // Export this session to GitHub (and steer it remotely) or stop:
+                // the SDK's own RemoteSessionMode, through the same route.
+                "remote" => {
+                    let mode = v["mode"].as_str().unwrap_or_default();
+                    let r = if mode == "off" {
+                        rpc.remote().disable().await.map(|_| Value::Null)
+                    } else {
+                        let m = match mode {
+                            "on" => RemoteSessionMode::On,
+                            "export" => RemoteSessionMode::Export,
+                            other => {
+                                let out = json!({ "error": format!("mode: {other}") }).to_string();
+                                return respond(&mut stream, 400, "application/json", &out).await;
+                            }
+                        };
+                        rpc.remote()
+                            .enable(RemoteEnableRequest { mode: Some(m) })
+                            .await
+                            .map(|r| serde_json::to_value(&r).unwrap_or(Value::Null))
+                    };
+                    probe!(r)
+                }
+                _ => json!({ "error": "what: visibility|peers|remote" }),
+            };
+            respond(&mut stream, 200, "application/json", &body.to_string()).await
+        }
         // One question answered against the conversation context, with no tools
         // and no history: "summarise this result" must not become a turn the
         // agent can act in.
@@ -4775,6 +4891,7 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
                 json!({"name": "schedules", "kind": "cmd", "hint": "prompts on a timer — pick one to cancel it"}),
                 json!({"name": "workspace", "kind": "cmd", "hint": "files the runtime keeps for this session — pick one to read it"}),
                 json!({"name": "objective", "kind": "cmd", "hint": "the autopilot objective: its status and text"}),
+                json!({"name": "runtime", "kind": "cmd", "hint": "probe the runtime's other state: peers, event log, visibility, flags, canvas, workflows, remote"}),
                 json!({"name": "todos", "kind": "cmd", "hint": "read the agent's todo list"}),
                 json!({"name": "jobs", "kind": "cmd", "hint": "processes it started and left running — output and exit codes"}),
                 json!({"name": "agents", "kind": "cmd", "hint": "list the agents this session is running"}),
