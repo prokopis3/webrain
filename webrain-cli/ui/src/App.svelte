@@ -1235,6 +1235,27 @@
         })
         .catch(() => push({ kind: "note", text: "runtime: the server is not reachable" }));
     }
+    if (r.act === "mcp-oauth") {
+      fetch("/mcp/oauth", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ server: r.server }),
+      })
+        .then((x) => x.json())
+        .then((j) => {
+          if (!j.ok) return push({ kind: "err", text: `mcp ${r.server}: ${j.error}` });
+          if (j.url)
+            return push({
+              kind: "note",
+              text: `mcp ${r.server}: finish signing in at\n${j.url}`,
+            });
+          push({
+            kind: "note",
+            text: `mcp ${r.server}: already signed in — the runtime reconnects it on its own`,
+          });
+        })
+        .catch(() => push({ kind: "err", text: "mcp oauth: the server is not reachable" }));
+    }
   }
 
   // When this page did a rewind itself: `session.snapshot_rewind` follows the
@@ -1839,14 +1860,22 @@
         serverTool = live ? what : "";
         return;
       }
-      // An MCP server asking for OAuth. The page cannot complete the flow (the
-      // server owns the credentials), so the honest thing is to name the server
-      // instead of leaving its tools failing with no reason on screen.
-      case "mcp.oauth_required":
+      // An MCP server asking for OAuth: a row that starts the runtime's own login
+      // flow (`mcp.oauth.login`, loopback callback) instead of a note the reader
+      // cannot act on.
+      case "mcp.oauth_required": {
+        const name = d.serverName || "";
+        if (!name)
+          return push({
+            kind: "note",
+            text: `mcp · a server needs sign-in${d.reason ? ` (${d.reason})` : ""}`,
+          });
         return push({
-          kind: "note",
-          text: `mcp · ${d.serverName || "a server"} needs sign-in${d.reason ? ` (${d.reason})` : ""}`,
+          kind: "pick",
+          title: `mcp · ${name} needs sign-in${d.reason ? ` (${d.reason})` : ""}`,
+          rows: [{ label: `sign in to ${name}`, note: d.serverUrl || "", act: "mcp-oauth", server: name }],
         });
+      }
       // Autopilot stopped continuing one request. Without this the turn just
       // ends with no word why — and the runtime's own wording is the answer.
       case "session.autopilot_stopped":

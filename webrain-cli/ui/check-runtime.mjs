@@ -63,4 +63,10 @@ for (const c of [
 assert.ok(srv.includes("async fn run_queued_command("), "command.queued has no responder");
 assert.ok(/return activity\(f\.type, d\);\r?\n\s*\/\/ The tool server/.test(src), "default falls through");
 
-console.log("runtime commands: 43 assertions passed");
+// An MCP server's OAuth ask is a sign-in action, not a dead-end note.
+assert.ok(srv.includes('("POST", "/mcp/oauth")'), "chat_server is missing the mcp oauth route");
+assert.ok(srv.includes("mcp().oauth().login("), "the mcp oauth route starts no login");
+assert.ok(src.includes('act: "mcp-oauth"'), "the oauth card has no action");
+assert.ok(src.includes('r.act === "mcp-oauth"'), "mcp-oauth is not dispatched");
+
+console.log("runtime commands: 47 assertions passed");

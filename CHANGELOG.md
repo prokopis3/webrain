@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **chat: an MCP server that needs OAuth now offers a working sign-in.** `mcp.oauth_required` used to be a
+  note the reader could not act on. It is a card now whose row calls the new `POST /mcp/oauth` →
+  `session.mcp.oauth.login({server_name})`: the runtime binds its own loopback callback, returns the
+  authorization URL, caches the token and reconnects the server (which `mcp_server_status_changed` reports).
+  An empty URL means cached tokens already signed it in. Measured live: `400 {"error":"server"}` for a missing
+  name and the runtime's own "MCP server '…' is not configured" refusal for an unknown one.
 - **chat: `/runtime` probes the namespaces this server never called.** `GET /runtime?what=` answers `peers`
   (`session.management.list`), `eventlog` (the runtime's own `session.eventLog.read`, last 30 by cursor),
   `visibility` (GitHub sharing), `flags` (`session.featureFlags.read`), `board` (context-board metadata),

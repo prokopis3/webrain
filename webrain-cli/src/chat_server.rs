@@ -58,11 +58,11 @@ use copilot_sdk::rpc::{
     EventsReadDirection, FleetStartRequest, HandlePendingToolCallRequest,
     HistoryPreviewRewindRequest, HistoryRewindMode, HistoryRewindRequest, McpConfigAddRequest,
     McpConfigRemoveRequest, McpDisableRequest, McpEnableRequest, McpListToolsRequest,
-    McpPromptsGetRequest, McpPromptsListRequest, McpResourcesListRequest, McpResourcesReadRequest,
-    McpStartServerRequest, MetadataContextHeaviestMessagesRequest, MetadataContextInfoRequest,
-    ModeSetRequest, NameSetRequest, PermissionsSetModeRequest, PlanUpdateRequest,
-    QueueRemoveAtRequest, QueueSendNowRequest, QueueUpdateTextRequest, RemoteEnableRequest,
-    RemoteSessionMode, ScheduleStopRequest, SessionManagementMessageRequest,
+    McpOauthLoginRequest, McpPromptsGetRequest, McpPromptsListRequest, McpResourcesListRequest,
+    McpResourcesReadRequest, McpStartServerRequest, MetadataContextHeaviestMessagesRequest,
+    MetadataContextInfoRequest, ModeSetRequest, NameSetRequest, PermissionsSetModeRequest,
+    PlanUpdateRequest, QueueRemoveAtRequest, QueueSendNowRequest, QueueUpdateTextRequest,
+    RemoteEnableRequest, RemoteSessionMode, ScheduleStopRequest, SessionManagementMessageRequest,
     SessionVisibilityStatus, SkillsDisableRequest, SkillsEnableRequest,
     SlashCommandInvocationResult, TasksSendMessageRequest, ToolsExecuteRequest,
     ToolsGetBuiltinDescriptorsRequest, UIEphemeralQueryRequest, UIHandlePendingElicitationRequest,
@@ -3126,6 +3126,40 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
             };
             let code = if out.get("error").is_some() { 500 } else { 200 };
             respond(&mut stream, code, "application/json", &out.to_string()).await
+        }
+        // Start an interactive OAuth login for an MCP server that asked for one.
+        // The runtime binds its own loopback callback before returning, so the URL
+        // is the whole flow: the browser finishes it, the runtime caches the token
+        // and reconnects the server, which arrives as `mcp_server_status_changed`.
+        ("POST", "/mcp/oauth") => {
+            let v = serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null);
+            let server_name = v["server"].as_str().unwrap_or_default().trim().to_string();
+            if server_name.is_empty() || server_name.len() > 64 {
+                return respond(
+                    &mut stream,
+                    400,
+                    "application/json",
+                    r#"{"error":"server"}"#,
+                )
+                .await;
+            }
+            let live = state.live.read().await.clone();
+            let mut req = McpOauthLoginRequest::default();
+            req.server_name = server_name.clone();
+            let reply = match live.session.rpc().mcp().oauth().login(req).await {
+                Ok(r) => json!({
+                    "ok": true,
+                    "server": server_name,
+                    // Absent when cached tokens already authenticated it: the
+                    // runtime has reconnected the server and nothing is left to do.
+                    "url": r.authorization_url,
+                    "authorization_id": r.authorization_id,
+                    "login_id": r.login_id,
+                    "status": r.status.map(|s| serde_json::to_value(&s).unwrap_or(Value::Null)),
+                }),
+                Err(e) => json!({ "ok": false, "server": server_name, "error": e.to_string() }),
+            };
+            respond(&mut stream, 200, "application/json", &reply.to_string()).await
         }
         // Run one tool directly, with arguments the page can edit. This is the
         // difference between "the model called the wrong selector" and "let me fix
