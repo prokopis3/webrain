@@ -5,6 +5,35 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **chat: a tool row that never gets its completion no longer spins forever, and a turn whose
+  end-of-turn frame was lost no longer leaves the page "thinking".** A tool settled only on
+  `tool.execution_complete`; the runtime skips that frame when a call is interrupted (steered or
+  aborted — its own `interrupted_tools` warning names the orphan) and the UI also lost frames when
+  the SSE fan-out lagged behind (the bus held 256, a delta per token fills it). The row was then
+  posted to the transcript in `status: "run"`, so a reload restored the spinner too. The page now
+  closes every running row when the turn ends (`assistant.idle`/`session.idle`, `session.shutdown`,
+  the runtime's `interrupted_tools` warning, a restored idle transcript) as `failed` with
+  `no result recorded — the turn ended before it returned`; a completion whose start the tab never
+  saw settles the newest running row of the same tool; the lagged fan-out is reported as a
+  `webrain.gap` frame instead of an invisible `: skip` comment, and the bus is 2048 frames deep.
+  `busy` is now reconciled against the server's own `GET /sessions` row (on SSE reconnect and on a
+  4 s watchdog while a turn is live), so a missed `assistant.idle` clears the spinner instead of
+  surviving until reload.
+- **chat: `webrain.*` frames that went out without a conversation were dropped by every page.**
+  `/events?convo=` filters on the frame's leading `{"convo":…`, so the reseed error, the
+  elicitation prompt note and the sampling refusal — all built untagged — reached nobody. They now
+  carry their conversation through `card_frame`.
+- **chat: the context ring and Session Info panel follow the conversation on screen.** `ctx` and
+  `ctxInfo` were one global pair, seeded once per page load with the boot conversation, so switching
+  threads kept the previous chat's window. `seedCtx(id)` now keys on the conversation (`ctxConvo`),
+  resets on a switch and re-reads `/context?convo=`; the server saves the finished turn's context
+  snapshot per conversation (keeping the last real attribution, which only exists during a turn),
+  so a reload or a restart serves that snapshot instead of "no snapshot".
+
 ## [0.24.0] - 2026-12-13
 
 This minor puts the engine boundary under a reproducible check: Moli joins Chrome,

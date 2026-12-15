@@ -108,7 +108,11 @@ pub async fn run(args: &Args, provider: &ChatProvider) -> anyhow::Result<()> {
     // cannot be served is the whole feature missing, and finding that out after
     // two seconds of session setup reads like a hang.
     let ui = super::chat_ui::load().map_err(|e| anyhow::anyhow!(e))?;
-    let (bus, _) = broadcast::channel::<String>(256);
+    // 256 was enough until turns streamed token deltas: a slow SSE reader then
+    // fell behind, `broadcast` dropped frames and the page never learned a tool
+    // had finished or the turn had ended. 2048 costs a ring of small strings and
+    // makes a lag a gap, not a lost turn.
+    let (bus, _) = broadcast::channel::<String>(2048);
     let gate = Arc::new(Gate {
         bus: bus.clone(),
         approved: Mutex::new(load_approvals()),
@@ -365,14 +369,16 @@ async fn spawn_live(
                 let s = reader_session.clone();
                 let w = asked.clone();
                 let o = out.clone();
+                let c = convo.clone();
                 let d = event.data.clone();
-                tokio::spawn(async move { answer_elicitation(&s, &w, d, &o).await });
+                tokio::spawn(async move { answer_elicitation(&s, &w, d, &o, &c).await });
             }
             if event.event_type == "sampling.requested" {
                 let s = reader_session.clone();
                 let o = out.clone();
+                let c = convo.clone();
                 let d = event.data.clone();
-                tokio::spawn(async move { refuse_sampling(&s, d, &o).await });
+                tokio::spawn(async move { refuse_sampling(&s, d, &o, &c).await });
             }
             let frame = json!({
                 // Which conversation this belongs to. There is exactly one live
@@ -425,7 +431,7 @@ async fn reseed(state: &Arc<State>) -> String {
         state.input.clone(),
         state.bus.clone(),
         state.store.clone(),
-        convo,
+        convo.clone(),
         &settings,
         None,
     )
@@ -439,12 +445,13 @@ async fn reseed(state: &Arc<State>) -> String {
             history
         }
         Err(e) => {
-            let _ = state.bus.send(
-                json!({"type": "webrain.error", "data": {
-                    "message": format!("could not restart the session for this conversation: {e} \u{2014} continuing the current one")
-                }})
-                .to_string(),
-            );
+            // Stamped with the conversation: a page subscribed to `/events?convo=`
+            // drops any frame without it, so this error was heard by nobody.
+            let _ = state.bus.send(card_frame(
+                &convo,
+                "webrain.error",
+                json!({"message": format!("could not restart the session for this conversation: {e} \u{2014} continuing the current one")}),
+            ));
             String::new()
         }
     }
@@ -1496,6 +1503,62 @@ fn card_frame(convo: &str, kind: &str, data: Value) -> String {
     json!({ "convo": convo, "type": kind, "data": data }).to_string()
 }
 
+/// Tells a subscriber its fan-out lagged and dropped frames. A `: skip` comment
+/// is invisible to EventSource, so the page could not tell a quiet turn from one
+/// whose `assistant.idle` it never heard — this frame can be acted on.
+fn gap_frame(missed: u64) -> String {
+    json!({ "type": "webrain.gap", "data": { "missed": missed } }).to_string()
+}
+
+/// Save the context window a conversation finishes a turn with, so a reload or a
+/// restart can show it again instead of "no snapshot". The attribution only
+/// exists during a turn, so the last good one is kept when there is none now.
+async fn save_context_snapshot(live: &Live, store: &chat_store::Store, convo: &str) {
+    let Ok(info) = live
+        .session
+        .rpc()
+        .metadata()
+        .context_info(MetadataContextInfoRequest {
+            output_token_limit: 0,
+            prompt_token_limit: 0,
+            ..Default::default()
+        })
+        .await
+    else {
+        return;
+    };
+    let Some(c) = info.context_info else {
+        return;
+    };
+    let fresh = live
+        .session
+        .rpc()
+        .metadata()
+        .get_context_attribution()
+        .await
+        .map(|a| serde_json::to_value(a).unwrap_or(Value::Null))
+        .unwrap_or(Value::Null);
+    let attribution = if fresh.is_null() {
+        store
+            .context(convo)
+            .and_then(|(v, _)| v.get("attribution").cloned())
+            .unwrap_or(Value::Null)
+    } else {
+        fresh
+    };
+    store.save_context(
+        convo,
+        &json!({
+            "totalTokens": c.total_tokens,
+            "promptTokenLimit": c.prompt_token_limit,
+            "systemTokens": c.system_tokens,
+            "conversationTokens": c.conversation_tokens,
+            "attribution": attribution,
+        })
+        .to_string(),
+    );
+}
+
 /// Answers a permission prompt from the page instead of the CLI's policy.
 struct WebPermission {
     convo: String,
@@ -1766,7 +1829,13 @@ fn coerce(kind: &str, answer: &str) -> Option<Value> {
 /// field is coerced to the type it declares and anything this page cannot type
 /// declines the whole request. A near-miss form is worse than a refusal: the
 /// server would act on values it never validated.
-async fn answer_elicitation(session: &Arc<Session>, input: &Arc<WebInput>, data: Value, out: &Bus) {
+async fn answer_elicitation(
+    session: &Arc<Session>,
+    input: &Arc<WebInput>,
+    data: Value,
+    out: &Bus,
+    convo: &str,
+) {
     let Ok(req) = serde_json::from_value::<ElicitationRequestedData>(data) else {
         return;
     };
@@ -1775,7 +1844,7 @@ async fn answer_elicitation(session: &Arc<Session>, input: &Arc<WebInput>, data:
         .clone()
         .unwrap_or_else(|| "the agent".to_string());
     let note = |text: String| {
-        let _ = out.send(json!({ "type": "webrain.note", "data": { "text": text } }).to_string());
+        let _ = out.send(card_frame(convo, "webrain.note", json!({ "text": text })));
     };
     note(format!("{who} asks: {}", req.message));
 
@@ -1866,18 +1935,19 @@ async fn answer_elicitation(session: &Arc<Session>, input: &Arc<WebInput>, data:
 /// MCP messages are explicitly opaque at the schema layer. So the request is
 /// declined, which the protocol allows and the server understands, instead of
 /// being left to hang until its timeout and stall the turn.
-async fn refuse_sampling(session: &Arc<Session>, data: Value, out: &Bus) {
+async fn refuse_sampling(session: &Arc<Session>, data: Value, out: &Bus, convo: &str) {
     let Ok(req) = serde_json::from_value::<SamplingRequestedData>(data) else {
         return;
     };
-    let _ = out.send(
-        json!({ "type": "webrain.note", "data": { "text": format!(
+    let _ = out.send(card_frame(
+        convo,
+        "webrain.note",
+        json!({ "text": format!(
             "mcp sampling: {} asked the model for a completion — declined, it would spend your credits \
              and this client cannot carry the answer back",
             req.server_name,
-        ) } })
-        .to_string(),
-    );
+        ) }),
+    ));
     let Ok(params) = serde_json::from_value::<UIHandlePendingSamplingRequest>(
         json!({ "requestId": req.request_id }),
     ) else {
@@ -2212,6 +2282,12 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
                             "nano_aiu": (t.nano_aiu - base.4).max(0.0),
                         }),
                     ));
+                }
+                // A conversation's window is its own: save what this turn left in
+                // it, or the ring and the panel read zero again after a reload
+                // until the next turn reports one.
+                if let Some(store) = &st.store {
+                    save_context_snapshot(&live, store, &turn_convo).await;
                 }
                 st.busy.store(false, Ordering::SeqCst);
             });
@@ -5071,8 +5147,7 @@ async fn stream_events(
     // for one chat can drop the rest on a prefix instead of parsing each frame.
     // Tested: `a_conversations_stream_only_carries_its_own_frames`.
     let only = only.map(|c| convo_prefix(&c));
-    // A page that reloads reconnects; lagging behind means the tab was asleep,
-    // which is worth a `: skip` comment rather than a dropped connection.
+    // A page that reloads reconnects; lagging behind means the tab was asleep.
     loop {
         match rx.recv().await {
             Ok(frame) => {
@@ -5089,8 +5164,16 @@ async fn stream_events(
                     return Ok(());
                 }
             }
-            Err(broadcast::error::RecvError::Lagged(_)) => {
-                if stream.write_all(b": skip\n\n").await.is_err() {
+            // A `: skip` comment is invisible to EventSource, so the page could not
+            // tell a quiet turn from one whose `tool.execution_complete` or
+            // `assistant.idle` it never heard. A real frame lets it re-ask the
+            // server what is still running instead of spinning forever.
+            Err(broadcast::error::RecvError::Lagged(n)) => {
+                if stream
+                    .write_all(format!("data: {}\n\n", gap_frame(n)).as_bytes())
+                    .await
+                    .is_err()
+                {
                     return Ok(());
                 }
             }
@@ -6101,6 +6184,15 @@ mod tests {
         let odd = convo_prefix("c\"A");
         assert!(card_frame("c\"A", "webrain.usage", json!({})).starts_with(&odd));
         assert!(!card_frame("cB", "webrain.usage", json!({})).starts_with(&odd));
+    }
+
+    /// A lagged subscriber is told how much it missed in a frame it can act on —
+    /// not a `: skip` comment EventSource silently ignores.
+    #[test]
+    fn a_lagged_stream_is_told_what_it_missed() {
+        let f: Value = serde_json::from_str(&gap_frame(12)).unwrap();
+        assert_eq!(f["type"], "webrain.gap");
+        assert_eq!(f["data"]["missed"], 12);
     }
 
     /// Each chat keeps its own setup, and a chat that never picked one takes the
