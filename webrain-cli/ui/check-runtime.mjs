@@ -46,4 +46,21 @@ assert.ok(src.includes('act: "workspace-open"'), "a workspace row has no action"
 assert.ok(src.includes('r.act === "workspace-open"'), "workspace-open is not dispatched");
 assert.ok(src.includes('r.act === "runtime-probe"'), "runtime-probe is not dispatched");
 
-console.log("runtime commands: 34 assertions passed");
+// Events the runtime sends that this page used to drop entirely.
+for (const c of [
+  'case "session.autopilot_stopped":',
+  'case "session.autopilot_objective_changed":',
+  'case "session.handoff":',
+  'case "session.snapshot_rewind":',
+  'case "session.binary_asset":',
+  'case "command.queued":',
+  'case "command.completed":',
+])
+  assert.ok(src.includes(c), `${c} is not handled`);
+
+// A queued command is answered by the server, and the default event arm no
+// longer falls through into the MCP health arm (a phantom "mcp" banner).
+assert.ok(srv.includes("async fn run_queued_command("), "command.queued has no responder");
+assert.ok(/return activity\(f\.type, d\);\r?\n\s*\/\/ The tool server/.test(src), "default falls through");
+
+console.log("runtime commands: 43 assertions passed");

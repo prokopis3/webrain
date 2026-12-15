@@ -37,6 +37,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **chat: seven more runtime events that were dropped entirely, and a queued command is answered.** The
+  timeline now shows `session.autopilot_stopped` (the reason the runtime stopped continuing),
+  `session.autopilot_objective_changed`, `session.handoff`, `session.snapshot_rewind` (unless this page just
+  did the rewind itself), `session.binary_asset` (mime, bytes, description — never its base64) and
+  `command.queued`; `command.completed` is recognised as the dismissal signal it is. `command.queued` is
+  answered server-side: the reader runs the command the way the composer's `/` menu does (`commands.invoke`)
+  and always replies to the queue — silence there stalls every queued command after it. A latent defect in
+  the same switch: the default arm had no `return`, so every unknown event fell through into the MCP-health
+  arm and planted a phantom `mcp` server in the offline banner. Pinned by a new `split_slash_command` unit
+  test and 9 new assertions in `check-runtime.mjs`.
 - **chat: a reload or a stream blip restores the server state no transcript row carries.** `reconcile()` runs on
   every SSE (re)connect (and boot now reads them too): pending ask/approval cards from `/pending`, the queue
   from `/queue`, and the todo rail (silently — restored rows are not re-printed into the transcript). A

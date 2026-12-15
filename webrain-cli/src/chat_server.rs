@@ -54,19 +54,19 @@ use copilot_sdk::handler::{
 };
 use copilot_sdk::rpc::{
     AgentSelectRequest, AgentsDiscoverRequest, AgentsGetDiscoveryPathsRequest,
-    CommandsInvokeRequest, EventLogReadRequest, EventsReadDirection, FleetStartRequest,
-    HandlePendingToolCallRequest, HistoryPreviewRewindRequest, HistoryRewindMode,
-    HistoryRewindRequest, McpConfigAddRequest, McpConfigRemoveRequest, McpDisableRequest,
-    McpEnableRequest, McpListToolsRequest, McpPromptsGetRequest, McpPromptsListRequest,
-    McpResourcesListRequest, McpResourcesReadRequest, McpStartServerRequest,
-    MetadataContextHeaviestMessagesRequest, MetadataContextInfoRequest, ModeSetRequest,
-    NameSetRequest, PermissionsSetModeRequest, PlanUpdateRequest, QueueRemoveAtRequest,
-    QueueSendNowRequest, QueueUpdateTextRequest, RemoteEnableRequest, RemoteSessionMode,
-    ScheduleStopRequest, SessionManagementMessageRequest, SessionVisibilityStatus,
-    SkillsDisableRequest, SkillsEnableRequest, SlashCommandInvocationResult,
-    TasksSendMessageRequest, ToolsExecuteRequest, ToolsGetBuiltinDescriptorsRequest,
-    UIEphemeralQueryRequest, UIHandlePendingElicitationRequest, UIHandlePendingSamplingRequest,
-    VisibilitySetRequest, WorkspacesReadFileRequest,
+    CommandsInvokeRequest, CommandsRespondToQueuedCommandRequest, EventLogReadRequest,
+    EventsReadDirection, FleetStartRequest, HandlePendingToolCallRequest,
+    HistoryPreviewRewindRequest, HistoryRewindMode, HistoryRewindRequest, McpConfigAddRequest,
+    McpConfigRemoveRequest, McpDisableRequest, McpEnableRequest, McpListToolsRequest,
+    McpPromptsGetRequest, McpPromptsListRequest, McpResourcesListRequest, McpResourcesReadRequest,
+    McpStartServerRequest, MetadataContextHeaviestMessagesRequest, MetadataContextInfoRequest,
+    ModeSetRequest, NameSetRequest, PermissionsSetModeRequest, PlanUpdateRequest,
+    QueueRemoveAtRequest, QueueSendNowRequest, QueueUpdateTextRequest, RemoteEnableRequest,
+    RemoteSessionMode, ScheduleStopRequest, SessionManagementMessageRequest,
+    SessionVisibilityStatus, SkillsDisableRequest, SkillsEnableRequest,
+    SlashCommandInvocationResult, TasksSendMessageRequest, ToolsExecuteRequest,
+    ToolsGetBuiltinDescriptorsRequest, UIEphemeralQueryRequest, UIHandlePendingElicitationRequest,
+    UIHandlePendingSamplingRequest, VisibilitySetRequest, WorkspacesReadFileRequest,
 };
 use copilot_sdk::session_events::{
     ElicitationRequestedData, PermissionMode, SamplingRequestedData, SessionMode,
@@ -382,6 +382,17 @@ async fn spawn_live(
                 let c = convo.clone();
                 let d = event.data.clone();
                 tokio::spawn(async move { refuse_sampling(&s, d, &o, &c).await });
+            }
+            // A slash command the runtime queued for the host to run (a timer, or
+            // another client's `/cmd`). This host has no command table of its own,
+            // so it runs it the way the composer's `/` menu does and always
+            // answers the queue: silence here stalls every queued command after it.
+            if event.event_type == "command.queued" {
+                let s = reader_session.clone();
+                let o = out.clone();
+                let c = convo.clone();
+                let d = event.data.clone();
+                tokio::spawn(async move { run_queued_command(&s, d, &o, &c).await });
             }
             let frame = json!({
                 // Which conversation this belongs to. There is exactly one live
@@ -1972,6 +1983,71 @@ async fn refuse_sampling(session: &Arc<Session>, data: Value, out: &Bus, convo: 
         return;
     };
     let _ = session.rpc().ui().handle_pending_sampling(params).await;
+}
+
+/// `"/compact hard"` → `("compact", "hard")`; a bare `"/compact"` keeps an empty
+/// input. Splits on the first whitespace only, so the rest is the command's own.
+fn split_slash_command(text: &str) -> (String, String) {
+    let body = text.trim().trim_start_matches('/').trim();
+    match body.split_once(char::is_whitespace) {
+        Some((name, rest)) => (name.to_string(), rest.trim().to_string()),
+        None => (body.to_string(), String::new()),
+    }
+}
+
+/// Run one `command.queued` request the way the `/` menu runs a command, and
+/// answer it either way. The queue waits on the response: declining is an
+/// answer, staying silent is a stall for every command behind it.
+async fn run_queued_command(session: &Arc<Session>, data: Value, out: &Bus, convo: &str) {
+    let request_id = data
+        .get("requestId")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let (name, input) = split_slash_command(
+        data.get("command")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+    );
+    let mut req = CommandsInvokeRequest::default();
+    req.name = name.clone();
+    req.input = (!input.is_empty()).then_some(input);
+    let (result, said) = if name.is_empty() {
+        (
+            json!({ "handled": false, "error": "empty command" }),
+            String::new(),
+        )
+    } else {
+        match session.rpc().commands().invoke(req).await {
+            Ok(SlashCommandInvocationResult::Text(t)) => (json!({ "handled": true }), t.text),
+            Ok(SlashCommandInvocationResult::Completed(c)) => {
+                (json!({ "handled": true }), c.message.unwrap_or_default())
+            }
+            // Prompt/model/dialog outcomes are surfaces this route cannot hand
+            // anywhere: the command ran, and the page's own timeline is where a
+            // reader would have seen it.
+            Ok(_) => (json!({ "handled": true }), String::new()),
+            Err(e) => (
+                json!({ "handled": false, "error": e.to_string() }),
+                String::new(),
+            ),
+        }
+    };
+    let _ = session
+        .rpc()
+        .commands()
+        .respond_to_queued_command(CommandsRespondToQueuedCommandRequest {
+            request_id: RequestId::new(request_id),
+            result,
+        })
+        .await;
+    if !said.trim().is_empty() {
+        let _ = out.send(card_frame(
+            convo,
+            "webrain.note",
+            json!({ "text": format!("/{name}: {}", said.trim()) }),
+        ));
+    }
 }
 
 async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Result<()> {
@@ -6407,6 +6483,31 @@ mod tests {
         let f: Value = serde_json::from_str(&gap_frame(12)).unwrap();
         assert_eq!(f["type"], "webrain.gap");
         assert_eq!(f["data"]["missed"], 12);
+    }
+
+    /// A queued command is a slash-prefixed line; the name is the first word
+    /// and everything after it is the command's own input, whitespace intact.
+    #[test]
+    fn a_queued_command_splits_into_name_and_input() {
+        assert_eq!(
+            split_slash_command("/compact"),
+            ("compact".into(), String::new())
+        );
+        assert_eq!(
+            split_slash_command("/compact hard"),
+            ("compact".into(), "hard".into())
+        );
+        assert_eq!(
+            split_slash_command("  /model gpt 5 "),
+            ("model".into(), "gpt 5".into())
+        );
+        // No slash and whitespace only are still one name and an empty input,
+        // never an empty name with the text thrown away.
+        assert_eq!(
+            split_slash_command("clear"),
+            ("clear".into(), String::new())
+        );
+        assert_eq!(split_slash_command("   "), (String::new(), String::new()));
     }
 
     /// Each chat keeps its own setup, and a chat that never picked one takes the

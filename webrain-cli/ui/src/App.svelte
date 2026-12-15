@@ -1237,6 +1237,10 @@
     }
   }
 
+  // When this page did a rewind itself: `session.snapshot_rewind` follows the
+  // call, and its row already says it — a second note for one action is noise.
+  let rewindAt = 0;
+
   async function doRewind(event, label, files) {
     if (files) {
       // Restoring files writes to the workspace, so the list is read first and
@@ -1287,6 +1291,7 @@
     // silently leave it alone.
     const at = items.findLastIndex?.((i) => i.kind === "user" && (i.text || "").includes(label));
     if (at >= 0) items = items.slice(0, at);
+    rewindAt = Date.now();
     push({
       kind: "note",
       text: `rewound${j.removed != null ? ` · ${j.removed} events dropped` : ""}${
@@ -1842,6 +1847,54 @@
           kind: "note",
           text: `mcp · ${d.serverName || "a server"} needs sign-in${d.reason ? ` (${d.reason})` : ""}`,
         });
+      // Autopilot stopped continuing one request. Without this the turn just
+      // ends with no word why — and the runtime's own wording is the answer.
+      case "session.autopilot_stopped":
+        return push({ kind: "note", text: `autopilot stopped · ${d.reason || "unknown reason"}` });
+      // The autopilot objective file was created, updated or cleared, or its
+      // status moved: the one place its progress is named.
+      case "session.autopilot_objective_changed": {
+        const bit = [d.operation, d.status || ""].filter(Boolean).join(" · ");
+        return push({
+          kind: "note",
+          text: `objective${d.id != null ? ` #${d.id}` : ""} · ${bit || "changed"}`,
+        });
+      }
+      // The work continues in another session (a handoff to a remote/GitHub
+      // task). Saying so is the only trace the handoff leaves here.
+      case "session.handoff": {
+        const repo = d.repository ? ` · ${d.repository.owner}/${d.repository.name}` : "";
+        const why = String(d.summary || d.context || "").trim().slice(0, 200);
+        return push({ kind: "note", text: `handoff${repo}${why ? ` — ${why}` : ""}` });
+      }
+      // A rewind, from any client. This page's own rewind already printed its
+      // row, so only another client's (or a rollback) lands here.
+      case "session.snapshot_rewind":
+        if (Date.now() - rewindAt > 4000)
+          return push({
+            kind: "note",
+            text: `history rewound · ${d.eventsRemoved ?? 0} events removed`,
+          });
+        return;
+      // A binary asset the runtime persisted by content id. Named, never its
+      // base64: that can be megabytes and is not a transcript row.
+      case "session.binary_asset":
+        return push({
+          kind: "note",
+          text: `asset · ${d.mimeType || "binary"}${d.byteLength != null ? ` · ${d.byteLength} bytes` : ""}${
+            d.description ? ` · ${d.description}` : ""
+          }`,
+        });
+      // A slash command the runtime queued for a host to run (the server runs it
+      // and answers the queue); the row says one is in flight.
+      case "command.queued":
+        return push({
+          kind: "note",
+          text: `queued command · ${d.command || "?"}${d.scheduled ? " (scheduled)" : ""}`,
+        });
+      // The completion is a UI dismissal signal, not a row.
+      case "command.completed":
+        return;
       case "abort":
         return push({ kind: "note", text: `stopped: ${d.reason}` });
       // The verdict on a tool the page asked about, on the row itself.
@@ -1949,6 +2002,10 @@
             return follow();
           }
         }
+        // Without this the default fell through into the MCP arm below: every
+        // unknown event planted a phantom "mcp" server in `mcpHealth` and the
+        // offline banner lit up on a page that was fine.
+        return activity(f.type, d);
       // The tool server's own health. A `failed` server, or one that needs its
       // OAuth again, is the whole answer to "why has this turn no tools".
       case "session.mcp_server_status_changed": {
