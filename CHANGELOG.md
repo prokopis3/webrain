@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **chat: the Automation tasks panel has an `armed` / `history` tab pair and an in-place edit.** The SDK's
+  schedule registry exposes only what is armed right now (no enabled/paused/ended state to filter on), so the
+  past is read from the runtime's own event log: `GET /schedules?history=1` asks
+  `session.eventLog.read` for `session.schedule_created`, `_cancelled` and `_rearmed` (newest first, 40) and the
+  tab lists each as `#1 armed · ping test · every 7m 00s` with its timestamp. `edit` on the detail pane drops
+  the picked task's cadence and prompt into the form (`7m`, blank `when` for a cron/at task that has no
+  interval to convert back) and the button becomes `replace #N`: saving arms the new task through `/every` or
+  `/after` and then cancels the old id, so the task never stops existing — the registry has no in-place edit,
+  since `schedule.add` is crate-private. Measured live: `edit` on `#1 ping test every 7m 00s`, `9m`, `replace
+  #1` → `armed · 1` with `#2 every 9m 00s` and the history tab showing `#1 cancelled`, `#2 armed`, `#1 armed`,
+  newest first. Still runtime-parsed: the `when` text goes through the runtime's own model call, so a provider
+  with no credits surfaces its error in the form.
 - **chat: the host registers event interest, so the runtime actually delegates interactive requests to it.**
   The runtime gates delegation on `session.eventLog.registerInterest`; without it an elicitation, a sampling
   request or a queued command takes the runtime's own no-consumer path and the reader's handlers never ran. The

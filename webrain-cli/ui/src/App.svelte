@@ -1815,6 +1815,7 @@
         // A task the agent or a command armed while the panel is open belongs
         // in its list without a manual refresh.
         if (schedOpen) loadSchedules();
+        if (schedOpen && schedTab === "history") loadSchedHistory();
         const label = d.displayPrompt || d.prompt || "";
         const every = d.intervalMs ? `every ${ms(d.intervalMs)}` : "";
         const when = d.cron ? `${d.cron}${d.tz ? ` ${d.tz}` : ""}` : d.at ? new Date(d.at).toLocaleString() : "";
@@ -1826,9 +1827,11 @@
       }
       case "session.schedule_cancelled":
         if (schedOpen) loadSchedules();
+        if (schedOpen && schedTab === "history") loadSchedHistory();
         return push({ kind: "note", text: `schedule #${d.id} cancelled` });
       case "session.schedule_rearmed":
         if (schedOpen) loadSchedules();
+        if (schedOpen && schedTab === "history") loadSchedHistory();
         return push({
           kind: "note",
           text: `schedule #${d.id} re-armed · ${d.nextRunAt ? new Date(d.nextRunAt).toLocaleString() : ""}`,
@@ -3211,6 +3214,15 @@
   let schedFilter = $state("");
   let schedNew = $state({ once: false, when: "", prompt: "" });
   let schedCreating = $state(false);
+  // `armed` is the registry; `history` is the runtime's event log, the only
+  // place a finished or cancelled task is visible (the registry has no
+  // enabled/paused/ended state to filter on).
+  let schedTab = $state("armed");
+  let schedHist = $state([]);
+  let schedHistBusy = $state(false);
+  // The task the form will cancel once the replacement arms — the registry has
+  // no in-place edit (`schedule.add` is crate-private), so edit is cancel+arm.
+  let schedEditing = $state(null);
 
   // One sentence for a task's timing, from whichever of the three shapes it has.
   const schedWhen = (e) =>
@@ -3240,8 +3252,44 @@
 
   function openSchedules() {
     schedOpen = true;
+    schedTab = "armed";
+    schedEditing = null;
     loadSchedules();
   }
+
+  async function loadSchedHistory() {
+    schedHistBusy = true;
+    try {
+      const j = await (await fetch("/schedules?history=1")).json();
+      schedErr = j.error || "";
+      schedHist = j.events || [];
+    } catch {
+      schedErr = "the server is not reachable";
+      schedHist = [];
+    }
+    schedHistBusy = false;
+  }
+
+  // Edit = the task's own values dropped into the form; saving arms the
+  // replacement and then cancels the old id. A cron/at task has no interval to
+  // convert back, so `when` stays blank and the person retypes it.
+  function beginEdit(e) {
+    const s = e.intervalMs ? Math.round(e.intervalMs / 1000) : 0;
+    schedEditing = e.id;
+    schedNew = {
+      once: e.recurring === false,
+      when: s ? (s % 60 === 0 ? `${s / 60}m` : `${s}s`) : "",
+      prompt: e.prompt || "",
+    };
+  }
+
+  // One line per log record: what happened, to which task, when.
+  const schedHistLine = (e) =>
+    e.type === "session.schedule_cancelled"
+      ? `#${e.data?.id} cancelled`
+      : e.type === "session.schedule_rearmed"
+        ? `#${e.data?.id} re-armed → ${e.data?.nextRunAt ? new Date(e.data.nextRunAt).toLocaleString() : "?"}`
+        : `#${e.data?.id} armed · ${e.data?.displayPrompt || e.data?.prompt || ""}${e.data?.intervalMs ? ` · every ${ms(e.data.intervalMs)}` : ""}${e.data?.cron ? ` · ${e.data.cron}` : ""}`;
 
   async function stopSchedule(id) {
     try {
@@ -3283,6 +3331,12 @@
       if (j.error) schedErr = j.error;
       else {
         schedErr = "";
+        // An edit is a swap: arm the replacement first (so the task never stops
+        // existing), then cancel the id the form was opened on.
+        if (schedEditing != null) {
+          await stopSchedule(schedEditing);
+          schedEditing = null;
+        }
         schedNew = { ...schedNew, when: "", prompt: "" };
         // The runtime's own "Scheduled #1 …" repeats the `session.schedule_created`
         // row the timeline already printed; anything else it says is kept.
@@ -7140,13 +7194,50 @@
   >
     <div class="card settings sched">
       <div class="stabs">
-        <span class="tab on">Automation tasks</span>
-        <span class="schedcount">{scheds.length} armed</span>
-        <button class="tab" onclick={() => loadSchedules()} title="re-read the runtime's list">
-          refresh
-        </button>
+        <button
+          class="tab"
+          class:on={schedTab === "armed"}
+          onclick={() => {
+            schedTab = "armed";
+            loadSchedules();
+          }}>armed · {scheds.length}</button>
+        <button
+          class="tab"
+          class:on={schedTab === "history"}
+          onclick={() => {
+            schedTab = "history";
+            loadSchedHistory();
+          }}
+          title="armed, cancelled and re-armed tasks from the runtime's event log"
+        >history</button>
+        <button
+          class="tab"
+          onclick={() => (schedTab === "history" ? loadSchedHistory() : loadSchedules())}
+          title="re-read from the runtime">refresh</button>
       </div>
-      <div class="sbody schedbody">
+      <div class="sbody schedbody" class:hist={schedTab === "history"}>
+        {#if schedTab === "history"}
+          <div class="schedlist">
+            {#if schedHistBusy && !schedHist.length}
+              <p class="mngempty">
+                <span class="spin" aria-hidden="true"></span> reading the event log…
+              </p>
+            {:else if !schedHist.length}
+              <p class="mngempty">no schedule history in this session's event log</p>
+            {:else}
+              <ul class="mng">
+                {#each schedHist as e, i (e.id || i)}
+                  <li>
+                    <div class="mngname">
+                      <b>{schedHistLine(e)}</b>
+                      <small>{e.timestamp ? new Date(e.timestamp).toLocaleString() : ""}</small>
+                    </div>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </div>
+        {:else}
         <div class="schedlist">
           <input class="mfilter" placeholder="search tasks" bind:value={schedFilter} />
           {#if schedBusy && !scheds.length}
@@ -7194,11 +7285,18 @@
                   <span><b>next</b> {new Date(cur.nextRunAt).toLocaleString()}</span>
                 {/if}
               </div>
-              <button
-                class="linky danger"
-                onclick={() => stopSchedule(cur.id)}
-                title="remove this task from the runtime's registry"
-              >cancel task #{cur.id}</button>
+              <div class="schedacts">
+                <button
+                  class="linky"
+                  onclick={() => beginEdit(cur)}
+                  title="drop this task's values into the form; saving cancels this id"
+                >edit</button>
+                <button
+                  class="linky danger"
+                  onclick={() => stopSchedule(cur.id)}
+                  title="remove this task from the runtime's registry"
+                >cancel task #{cur.id}</button>
+              </div>
             </div>
           {:else}
             <p class="mngempty">select a task to read its prompt</p>
@@ -7232,7 +7330,18 @@
               <button
                 onclick={createSchedule}
                 disabled={!schedNew.when.trim() || !schedNew.prompt.trim() || schedCreating}
-              >{schedCreating ? "scheduling…" : `schedule ${schedNew.once ? "once" : "repeating"}`}</button>
+              >{schedCreating
+                ? "scheduling…"
+                : schedEditing != null
+                  ? `replace #${schedEditing}`
+                  : `schedule ${schedNew.once ? "once" : "repeating"}`}</button>
+              {#if schedEditing != null}
+                <small>
+                  editing #{schedEditing} — saving arms this task, then cancels #{schedEditing}
+                  (the registry has no in-place edit).
+                  <button class="linky" onclick={() => (schedEditing = null)}>discard</button>
+                </small>
+              {/if}
               <small>
                 The runtime parses the time with its own model call and runs the prompt as a
                 turn when the task fires.
@@ -7240,6 +7349,7 @@
             </label>
           </div>
         </div>
+        {/if}
       </div>
     </div>
   </div>
@@ -9057,10 +9167,11 @@
   .sbody { min-height: 9rem; }
   /* Automation tasks: the armed list on the left, the picked task and the new-task
      form on the right — the split an automation panel reads by. */
-  .schedcount { margin-left: auto; font-family: var(--mono); font-size: 9px;
-    text-transform: uppercase; letter-spacing: 0.14em; color: var(--faint); }
   .schedbody { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
     gap: var(--s4); align-items: start; }
+  /* The history tab is one list, no detail pane beside it. */
+  .schedbody.hist { grid-template-columns: 1fr; }
+  .schedacts { display: flex; gap: var(--s3); align-items: center; }
   .schedlist { min-width: 0; display: grid; gap: var(--s2); }
   .schedlist li.sel { background: var(--surface-container); }
   .schedside { min-width: 0; display: grid; gap: var(--s4); }

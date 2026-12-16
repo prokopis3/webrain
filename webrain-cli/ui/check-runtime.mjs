@@ -60,6 +60,17 @@ for (const s of [
   "async function createSchedule()",
 ])
   assert.ok(src.includes(s), `schedules panel is missing ${s}`);
+
+// History tab: the registry only knows what is armed now, so past tasks come
+// from the event log; and edit is a swap (arm the new one, cancel the old id).
+assert.ok(srv.includes('param(query, "history")'), "GET /schedules has no history branch");
+assert.ok(srv.includes('"session.schedule_created"'), "the history read filters no event types");
+assert.ok(src.includes("async function loadSchedHistory()"), "no history loader");
+assert.ok(src.includes("/schedules?history=1"), "the history tab calls no route");
+assert.ok(src.includes("let schedTab = $state"), "no armed/history tab state");
+assert.ok(src.includes("function beginEdit(e)"), "no in-place edit prefill");
+assert.ok(src.includes("stopSchedule(schedEditing)"), "an edit never cancels the old id");
+assert.ok(src.includes('`replace #${schedEditing}`'), "the form does not say it replaces a task");
 assert.ok(src.includes("openSchedules();"), "/schedules does not open the panel");
 assert.ok(src.includes("ICON.clock"), "no dock button for automation tasks");
 

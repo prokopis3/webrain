@@ -4081,6 +4081,31 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
         // read one back or cancel it, so a timer the model armed was invisible.
         ("GET", "/schedules") => {
             let live = state.live.read().await.clone();
+            // `?history=1`: the armed/cancelled/re-armed events from the runtime's
+            // own event log. The schedule registry only knows what is armed *now*
+            // (its list has no enabled/paused/ended state to filter on), so this
+            // is the only place a past timer is visible.
+            if param(query, "history").is_some_and(|v| v == "1") {
+                let mut req = EventLogReadRequest::default();
+                req.types = Some(json!([
+                    "session.schedule_created",
+                    "session.schedule_cancelled",
+                    "session.schedule_rearmed"
+                ]));
+                // Newest first, like the `/runtime?what=eventlog` tail.
+                req.direction = Some(EventsReadDirection::Backward);
+                req.max = Some(40);
+                let body = match live.session.rpc().event_log().read(req).await {
+                    Ok(r) => json!({
+                        "events": r.events.iter()
+                            .map(|e| serde_json::to_value(&e.event).unwrap_or(Value::Null))
+                            .collect::<Vec<_>>(),
+                        "hasMore": r.has_more,
+                    }),
+                    Err(e) => json!({ "events": [], "error": e.to_string() }),
+                };
+                return respond(&mut stream, 200, "application/json", &body.to_string()).await;
+            }
             let body = match live.session.rpc().schedule().list().await {
                 Ok(l) => json!({
                     "entries": l.entries.iter()
