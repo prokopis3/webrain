@@ -12,6 +12,11 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Added
 
+- **mcp**: opt-in `webrain_exec` (`WEBRAIN_MCP_MODE=exec`) — one tool schema
+  running `{steps:[{op,args}]}` sequentially on one routed session, per-step
+  errors, 64-step cap, response-budget markers.
+- **mcp**: opt-in `webrain_cdp` (`WEBRAIN_CDP=1`) — one raw CDP method call,
+  allowlisted domains, explicit deny list, cookie/auth reply redaction, audit log.
 - **skill**: new bundled `webrain-harness` skill — CLI-first helpers and recipes for
   static extraction, JS-rendered pages, and authenticated sessions; install with
   `webrain install skills`, read with `webrain_guide(topic="skill:webrain-harness")`.

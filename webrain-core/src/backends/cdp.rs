@@ -1589,6 +1589,13 @@ impl CdpBackend {
     }
 
     /// Send a command scoped to the ACTIVE tab's session.
+    /// Escape hatch for the opt-in `webrain_cdp` tool: one arbitrary CDP
+    /// method call on the current session, with the normal 30 s response cap.
+    /// Allow/deny policy and opt-in belong to the caller, not this transport.
+    pub async fn cdp_command(&self, method: &str, params: Value) -> anyhow::Result<Value> {
+        self.send_cmd(method, params).await
+    }
+
     async fn send_cmd(&self, method: &str, params: Value) -> anyhow::Result<Value> {
         let session = self.active_session().await;
         self.send_cmd_with(session.as_deref(), method, params).await

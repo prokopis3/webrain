@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`webrain_exec` opt-in mode (`WEBRAIN_MCP_MODE=exec`, ADR-008 step 3).** One
+  tool schema, `{steps:[{op,args}], stop_on_error?}`, runs normal webrain tool
+  calls sequentially through the existing dispatcher on one routed session
+  (top-level `session_id`/`Mcp-Session-Id`; per-step `session_id`, nested exec,
+  and session open/close/list are rejected). Per-step results/errors are kept,
+  `stop_on_error` defaults to true, programs are capped at 64 steps, and oversized
+  step results are replaced with a `truncated` marker under the response budget.
+- **`webrain_cdp` opt-in raw CDP escape hatch (`WEBRAIN_CDP=1`, ADR-008 step 4).**
+  `{method, params}` on the routed session; allowlisted domains only (`Page`,
+  `DOM`, `Runtime`, `Network`, `Emulation`, `Input`, `Accessibility`, `CSS`,
+  `Log`, `Target`, `Fetch`, `Storage`, `Performance`, `Overlay`), explicit
+  deny list wins (`Browser.close/crash/restart`, `Target.closeTarget`,
+  `Target.disposeBrowserContext`, `SystemInfo.getProcessInfo`,
+  `ServiceWorker.stopAllWorkers`), cookie/auth-shaped reply fields are redacted,
+  and calls are audit-logged. Hidden and refused unless the flag is set.
 - **Bundled `webrain-harness` skill** (ADR-008 step 2). A CLI-first, code-first
   companion to the 19-tool surface: write small helpers under `./helpers`, run
   them with `webrain tool` (`webrain_eval '{"js":"@helpers/x.js"}'`, `webrain_batch

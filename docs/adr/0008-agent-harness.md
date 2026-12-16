@@ -1,7 +1,9 @@
 # ADR-008: an agent-harness path for the 19-tool surface
 
-- **Status:** Proposed (draft PR, no code in this change)
-- **Revision:** 2026-12-11 — the four open questions are resolved in
+- **Status:** Accepted (2026-12-16). Steps 1–4 are implemented on draft PR #191
+  (not merged); step 5 is deferred; step 6 measurement is pending.
+- **Revision:** 2026-12-16 — accepted and implementation started (steps 1–4);
+  2026-12-11 — the four open questions are resolved in
   [Resolved questions](#resolved-questions-2026-12-11); step 5 is deferred.
 - **Project:** webrain
 - **Date:** 2026-12-11
