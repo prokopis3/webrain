@@ -338,6 +338,10 @@ everything else is the runtime's own event, forwarded unchanged.
 | `GET /rewind`, `POST /rewind` | the turns the session can go back to, then a preview of the files a rewind would restore (`{"event","preview":true}`) and the rewind itself (`{"event","files":true\|false}`) |
 | `POST /ephemeral` | `{"question":"…"}` → a one-shot answer against the conversation with no tools and no history |
 | `POST /command` | `{"name":"compact","input":"…"}` → runs one of the **runtime's own** slash commands (`session.commands.invoke`). The answer is text, a message, or a prompt the page puts in the field rather than one it starts for you |
+| `GET /schedules`, `POST /schedules` | the runtime's timer registry (`session.schedule.list` — what `/every`, `/after` and the agent's `manage_schedule` write) and `{"id":N}` to cancel one (`session.schedule.stop`). The page's **Automation tasks** panel (dock `tasks`, or `/schedules`) lists them, shows one task's prompt and cadence, cancels it, and arms a new one by running the runtime's own `/every <interval or time> <prompt>` (repeat) or `/after <delay or time> <prompt>` (once) through `POST /command` — the only creator, since the SDK's `schedule.add` is crate-private |
+| `GET /workspace` | the session workspace: its path and metadata (`session.workspaces.getWorkspace`), the file list (`listFiles`), and `?p=<path>` for one file's text (`readFile`) |
+| `GET /objective` | the autopilot objective — `autopilotObjective.getState` (status, turns, pause reason) beside the objective file (`workspaces.readAutopilotObjective`) |
+| `GET /runtime?what=…`, `POST /runtime` | one probe per namespace the page never called: `peers`, `eventlog` (last 30 events), `visibility`, `flags`, `board`, `canvas`, `workflows`, `remote`; `POST` writes `visibility {"status":"repo"\|"unshared"}`, a peer `{"target","message"}` and `remote {"mode":"on"\|"export"\|"off"}`. Each answers `{ok, data\|error}` so a runtime refusal reads in its own words |
 | `GET /context` | the runtime's token breakdown and per-message attribution **for the conversation in `convo`**. A conversation with no session yet answers `session: false` and serves its own last snapshot (`stale`, `savedAt`) rather than another chat's numbers |
 | `GET /todos` | the agent's todo rows |
 | `GET /tasks`, `POST /agents`, `POST /fleet` | the agents this session runs, a word to one of them, and `{"prompt":"…"}` to dispatch a fleet |
@@ -381,6 +385,7 @@ Approvals and `ask_user` cards follow the same rule: each conversation has its o
 |---|---|
 | `GET /catalog` | every row a menu can offer: this page's commands, the **runtime's own** slash commands, the shipped skills, this build's MCP tools, other configured MCP servers' tools and the runtime's built-in descriptors — one row per name, whatever its sigil, so nothing is offered twice |
 | `GET /mcp`, `POST /mcp` | the MCP servers this session attached to, and `{"server":"…","enabled":bool}` to turn one off or back on |
+| `POST /mcp/oauth` | `{"server":"…"}` → starts the runtime's interactive OAuth login (`session.mcp.oauth.login`): it binds its own loopback callback and returns the authorization URL (absent when cached tokens already signed it in); the server reconnects on its own |
 | `GET /skills`, `POST /skills` | the skills this session loaded — then the cross-tool tree at `~/.agents/skills`, listed with the reason it cannot be switched on here — and the toggle, which only applies to the first group |
 | `POST /tool` | `{"name":"…","args":{…}}` → run one tool through the session's own invocation pipeline, with no model turn |
 | `GET /instructions` | the instruction files the model was given, in merge order |
@@ -538,7 +543,8 @@ is running, because compaction rewrites the history that turn is reading.
 
 In the composer, `/` lists every command the session can run — the ones this page
 handles itself (`/clear`, `/tools`, `/undo`, `/rewind`, `/instructions`, `/quota`,
-`/todos`, `/jobs`, `/agents`, `/fleet`, `/context`, `/mcp`, `/skills`) and the
+`/schedules`, `/workspace`, `/objective`, `/runtime`, `/todos`, `/jobs`, `/agents`,
+`/fleet`, `/context`, `/mcp`, `/skills`) and the
 runtime's own (`/compact` among them), `@` lists the skills, and `#` lists the tools:
 this build's MCP tools, any other configured MCP server's, and the runtime's
 built-in descriptors — so `#` offers what the session can actually call rather than

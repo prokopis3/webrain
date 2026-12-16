@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **chat: `/schedules` is an Automation tasks panel — list, details, cancel, and arm a new one.** A `tasks`
+  button in the composer dock (and `/schedules`) opens a dialog over the runtime's schedule registry: the armed
+  tasks on the left (searchable), the picked task's full prompt, cadence, repeat flag and next run on the right,
+  and `cancel task #N`; a new-task form has `repeat`/`once` (the runtime's own `/every <interval or time>
+  <prompt>` and `/after <delay or time> <prompt>` through `POST /command` — the only creator, since the SDK's
+  `schedule.add` is crate-private) with a when field and a prompt. Measured live in the browser: the form armed
+  `/every 7m ping test` → `1 armed`, the row read `ping test every 7m 00s`, the detail pane carried the prompt
+  and cadence, and cancelling emptied the list. Both the panel's own echo and the runtime's
+  `session.schedule_*` notice printed the same line; the echo is dropped, so creation and cancellation each
+  appear once (creation "scheduled #1 · ping test · every 7m 00s · repeats", cancellation "schedule #1
+  cancelled"). The `docs/guides/chat.mdx` route table also gained the `/schedules`, `/workspace`, `/objective`,
+  `/runtime` and `/mcp/oauth` rows and the expanded command list.
 - **chat: an MCP server that needs OAuth now offers a working sign-in.** `mcp.oauth_required` used to be a
   note the reader could not act on. It is a card now whose row calls the new `POST /mcp/oauth` →
   `session.mcp.oauth.login({server_name})`: the runtime binds its own loopback callback, returns the

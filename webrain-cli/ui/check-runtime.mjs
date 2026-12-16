@@ -39,9 +39,19 @@ for (const what of ["peers", "eventlog", "visibility", "flags", "board", "canvas
   assert.ok(srv.includes(`"${what}" =>`), `/runtime has no arm for ${what}`);
 }
 
+// The schedules panel: a dialog with the list, the picked task and the new-task
+// form, opened from the dock and from `/schedules`.
+for (const s of [
+  "let schedOpen = $state(false)",
+  "async function loadSchedules()",
+  "async function stopSchedule(id)",
+  "async function createSchedule()",
+])
+  assert.ok(src.includes(s), `schedules panel is missing ${s}`);
+assert.ok(src.includes("openSchedules();"), "/schedules does not open the panel");
+assert.ok(src.includes("ICON.clock"), "no dock button for automation tasks");
+
 // The pick rows route through `runPick`, like rewind already did.
-assert.ok(src.includes('act: "schedule-stop"'), "a schedule row has no action");
-assert.ok(src.includes('r.act === "schedule-stop"'), "schedule-stop is not dispatched");
 assert.ok(src.includes('act: "workspace-open"'), "a workspace row has no action");
 assert.ok(src.includes('r.act === "workspace-open"'), "workspace-open is not dispatched");
 assert.ok(src.includes('r.act === "runtime-probe"'), "runtime-probe is not dispatched");
@@ -69,4 +79,4 @@ assert.ok(srv.includes("mcp().oauth().login("), "the mcp oauth route starts no l
 assert.ok(src.includes('act: "mcp-oauth"'), "the oauth card has no action");
 assert.ok(src.includes('r.act === "mcp-oauth"'), "mcp-oauth is not dispatched");
 
-console.log("runtime commands: 47 assertions passed");
+console.log("runtime commands: 51 assertions passed");

@@ -1196,23 +1196,6 @@
   function runPick(r) {
     if (r.act === "rewind") return doRewind(r.event, r.text, false);
     if (r.act === "rewind-files") return doRewind(r.event, r.text, true);
-    if (r.act === "schedule-stop") {
-      fetch("/schedules", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ id: r.id }),
-      })
-        .then((x) => x.json())
-        .then((j) =>
-          push({
-            kind: "note",
-            text: j.stopped
-              ? `schedule #${r.id} cancelled`
-              : `schedule #${r.id}: ${j.error || "not found"}`,
-          }),
-        )
-        .catch(() => push({ kind: "note", text: "schedules: the server is not reachable" }));
-    }
     if (r.act === "workspace-open") {
       fetch(`/workspace?p=${encodeURIComponent(r.path)}`)
         .then((x) => x.json())
@@ -2574,6 +2557,7 @@
     more: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5.2" r="1.85"/><circle cx="12" cy="12" r="1.85"/><circle cx="12" cy="18.8" r="1.85"/></svg>',
     x: stroke('<path d="M6.6 6.6l10.8 10.8M17.4 6.6L6.6 17.4"/>'),
     refresh: stroke('<path d="M19.4 12a7.4 7.4 0 11-2.2-5.2"/><path d="M19.7 4.7v4.4h-4.4"/>'),
+    clock: stroke('<circle cx="12" cy="12" r="8.2"/><path d="M12 7.4v4.9l3 1.8"/>'),
     tools: stroke('<path d="M9 3.6v3.8M15 3.6v3.8"/><path d="M7 7.4h10v2.9a5 5 0 01-10 0z"/><path d="M12 15.3v5.1"/>'),
     seal: stroke('<path d="M4.6 7.4l7.4-3.7 7.4 3.7v9.2L12 20.3l-7.4-3.7z"/><path d="M12 11.2v4.3"/>'),
     // One glyph per kind of thing a turn does, so a row of tool calls reads as
@@ -3210,6 +3194,102 @@
     document.querySelector("textarea")?.focus();
   }
 
+  // The runtime's scheduler, shown the way an automation-tasks panel reads: the
+  // armed tasks on the left, one task's prompt and cadence on the right, and a
+  // new-task form that runs the runtime's own `/every` or `/after` — those
+  // commands are the only creator; the SDK's `schedule.add` is crate-private.
+  let schedOpen = $state(false);
+  let scheds = $state([]);
+  let schedPick = $state(null);
+  let schedBusy = $state(false);
+  let schedErr = $state("");
+  let schedFilter = $state("");
+  let schedNew = $state({ once: false, when: "", prompt: "" });
+  let schedCreating = $state(false);
+
+  // One sentence for a task's timing, from whichever of the three shapes it has.
+  const schedWhen = (e) =>
+    e.cron
+      ? `${e.cron}${e.tz ? ` ${e.tz}` : ""}`
+      : e.intervalMs
+        ? `every ${ms(e.intervalMs)}`
+        : e.at
+          ? new Date(e.at).toLocaleString()
+          : e.selfPaced
+            ? "self-paced"
+            : "once";
+
+  async function loadSchedules() {
+    schedBusy = true;
+    try {
+      const j = await (await fetch("/schedules")).json();
+      schedErr = j.error || "";
+      scheds = j.entries || [];
+      if (!scheds.some((e) => e.id === schedPick)) schedPick = scheds[0]?.id ?? null;
+    } catch {
+      schedErr = "the server is not reachable";
+      scheds = [];
+    }
+    schedBusy = false;
+  }
+
+  function openSchedules() {
+    schedOpen = true;
+    loadSchedules();
+  }
+
+  async function stopSchedule(id) {
+    try {
+      const j = await (
+        await fetch("/schedules", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id }),
+        })
+      ).json();
+      // Success already prints through the runtime's `session.schedule_cancelled`
+      // notice; only a refusal needs saying here.
+      if (!j.stopped)
+        push({ kind: "note", text: `schedule #${id}: ${j.error || "not found"}` });
+    } catch {
+      push({ kind: "note", text: "schedules: the server is not reachable" });
+    }
+    await loadSchedules();
+  }
+
+  async function createSchedule() {
+    const when = schedNew.when.trim();
+    const prompt = schedNew.prompt.trim();
+    if (!when || !prompt || schedCreating) return;
+    schedCreating = true;
+    try {
+      const j = await (
+        await fetch("/command", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          // `/every <interval or time> <prompt>` (repeat) / `/after` (once) — the
+          // runtime's own usage line, measured against the live session.
+          body: JSON.stringify({
+            name: schedNew.once ? "after" : "every",
+            input: `${when} ${prompt}`,
+          }),
+        })
+      ).json();
+      if (j.error) schedErr = j.error;
+      else {
+        schedErr = "";
+        schedNew = { ...schedNew, when: "", prompt: "" };
+        // The runtime's own "Scheduled #1 …" repeats the `session.schedule_created`
+        // row the timeline already printed; anything else it says is kept.
+        if (j.text && !/^Scheduled /i.test(String(j.text))) push({ kind: "note", text: j.text });
+        await loadSchedules();
+      }
+    } catch {
+      schedErr = "the server is not reachable";
+    }
+    schedCreating = false;
+  }
+
   // The `/runtime` probes: one name per read-only namespace the page used to
   // never call, in the order a reader would ask about them.
   const PROBES = [
@@ -3425,34 +3505,9 @@
           push({ kind: "note", text: "quota: the server is not reachable" });
         }
       } else if (o.name === "schedules") {
-        // Every `/every`, `/after` and the agent's own `manage_schedule` lands in
-        // the runtime's registry — which nothing here could read or cancel.
-        let j;
-        try {
-          j = await (await fetch("/schedules")).json();
-        } catch {
-          return push({ kind: "note", text: "schedules: the server is not reachable" });
-        }
-        if (j.error) return push({ kind: "note", text: `schedules: ${j.error}` });
-        const rows = j.entries || [];
-        if (!rows.length) return push({ kind: "note", text: "schedules: none armed" });
-        push({
-          kind: "pick",
-          title: `schedules · ${rows.length} armed — pick one to cancel`,
-          rows: rows.map((e) => ({
-            label: e.displayPrompt || e.prompt || "?",
-            note: [
-              e.cron ? `${e.cron}${e.tz ? ` ${e.tz}` : ""}` : e.intervalMs ? `every ${ms(e.intervalMs)}` : e.at ? new Date(e.at).toLocaleString() : "",
-              e.nextRunAt ? `next ${String(e.nextRunAt).slice(0, 16).replace("T", " ")}` : "",
-              e.recurring ? "repeats" : "",
-              e.selfPaced ? "self-paced" : "",
-            ]
-              .filter(Boolean)
-              .join(" · "),
-            act: "schedule-stop",
-            id: e.id,
-          })),
-        });
+        // The tasks panel: list, details, cancel and a new-task form, all on
+        // the runtime's own schedule registry.
+        openSchedules();
       } else if (o.name === "workspace") {
         // The runtime's own directory of session files, from its API rather than
         // a guess at the local tree.
@@ -6563,6 +6618,15 @@
       <span class="gi" aria-hidden="true">{@html ICON.tools}</span>
       {toolsSel.length ? `tools ${toolsSel.length}` : "tools"}
     </button>
+    <button
+      class="ghost"
+      onclick={openSchedules}
+      title="automation tasks — scheduled prompts this session has armed"
+      aria-haspopup="dialog"
+    >
+      <span class="gi" aria-hidden="true">{@html ICON.clock}</span>
+      tasks
+    </button>
     {#if lastUser && !busy && !past}
       <button class="ghost" onclick={retry} title="send the last prompt again">
         <span class="gi" aria-hidden="true">{@html ICON.refresh}</span>
@@ -7054,6 +7118,126 @@
 {/if}
 
 <Toasts {toasts} ondismiss={(id) => (toasts = toasts.filter((x) => x.id !== id))} />
+
+{#if schedOpen}
+  {@const needle = schedFilter.trim().toLowerCase()}
+  {@const shown = needle
+    ? scheds.filter((e) =>
+        `${e.displayPrompt || ""} ${e.prompt || ""} ${schedWhen(e)}`.toLowerCase().includes(needle),
+      )
+    : scheds}
+  {@const cur = scheds.find((e) => e.id === schedPick)}
+  <div
+    id="modal"
+    onclick={(e) => e.target === e.currentTarget && (schedOpen = false)}
+    role="presentation"
+  >
+    <div class="card settings sched">
+      <div class="stabs">
+        <span class="tab on">Automation tasks</span>
+        <span class="schedcount">{scheds.length} armed</span>
+        <button class="tab" onclick={() => loadSchedules()} title="re-read the runtime's list">
+          refresh
+        </button>
+      </div>
+      <div class="sbody schedbody">
+        <div class="schedlist">
+          <input class="mfilter" placeholder="search tasks" bind:value={schedFilter} />
+          {#if schedBusy && !scheds.length}
+            <p class="mngempty"><span class="spin" aria-hidden="true"></span> reading schedules…</p>
+          {:else if schedErr}
+            <p class="mngempty">{schedErr}</p>
+          {:else if !shown.length}
+            <p class="mngempty">
+              {needle
+                ? `nothing matches “${schedFilter.trim()}”`
+                : "no tasks armed — schedule one below, or ask the agent"}
+            </p>
+          {:else}
+            <ul class="mng">
+              {#each shown as e (e.id)}
+                <li class:sel={e.id === schedPick}>
+                  <button class="listrow" onclick={() => (schedPick = e.id)}>
+                    <b>{e.displayPrompt || e.prompt || "?"}</b>
+                    <span class="state">{schedWhen(e)}</span>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
+        <div class="schedside">
+          {#if cur}
+            <div class="form">
+              <label class="sfld">
+                <span>task · #{cur.id}</span>
+                <input value={cur.displayPrompt || cur.prompt || ""} readonly />
+              </label>
+              <label class="sfld">
+                <span>prompt</span>
+                <textarea rows="4" value={cur.prompt || ""} readonly></textarea>
+              </label>
+              <div class="schedmeta">
+                <span><b>run</b> {schedWhen(cur)}</span>
+                {#if cur.recurring != null}
+                  <span><b>repeats</b> {cur.recurring ? "yes" : "no"}</span>
+                {/if}
+                {#if cur.selfPaced}<span><b>self-paced</b> the model arms each run</span>{/if}
+                {#if cur.tz}<span><b>zone</b> {cur.tz}</span>{/if}
+                {#if cur.nextRunAt}
+                  <span><b>next</b> {new Date(cur.nextRunAt).toLocaleString()}</span>
+                {/if}
+              </div>
+              <button
+                class="linky danger"
+                onclick={() => stopSchedule(cur.id)}
+                title="remove this task from the runtime's registry"
+              >cancel task #{cur.id}</button>
+            </div>
+          {:else}
+            <p class="mngempty">select a task to read its prompt</p>
+          {/if}
+          <div class="form">
+            <label class="sfld">
+              <span>new task</span>
+              <div class="schedkind">
+                <button
+                  class:on={!schedNew.once}
+                  onclick={() => (schedNew.once = false)}
+                  title="repeats, through the runtime's /every"
+                >repeat</button>
+                <button
+                  class:on={schedNew.once}
+                  onclick={() => (schedNew.once = true)}
+                  title="fires once, through the runtime's /after"
+                >once</button>
+              </div>
+              <input
+                bind:value={schedNew.when}
+                placeholder={schedNew.once ? "when — e.g. 30m · 14:30" : "when — e.g. 5m · every day 9am"}
+                maxlength="80"
+              />
+              <textarea
+                rows="3"
+                bind:value={schedNew.prompt}
+                placeholder="what to ask on each run"
+                maxlength="2000"
+              ></textarea>
+              <button
+                onclick={createSchedule}
+                disabled={!schedNew.when.trim() || !schedNew.prompt.trim() || schedCreating}
+              >{schedCreating ? "scheduling…" : `schedule ${schedNew.once ? "once" : "repeating"}`}</button>
+              <small>
+                The runtime parses the time with its own model call and runs the prompt as a
+                turn when the task fires.
+              </small>
+            </label>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+{/if}
 
 {#if settingsOpen}
   <div
@@ -8865,6 +9049,25 @@
   .stabs .tab:hover { color: var(--on-surface); }
   .stabs .tab.on { background: none; color: var(--on-surface); border-bottom-color: var(--primary); }
   .sbody { min-height: 9rem; }
+  /* Automation tasks: the armed list on the left, the picked task and the new-task
+     form on the right — the split an automation panel reads by. */
+  .schedcount { margin-left: auto; font-family: var(--mono); font-size: 9px;
+    text-transform: uppercase; letter-spacing: 0.14em; color: var(--faint); }
+  .schedbody { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    gap: var(--s4); align-items: start; }
+  .schedlist { min-width: 0; display: grid; gap: var(--s2); }
+  .schedlist li.sel { background: var(--surface-container); }
+  .schedside { min-width: 0; display: grid; gap: var(--s4); }
+  .schedmeta { display: grid; gap: 2px; font-family: var(--mono); font-size: 11px;
+    color: var(--on-surface-variant); }
+  .schedmeta b { color: var(--faint); font-weight: 600; text-transform: uppercase;
+    font-size: 9px; letter-spacing: 0.14em; margin-right: var(--s2); }
+  .schedkind { display: flex; gap: var(--s1); }
+  .schedkind button { background: var(--surface-container-highest); color: var(--on-surface-variant);
+    border: 0; border-radius: var(--shape-full); font: inherit; font-family: var(--mono);
+    font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; padding: 5px 12px; cursor: pointer; }
+  .schedkind button.on { background: var(--primary); color: var(--on-primary); }
+  @media (max-width: 700px) { .schedbody { grid-template-columns: 1fr; } }
 
   /* Settings > Skills / MCP: one row per thing, one switch per row. The track is
      34×20 but the button is 44px, so a thumb finds it on a phone and a mouse

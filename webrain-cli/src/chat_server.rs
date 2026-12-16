@@ -4998,7 +4998,7 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
                 json!({"name": "rewind", "kind": "cmd", "hint": "walk the conversation back to an earlier turn, files too"}),
                 json!({"name": "instructions", "kind": "cmd", "hint": "the instruction files the model was given, in merge order"}),
                 json!({"name": "quota", "kind": "cmd", "hint": "account credits, when the provider has a plan"}),
-                json!({"name": "schedules", "kind": "cmd", "hint": "prompts on a timer — pick one to cancel it"}),
+                json!({"name": "schedules", "kind": "cmd", "hint": "automation tasks — list, cancel or arm a scheduled prompt"}),
                 json!({"name": "workspace", "kind": "cmd", "hint": "files the runtime keeps for this session — pick one to read it"}),
                 json!({"name": "objective", "kind": "cmd", "hint": "the autopilot objective: its status and text"}),
                 json!({"name": "runtime", "kind": "cmd", "hint": "probe the runtime's other state: peers, event log, visibility, flags, canvas, workflows, remote"}),
