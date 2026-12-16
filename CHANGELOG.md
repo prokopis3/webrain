@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **chat: `/changes` reads what the session changed on disk.** `GET /changes` calls `session.workspaces.diff`
+  (which the server had never asked for) in `mode=session` (the cumulative diff of files the agent edited),
+  `branch` or `unstaged`, and returns the runtime's own result — changed paths, per-file diff text, fallback and
+  `unavailableReason`. The `/changes` command lists the files as pick rows and a click prints that file's diff
+  (first 4 000 chars) as a note. Measured live: `session` mode `{"changes":[],"isFallback":false}` with no
+  edits this session, `unstaged` the real `git diff` of this repo's working tree, and a bad `mode` a 400.
 - **chat: `/mcp` shows what each MCP server's tools cost the context window.** `GET /mcp` now also calls
   `session.mcp.getToolTokenBreakdown` (an experimental namespace method) and returns it as `tokens`; the `/mcp`
   command appends `· N tok` to each server's status row, so a 200-token server and a 40 000-token one no longer

@@ -67,7 +67,8 @@ use copilot_sdk::rpc::{
     SessionVisibilityStatus, SkillsDisableRequest, SkillsEnableRequest,
     SlashCommandInvocationResult, TasksSendMessageRequest, ToolsExecuteRequest,
     ToolsGetBuiltinDescriptorsRequest, UIEphemeralQueryRequest, UIHandlePendingElicitationRequest,
-    UIHandlePendingSamplingRequest, VisibilitySetRequest, WorkspacesReadFileRequest,
+    UIHandlePendingSamplingRequest, VisibilitySetRequest, WorkspaceDiffMode, WorkspacesDiffRequest,
+    WorkspacesReadFileRequest,
 };
 use copilot_sdk::session_events::{
     ElicitationRequestedData, PermissionMode, SamplingRequestedData, SessionMode,
@@ -4177,6 +4178,34 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
             };
             respond(&mut stream, 200, "application/json", &body.to_string()).await
         }
+        // What the session changed on disk. `?mode=session` (the default) is the
+        // cumulative diff of files the agent edited, `branch` compares with the
+        // default branch, `unstaged` is the working tree — the runtime computes
+        // all three, and nothing in this server asked for any of them.
+        ("GET", "/changes") => {
+            let live = state.live.read().await.clone();
+            let mut req = WorkspacesDiffRequest::default();
+            req.mode = match param(query, "mode").as_deref() {
+                Some("branch") => WorkspaceDiffMode::Branch,
+                Some("unstaged") => WorkspaceDiffMode::Unstaged,
+                Some("session") | None => WorkspaceDiffMode::Session,
+                Some(other) => {
+                    return respond(
+                        &mut stream,
+                        400,
+                        "application/json",
+                        &json!({ "error": format!("mode: session|branch|unstaged (got {other})") })
+                            .to_string(),
+                    )
+                    .await;
+                }
+            };
+            let body = match live.session.rpc().workspaces().diff(req).await {
+                Ok(r) => serde_json::to_value(&r).unwrap_or(Value::Null),
+                Err(e) => json!({ "error": e.to_string() }),
+            };
+            respond(&mut stream, 200, "application/json", &body.to_string()).await
+        }
         // The autopilot objective: its live state (progress, pause reason) and the
         // objective file itself, which is what the continuation is working toward.
         ("GET", "/objective") => {
@@ -5086,6 +5115,7 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
                 json!({"name": "quota", "kind": "cmd", "hint": "account credits, when the provider has a plan"}),
                 json!({"name": "schedules", "kind": "cmd", "hint": "automation tasks — list, cancel or arm a scheduled prompt"}),
                 json!({"name": "workspace", "kind": "cmd", "hint": "files the runtime keeps for this session — pick one to read it"}),
+                json!({"name": "changes", "kind": "cmd", "hint": "what this session changed on disk — pick a file to read its diff"}),
                 json!({"name": "objective", "kind": "cmd", "hint": "the autopilot objective: its status and text"}),
                 json!({"name": "runtime", "kind": "cmd", "hint": "probe the runtime's other state: peers, event log, visibility, flags, canvas, workflows, remote"}),
                 json!({"name": "todos", "kind": "cmd", "hint": "read the agent's todo list"}),

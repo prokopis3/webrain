@@ -13,7 +13,7 @@ const srv = readFileSync(new URL("../src/chat_server.rs", import.meta.url), "utf
 
 // The catalog is the only way a `/` command is offered; a handler with no row is
 // unreachable, and a row with no handler answers a blank note.
-for (const cmd of ["schedules", "workspace", "objective", "runtime"]) {
+for (const cmd of ["schedules", "workspace", "changes", "objective", "runtime"]) {
   assert.ok(
     srv.includes(`json!({"name": "${cmd}", "kind": "cmd"`),
     `catalog is missing /${cmd}`,
@@ -26,6 +26,7 @@ for (const route of [
   '("GET", "/schedules")',
   '("POST", "/schedules")',
   '("GET", "/workspace")',
+  '("GET", "/changes")',
   '("GET", "/objective")',
   '("GET", "/runtime")',
   '("POST", "/runtime")',
@@ -81,6 +82,9 @@ assert.ok(src.includes("t.serverName"), "/mcp ignores the token breakdown");
 
 // The pick rows route through `runPick`, like rewind already did.
 assert.ok(src.includes('act: "workspace-open"'), "a workspace row has no action");
+assert.ok(srv.includes("workspaces().diff(req)"), "GET /changes computes no diff");
+assert.ok(src.includes('act: "change-show"'), "a changes row has no action");
+assert.ok(src.includes('r.act === "change-show"'), "change-show is not dispatched");
 assert.ok(src.includes('r.act === "workspace-open"'), "workspace-open is not dispatched");
 assert.ok(src.includes('r.act === "runtime-probe"'), "runtime-probe is not dispatched");
 

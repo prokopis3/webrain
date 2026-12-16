@@ -1209,6 +1209,9 @@
         )
         .catch(() => push({ kind: "note", text: "workspace: the server is not reachable" }));
     }
+    if (r.act === "change-show") {
+      push({ kind: "note", text: `changes: ${r.path}\n${String(r.diff || "").slice(0, 4000)}` });
+    }
     if (r.act === "runtime-probe") {
       fetch(`/runtime?what=${encodeURIComponent(r.what)}`)
         .then((x) => x.json())
@@ -3594,6 +3597,33 @@
           kind: "pick",
           title: `workspace · ${files.length} files${j.path ? ` · ${j.path}` : ""}`,
           rows: files.slice(0, 40).map((f) => ({ label: f, act: "workspace-open", path: f })),
+        });
+      } else if (o.name === "changes") {
+        // The diff the runtime computes for this session's own file edits.
+        let j;
+        try {
+          j = await (await fetch("/changes")).json();
+        } catch {
+          return push({ kind: "note", text: "changes: the server is not reachable" });
+        }
+        if (j.error) return push({ kind: "note", text: `changes: ${j.error}` });
+        const files = j.changes || [];
+        const why = j.unavailableReason ? ` · ${JSON.stringify(j.unavailableReason)}` : "";
+        if (!files.length) {
+          return push({
+            kind: "note",
+            text: `changes: nothing ${j.isFallback ? "captured this session (not a git repo, or no edit yet)" : "changed yet"}${why}`,
+          });
+        }
+        push({
+          kind: "pick",
+          title: `changes · ${files.length} files · ${j.mode || "session"}${j.baseBranch ? ` · base ${j.baseBranch}` : ""}`,
+          rows: files.slice(0, 40).map((c) => ({
+            label: `${c.changeType || "?"} · ${c.path}${c.isTruncated ? " (truncated)" : ""}`,
+            act: "change-show",
+            path: c.path,
+            diff: String(c.diff || ""),
+          })),
         });
       } else if (o.name === "objective") {
         // Autopilot's objective is runtime state, not a transcript row: its
