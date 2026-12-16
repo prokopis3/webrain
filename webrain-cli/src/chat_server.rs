@@ -4301,6 +4301,10 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
                 "peers" => probe!(rpc.management().list(Default::default()).await),
                 "canvas" => probe!(rpc.canvas().list().await),
                 "workflows" => probe!(rpc.workflow().list_runs(Default::default()).await),
+                "plugins" => probe!(rpc.plugins().list().await),
+                "sandbox" => probe!(rpc.sandbox().get_state().await),
+                "activity" => probe!(rpc.metadata().activity().await),
+                "accounts" => probe!(rpc.accounts().get_active().await),
                 // Which interactive event types this host asked the runtime to
                 // delegate to it (`HOST_INTERESTS`, plus the SDK's own
                 // `mcp.oauth_required`). Empty means every request takes the
@@ -4324,7 +4328,7 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
                     probe!(rpc.event_log().read(req).await)
                 }
                 _ => json!({
-                    "error": "what: visibility|flags|board|peers|canvas|workflows|interests|remote|eventlog",
+                    "error": "what: visibility|flags|board|peers|canvas|workflows|plugins|sandbox|activity|accounts|interests|remote|eventlog",
                 }),
             };
             respond(&mut stream, 200, "application/json", &body.to_string()).await

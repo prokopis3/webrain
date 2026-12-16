@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **chat: `/runtime` gained four more read-only probes.** `?what=plugins` (`plugins.list` — installed plugins),
+  `sandbox` (`sandbox.getState` — the session sandbox state), `activity` (`metadata.activity` — whether the
+  session has abortable work) and `accounts` (`accounts.getActive` — the active account), each in the `/runtime`
+  pick list and answering `{ok, data|error}`. Measured live: `plugins {"plugins":[]}`, `activity
+  {"abortable":false,"hasActiveWork":false}`, while this runtime build answers `-32601 Unhandled method` for
+  `session.sandbox.getState` and `session.accounts.getActive` — reported in its own words, not as a missing
+  feature.
 - **chat: the approvals panel shows the runtime's allow-all posture and can reset its session approvals; a
   sub-agent can be cancelled.** `GET /approvals` now also returns `allowAll` (`session.permissions.getAllowAll`:
   active, autoApproval, runtimeOverride — what `--yes`, an auto-approval policy or a runtime escalation set, a

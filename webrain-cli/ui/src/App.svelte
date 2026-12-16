@@ -3379,6 +3379,10 @@
     ["board", "context-board metadata"],
     ["canvas", "canvases declared for this session"],
     ["workflows", "workflow runs"],
+    ["plugins", "installed plugins"],
+    ["sandbox", "sandbox session state"],
+    ["activity", "whether the session has abortable work"],
+    ["accounts", "the active account"],
     ["interests", "interactive events the runtime delegates to this host"],
     ["remote", "remote collaboration projection"],
   ];

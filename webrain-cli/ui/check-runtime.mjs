@@ -36,7 +36,7 @@ for (const route of [
 }
 
 // Every probe the pick list offers has a server arm, and vice versa.
-for (const what of ["peers", "eventlog", "visibility", "flags", "board", "canvas", "workflows", "interests", "remote"]) {
+for (const what of ["peers", "eventlog", "visibility", "flags", "board", "canvas", "workflows", "plugins", "sandbox", "activity", "accounts", "interests", "remote"]) {
   assert.ok(src.includes(`["${what}",`), `PROBES is missing ${what}`);
   assert.ok(srv.includes(`"${what}" =>`), `/runtime has no arm for ${what}`);
 }
