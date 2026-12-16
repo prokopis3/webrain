@@ -76,13 +76,13 @@ Point `CDP_URL` at a running engine to reuse an already-open browser:
 
 ## Verify it's live
 
-Ask the LLM to call `webrain_guide` — it returns the browser / challenge /
+Ask the LLM to call `guide` — it returns the browser / challenge /
 extraction decision guide. Then try:
 
 > Scrape all product titles + prices from URL X
 
-The model calls `webrain_navigate` → `webrain_extract` (mode=autoschema) →
-`webrain_extract` (mode=schema).
+The model calls `navigate` → `extract` (mode=autoschema) →
+`extract` (mode=schema).
 
 ## Client guides
 

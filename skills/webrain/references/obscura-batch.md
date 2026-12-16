@@ -5,7 +5,7 @@ description: Obscura batch throughput, the version gate, consent handling, and t
 
 # Obscura batch: real concurrency, measured
 
-How to get maximum throughput from an obscura engine with `webrain_batch`. The
+How to get maximum throughput from an obscura engine with `batch`. The
 short version: **one tab per CDP connection, ~4 in flight on heavy pages, and
 upgrade to v0.2.7+**. Everything below was measured on this repo (2026-11-25,
 obscura v0.2.5 and v0.2.7, Windows, 16 cores, a 1.07 MB Next.js product page,
@@ -44,7 +44,7 @@ If either is wrong, upgrade — do not build per-site polyfills on v0.2.5.
 
 ## 2. The batching rule: connections, not tabs
 
-`webrain_batch` without `cdp_urls` opens `concurrency` **tabs on ONE connection**
+`batch` without `cdp_urls` opens `concurrency` **tabs on ONE connection**
 (`Target.createTarget` per URL). Tabs on one connection **do run concurrently** —
 they share one obscura process's CPU and one WebSocket, they do NOT serialize
 one-by-one. Measure it on light pages: 50 recipe pages (~0.5 s each) went
@@ -121,7 +121,7 @@ So: **start at K = 4, raise only while per-row ms stays flat, and add
 instead of a manual second pass. 20 heavy pages ≈ 40–45 s; a burst of 20
 in-flight is strictly worse (0 rows; with `retry` they only spend another
 cap-length attempt), so recover misses with `retry` rather than raising K. The
-same K rule applies to `webrain_crawl(mode=spider)` concurrency.
+same K rule applies to `crawl(mode=spider)` concurrency.
 
 ## 4. Speed knobs that work
 
@@ -186,13 +186,13 @@ persistent profile. When the import works, the batch runs on obscura:
 
 2. Solve the challenge in headed Chrome (`webrain launch <svc> <profile> <url> --port 9235`),
    open a session on it, and export cookies:
-   `webrain_session{op:"cookies", session_id:"<chrome-session>"}`.
+   `session{op:"cookies", session_id:"<chrome-session>"}`.
 3. Keep only the target-domain cookies (notably `cf_clearance`) and import them
    into the session that will do the work — normally
-   `webrain_session{op:"setcookies", session_id:"<worker-session>", cookies:[...]}`;
+   `session{op:"setcookies", session_id:"<worker-session>", cookies:[...]}`;
    the deliberate no-`session_id` variant writes the MCP **default** connection,
    which is fine only when nothing else shares it.
-4. Run `webrain_batch` **without `cdp_urls`** so it uses that same connection.
+4. Run `batch` **without `cdp_urls`** so it uses that same connection.
 
 Measured (2026-11-25): a 20-recipe batch on obscura went
 **20/20, `challenge:false`, wall 9.7 s** (311–832 ms/row). The same batch on the
@@ -221,9 +221,9 @@ Limits that matter:
 ## 6. Verification checklist
 
 1. `obscura --version` ≥ 0.2.7 **and** the two-line interface probe passes.
-2. `webrain_navigate` the target → `challenge: null`, correct title, and the
+2. `navigate` the target → `challenge: null`, correct title, and the
    expected content present (not a consent/login shell).
-3. `webrain_batch` with duplicated `cdp_urls` + `per_backend_concurrency: 1`;
+3. `batch` with duplicated `cdp_urls` + `per_backend_concurrency: 1`;
    check `stats.effective_concurrency` equals the connection count and that
    `ms_wall` is well under `ms_total` (parallel, not serial).
 4. If any row says `Page.navigate timed out after 30s`, retry just those rows —

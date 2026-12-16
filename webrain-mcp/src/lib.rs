@@ -33,8 +33,8 @@ pub fn tool_names() -> Vec<String> {
 /// The MCP dispatcher, for a caller that is not a transport: `webrain tool`
 /// reuses it so the CLI surface cannot drift from the MCP one.
 pub use tools::{
-    browserless_tool, call_tool, crawl_without_browser, fetch_http_from_args, serp_from_args,
-    watch_from_args,
+    browserless_tool, call_tool, crawl_without_browser, fetch_http_from_args, is_known_tool,
+    missing_required, normalize_name, serp_from_args, tool_examples, tool_help, watch_from_args,
 };
 
 /// `(name, hint)` per tool, for a menu that has to fit on one row. The hint is
@@ -141,7 +141,8 @@ const STATEFUL_TOOLS: &[&str] = &[
 fn is_stateful(tool: &str) -> bool {
     // The family check is the fail-closed half: a session executor added to
     // `family_of` is guarded the day it ships, even if nobody spells it here.
-    STATEFUL_TOOLS.contains(&tool) || tools::family_of(tool) == Some("session")
+    let tool = tools::normalize_name(tool);
+    STATEFUL_TOOLS.contains(&tool.as_str()) || tools::family_of(&tool) == Some("session")
 }
 
 /// Length-independent byte comparison. A plain `==` on a secret short-circuits at
@@ -304,8 +305,14 @@ async fn handle_tools_call(
     let id = msg.get("id").cloned();
     let params = msg.get("params").cloned().unwrap_or_default();
     // Kept separately: the guard below must see the umbrella the caller
-    // spelled (`webrain_session`), not only what it folded into.
+    // spelled (`session`), not only what it folded into.
+    //
+    // `list_tools()` advertises bare names (`navigate`, `batch`, …); the
+    // internal executors spell them `webrain_navigate`. Normalise once so every
+    // check below sees one spelling, and the old prefixed name still works.
     let requested = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
+    let requested = tools::normalize_name(requested);
+    let requested = requested.as_str();
     let mut arguments = params.get("arguments").cloned().unwrap_or(json!({}));
     // Fold the consolidated intent-based surface (webrain_observe{what},
     // webrain_interact{action}, webrain_session{op}, …) into the legacy
@@ -1416,6 +1423,8 @@ fn vault_cdp_target(arguments: &Value, port: u16) -> String {
 /// "Unknown tool" while the MCP transport had a full executor. Returns the tool
 /// result, never a JSON-RPC envelope.
 pub async fn state_tool(tool_name: &str, arguments: &Value) -> Value {
+    let tool_name = tools::normalize_name(tool_name);
+    let tool_name = tool_name.as_str();
     let service = arguments
         .get("service")
         .and_then(|v| v.as_str())
@@ -2306,24 +2315,28 @@ async fn handle_http_conn(
             let id = msg.get("id").cloned();
             let t0 = std::time::Instant::now();
             let (tool_name, args) = if method == "tools/call" {
-                let mut name = msg
+                let name = msg
                     .pointer("/params/name")
                     .and_then(|v| v.as_str())
                     .unwrap_or("");
+                // The advertised name is bare (`navigate`); the executors are
+                // spelled `webrain_navigate`. Normalise so the fold table and
+                // the session-mgmt match below see one spelling.
+                let mut name = tools::normalize_name(name);
                 let mut a = msg
                     .pointer("/params/arguments")
                     .cloned()
                     .unwrap_or(Value::Null);
                 // Fold the consolidated surface so session-mgmt detection below
-                // (webrain_session{op:open_session} → webrain_open_session, …)
+                // (session{op:open_session} → webrain_open_session, …)
                 // and the fall-through to handle_rpc both see the executor name.
-                if let Some((n, fa)) = tools::map_surface(name, &a) {
-                    name = n;
+                if let Some((n, fa)) = tools::map_surface(&name, &a) {
+                    name = n.to_string();
                     a = fa;
                 }
                 (name, a)
             } else {
-                ("", Value::Null)
+                (String::new(), Value::Null)
             };
 
             // Tool-level session routing: an optional `session_id` in the call's
@@ -2333,7 +2346,7 @@ async fn handle_http_conn(
             // header session's default (Chrome). Management tools operate on
             // HttpState directly and stay on the header session.
             let is_session_mgmt = matches!(
-                tool_name,
+                tool_name.as_str(),
                 "webrain_open_session" | "webrain_close_session" | "webrain_list_sessions"
             );
             let route_key = if is_initialize {
@@ -2384,7 +2397,7 @@ async fn handle_http_conn(
             let mut backend = session.backend.lock().await;
 
             let resp = match method {
-                "tools/call" => match tool_name {
+                "tools/call" => match tool_name.as_str() {
                     // Shared-instance guard, repeated here deliberately. These three
                     // are answered in THIS layer and never reach handle_rpc, so the
                     // guard there does not cover them: `webrain_session(op=list)`

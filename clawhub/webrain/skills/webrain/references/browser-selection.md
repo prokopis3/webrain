@@ -2,18 +2,18 @@
 
 Pick a browser on TWO dimensions: the execution engine and the page/application
 state. Never pick an engine from memory — read the `challenge` field after every
-`webrain_navigate` and re-evaluate.
+`navigate` and re-evaluate.
 
 ## State-aware decision table
 
 | Page state | Engine | Notes |
 |---|---|---|
-| STATIC + PUBLIC | `webrain_scrape` / `fetch_http` (no browser) | No render, no browser process, zero memory. |
+| STATIC + PUBLIC | `scrape` / `fetch_http` (no browser) | No render, no browser process, zero memory. |
 | JAVASCRIPT + PUBLIC | obscura (or lightpanda) | Fast, parallel tabs. v0.2.0+ render builds screenshot + PDF; no interactive Material. |
 | COMPLEX SPA (Material, dropdowns, calendars, segmented controls) | real Chrome (`cdp_urls:["http://127.0.0.1:9222"]`) | Needs a real layout+paint engine. Never obscura/lightpanda. |
 | JAVASCRIPT + PUBLIC, engine already running | Moli (external CDP: `moli serve -p <port> [--lazy] [--resource]`) | DOM/text/a11y/file inputs on the default mock layout; `--lazy` for pixels + coordinates, `--resource` for images. External endpoint only; no challenge handling. |
-| AUTHENTICATED (login required) | persistent profile + real Chrome + session | `webrain_session(op=login, ...)` / `webrain launch` + `webrain login`. |
-| PROTECTED (Cloudflare / Turnstile / CAPTCHA / blocked) | persistent profile + real Chrome + session | Native login (`webrain_session(op=login)`); an interactive challenge the native path can't claim → a human in the headed browser. No sidecar. |
+| AUTHENTICATED (login required) | persistent profile + real Chrome + session | `session(op=login, ...)` / `webrain launch` + `webrain login`. |
+| PROTECTED (Cloudflare / Turnstile / CAPTCHA / blocked) | persistent profile + real Chrome + session | Native login (`session(op=login)`); an interactive challenge the native path can't claim → a human in the headed browser. No sidecar. |
 | PROTECTED + CHALLENGE (interactive Turnstile / hCaptcha) | real Chrome + human-in-the-loop | Native login auto-waits; interactive challenges need the human in the headed browser. |
 
 ## Engine matrix
@@ -30,7 +30,7 @@ state. Never pick an engine from memory — read the `challenge` field after eve
 
 ## The ephemeral Chrome is a purpose tool, not an engine
 
-It exists for two jobs: the JS-gated SERP engines (`webrain_serp`
+It exists for two jobs: the JS-gated SERP engines (`serp`
 `engine=google|brave`) and solving an interactive CAPTCHA/Turnstile. Its profile is
 the point — a persistent `serp/<profile>` unless `--fresh`, which is what keeps the
 solved clearance for the next call (a fresh profile gets re-captcha'd every launch).
@@ -50,10 +50,10 @@ is how the clearance gets burned.
 
 
 So: guest Chrome for SERP + challenges, **real Chrome / obscura / lightpanda / an external Moli endpoint for
-`webrain_batch`, `webrain_crawl` and general navigation**. "It completes" on guest
+`batch`, `crawl` and general navigation**. "It completes" on guest
 Chrome is not a reason to route work there.
 
 ## Golden rule
-Don't guess the browser. `webrain_navigate` returns `challenge` — read it, then
+Don't guess the browser. `navigate` returns `challenge` — read it, then
 pick the engine for the next hop. When in doubt for a protected site, start with
 real Chrome + a persistent profile.

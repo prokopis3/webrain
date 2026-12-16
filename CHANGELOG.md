@@ -5,6 +5,43 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **`webrain tool <name> --help` — per-tool arguments and copyable examples.** The CLI
+  printed one generic `tool` page, so the only way to learn a tool's JSON shape was to
+  read the source. `tool_help()` in `webrain-mcp/src/tools.rs` now renders the advertised
+  schema: `USAGE`, each argument's type / `required` / enum / default, one to three
+  `webrain tool <name> '{...}'` examples (`tool_examples()`), and the exit codes. It is
+  served by `webrain tool <name> --help`, `webrain help tool <name>`, and it stays out of
+  `list_tools()` so the LLM-facing token cost is unchanged.
+- **CLI warnings that name the fix instead of failing silently.** A missing required
+  argument (`webrain tool navigate`), an unknown tool, a malformed JSON blob and the
+  no-browser case now each print one stderr line plus `run: webrain tool <name> --help`
+  and exit `2` (tool error keeps exit `1`, `--help`/success `0`). `webrain tool` with no
+  name lists the 19 tools and the hint. `--url` now fills a required `url` argument
+  instead of only pre-navigating, so `webrain tool scrape --url https://example.com` works.
+- **Terminal-oriented docs.** `docs/reference/cli.mdx` gained a "`webrain tool` from a
+  terminal" section — tool listing, `--help` sample output, JSON / `@args.json` / `--url`
+  / `--raw` / `session_id` argument forms, the exit-code table, and the browserless tools
+  (so a terminal user without Chrome knows which calls work). `docs/reference/tools.mdx`
+  gained the naming note.
+
+### Changed
+
+- **MCP tool names are bare: `navigate`, `observe`, `extract`, … (no `webrain_` prefix).**
+  The server advertises the 19 consolidated tools without the prefix, so MCP wire names
+  read `webrain-navigate` instead of `webrain-webrain_navigate`. `normalize_name()` accepts
+  the old `webrain_*` spelling everywhere (`map_surface`, `call_tool`, `family_of`,
+  `handle_tools_call`, HTTP loop, `state_tool`, `keep_tools_for`), so saved prompts and older
+  clients keep dispatching; `webrain_*` legacy executor names (`webrain_click`,
+  `webrain_snapshot`, …) are unchanged internally. The chat permission card and the chat
+  bridge label strip the prefix, `webrain install skills` no longer warns on the old
+  spelling, and user-facing help/error strings now say the bare name (`guide(topic=…)`,
+  the challenge retry hint, the proxy-credentials error). 841 references across 76
+  docs/skill files were renamed to the bare names.
+
 ## [0.24.0] - 2026-12-13
 
 This minor puts the engine boundary under a reproducible check: Moli joins Chrome,

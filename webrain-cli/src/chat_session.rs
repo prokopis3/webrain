@@ -71,13 +71,13 @@ fn system_prompt() -> String {
          questions by driving a real browser through one tool server, `webrain`, \
          which exposes: {}.\n\n\
          How to work:\n\
-         - Static HTML: `webrain_http` (no browser). Rendered/JS pages: `webrain_navigate`.\n\
+         - Static HTML: `scrape` (no browser). Rendered/JS pages: `navigate`.\n\
          - Current facts: `web_search` then `web_fetch` on the urls it returns — on a\n\
          DeepSeek session both call DeepSeek's own Search and Fetch APIs, elsewhere they\n\
          use webrain's engines. Cite the url you read anything from.\n\
          - After every navigate, read the `challenge` field. A non-null challenge means \
          the page is gated, not loaded: say so instead of extracting it as content.\n\
-         - Discover selectors with `webrain_observe`/`webrain_autoschema`; never guess them.\n\
+         - Discover selectors with `observe`/`extract` (mode=autoschema); never guess them.\n\
          - Report only what a tool actually returned, and name the URL you read it from. \
          If a tool failed, say what failed. Never invent page content or prices.\n\
          - You also have local tools on this machine — {local} — rooted at the \
@@ -90,9 +90,9 @@ fn system_prompt() -> String {
          ask one short question with `ask_user` (when that tool is available) \
          instead of guessing.\n\
          - The runtime's own tools (`bash`, `str_replace_editor`, `grep`, …) are \
-         enabled too. Prefer the `webrain_*` and local tools above where they \
-         apply: they carry the fences, a shell does not, and a built-in fetch \
-         skips the proxy and the HTTP cache.\n\
+         enabled too. Prefer the `webrain` server's tools and the local tools above \
+         where they apply: they carry the fences, a shell does not, and a built-in \
+         fetch skips the proxy and the HTTP cache.\n\
          - Do not write files or edit the user's code unless they ask for it.\n\
          - Answer in prose, briefly, with the numbers and titles you found.",
         names.join(", ")
@@ -156,7 +156,10 @@ pub(crate) fn totals_of(m: &UsageGetMetricsResult) -> Totals {
 /// runtime ships — worth saying, because a built-in has no path fence.
 fn tool_label(name: &str) -> String {
     let bare = name.trim_start_matches("webrain-");
-    if bare.starts_with("webrain_") || chat_tools::NAMES.contains(&bare) {
+    if bare.starts_with("webrain_")
+        || chat_tools::NAMES.contains(&bare)
+        || webrain_mcp::tool_names().iter().any(|n| n == bare)
+    {
         bare.to_string()
     } else {
         format!("{bare} (builtin)")
@@ -1175,6 +1178,8 @@ mod tests {
     #[test]
     fn the_log_marks_a_runtime_builtin_and_leaves_our_tools_plain() {
         // MCP tool of ours: the server prefix is stripped, nothing else added.
+        // The advertised tool name is bare; the legacy prefixed wire name stays plain too.
+        assert_eq!(tool_label("webrain-serp"), "serp");
         assert_eq!(tool_label("webrain-webrain_serp"), "webrain_serp");
         assert_eq!(tool_label("terminal"), "terminal");
         assert_eq!(tool_label("bash"), "bash (builtin)");

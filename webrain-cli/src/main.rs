@@ -68,7 +68,7 @@ const HELP: &[(&str, &str, &str, &str)] = &[
     (
         "install pdfium",
         "webrain install pdfium [--force]",
-        "The pdfium shared library `webrain_pdf op=render` binds at runtime.",
+        "The pdfium shared library `pdf op=render` binds at runtime.",
         "A released binary without it has only the pdfium error path; the render op finds\n  the library through the engine cache, so no environment variable is involved.",
     ),
     (
@@ -111,7 +111,7 @@ const HELP: &[(&str, &str, &str, &str)] = &[
         "install skills",
         "webrain install skills [--force]",
         "Write the bundled operator skills — compiled into the binary — to disk.",
-        "Offline by design: the bundle cannot drift from the binary that serves it. Files\n  you edited are kept unless --force is passed. Read one with\n  `webrain_guide(topic=\"skill:<name>\")`; WEBRAIN_SKILLS_DIR pins the directory.",
+        "Offline by design: the bundle cannot drift from the binary that serves it. Files\n  you edited are kept unless --force is passed. Read one with\n  `guide(topic=\"skill:<name>\")`; WEBRAIN_SKILLS_DIR pins the directory.",
     ),
     (
         "uninstall vision",
@@ -122,13 +122,13 @@ const HELP: &[(&str, &str, &str, &str)] = &[
     (
         "skills",
         "webrain skills [list]\n    webrain skills add <https://…/SKILL.md | path/to/SKILL.md>\n    webrain skills rm <name>",
-        "Operator skills `webrain_guide` serves as topic=\"skill:<name>\". Install one from any URL or file.",
+        "Operator skills `guide` serves as topic=\"skill:<name>\". Install one from any URL or file.",
         "A skill is an .md whose frontmatter carries `name:` — that is what the\n  reader looks up, so a file without one is refused instead of installing\n  invisibly. Files over 64 KiB are refused for the same reason.",
     ),
     (
         "skills list",
         "webrain skills [list]",
-        "What is installed, and where — the directory `webrain_guide` reads.",
+        "What is installed, and where — the directory `guide` reads.",
         "",
     ),
     (
@@ -189,7 +189,7 @@ const HELP: &[(&str, &str, &str, &str)] = &[
         "proxy-lanes",
         "webrain proxy-lanes [--engine chrome|obscura|lightpanda] [--start-port N] [--json]",
         "Plan one browser lane per WEBRAIN_PROXIES exit (no browsers launched).",
-        "Prints the launch command, port, profile, and cdp_url for each proxy, plus a\n  ready webrain_batch payload with per_backend_concurrency: 1. The command is\n  read-only: run each printed lane yourself, then pass the printed cdp_urls.",
+        "Prints the launch command, port, profile, and cdp_url for each proxy, plus a\n  ready batch payload with per_backend_concurrency: 1. The command is\n  read-only: run each printed lane yourself, then pass the printed cdp_urls.",
     ),
     (
         "login",
@@ -279,13 +279,13 @@ const HELP: &[(&str, &str, &str, &str)] = &[
         "tool",
         "webrain tool [<name>] ['<json args>'] [--url URL] [--raw]",
         "Run any MCP tool from the shell — no model, no client. Bare `webrain tool` lists them.",
-        "This is the whole 19-tool surface, offline: args and reply are the tool's own JSON,\n  so it cannot drift from `webrain_mcp::list_tools()`. `--url` navigates first (most\n  tools read the current page), `@file.json` passes args from a file, and a reply's\n  base64 images are replaced by their size unless --raw is given. Exit 1 when the\n  tool reports an error. Examples:\n    webrain tool webrain_extract '{\"mode\":\"table\"}' --url https://example.com\n    webrain tool webrain_network '{\"op\":\"log\",\"url\":\"https://x/\",\"wait_ms\":3000}'\n  Needs a reachable browser (CDP_URL) **except** `webrain tool webrain_pdf`'s\n  browserless sub-ops (`op=render|extract|images`), and the `diff`, `pdf`,\n  `serp --http` and `watch` verbs.",
+        "This is the whole 19-tool surface, offline: args and reply are the tool's own JSON,\n  so it cannot drift from `webrain_mcp::list_tools()`. Tool names carry no `webrain_`\n  prefix (`webrain tool navigate`); the old `webrain_navigate` spelling is still\n  accepted. `webrain tool <name> --help` prints that tool's arguments from its\n  schema and copyable examples. `--url` navigates first, or supplies a required\n  `url` argument (`webrain tool scrape --url https://x`); `@file.json` passes args\n  from a file; a reply's base64 images are replaced by their size unless --raw is\n  given. Exit 0 ok, 1 the tool reported an error, 2 a bad invocation (unknown\n  tool, missing or malformed argument). Examples:\n    webrain tool navigate '{\"url\":\"https://example.com\"}'\n    webrain tool scrape --url https://example.com\n    webrain tool extract '{\"mode\":\"table\"}' --url https://example.com\n    webrain tool navigate --help\n  Needs a reachable browser (CDP_URL) **except** `pdf`'s browserless sub-ops\n  (`op=render|extract|images`), and the `diff`, `pdf`, `serp --http` and `watch` verbs.",
     ),
     (
         "serp",
         "webrain serp \"query\" [--engine duckduckgo|bing|google|brave|yahoo|baidu|yandex|auto]\n    [--engines a,b,c] [--limit N] [--page N] [--safe] [--region R] [--http]\n    [--no-fallback] [--json] [--proxy URL] [--headless] [--fresh] [--pipe] [--hold]",
         "Structured SERP JSON: one query per call, pages fetched sequentially.",
-        "duckduckgo|bing|yahoo|baidu|yandex|auto need no browser. brave uses its keyed\n  API when BRAVE_API_KEY is set, else the connected CDP engine. google auto-launches\n  a Chrome with a persistent profile unless --fresh. --fresh starts a new profile and\n  cookies every run; --pipe makes that launch use --remote-debugging-pipe (no open\n  debugging port); --hold keeps it open afterwards. --http never touches a browser at\n  all: no render, no guest launch, whatever is attached — the plain-HTML engines answer\n  in under a second each that way. Measured ceilings without a browser: bing 10 (its\n  HTML SERP ignores paging), duckduckgo ~20 (two distinct pages,\n  then repeats), yahoo 25+ (pages on b=11,21,...  so a deep limit works), baidu 10\n  before its security check. baidu and yandex are the walled two: baidu serves ~7\n  organic rows and then 302s to wappass.baidu.com (百度安全验证 image captcha), and\n  yandex serves a SmartCaptcha page from a datacenter IP — both are reported as\n  challenges, never as \"0 results\". A real Chrome with a warm profile passes the\n  baidu check; a FRESH or headless profile does not (measured 2026-10-26: guest Chrome\n  7 baidu rows / 0 yandex, fresh + headless both walled). For many queries, issue\n  several calls (or webrain_batch over SERP URLs) — the CLI takes one query. --engines\n  a,b,c runs that SET at the same time (HTTP engines on the pooled agent, browser\n  engines in their own tabs) and fuses the answers with RRF, so a page two engines\n  agree on ranks first; a walled baidu/yandex is retried in a browser automatically\n  (the attached engine, else a guest launch) before any fallback answers from\n  another engine.",
+        "duckduckgo|bing|yahoo|baidu|yandex|auto need no browser. brave uses its keyed\n  API when BRAVE_API_KEY is set, else the connected CDP engine. google auto-launches\n  a Chrome with a persistent profile unless --fresh. --fresh starts a new profile and\n  cookies every run; --pipe makes that launch use --remote-debugging-pipe (no open\n  debugging port); --hold keeps it open afterwards. --http never touches a browser at\n  all: no render, no guest launch, whatever is attached — the plain-HTML engines answer\n  in under a second each that way. Measured ceilings without a browser: bing 10 (its\n  HTML SERP ignores paging), duckduckgo ~20 (two distinct pages,\n  then repeats), yahoo 25+ (pages on b=11,21,...  so a deep limit works), baidu 10\n  before its security check. baidu and yandex are the walled two: baidu serves ~7\n  organic rows and then 302s to wappass.baidu.com (百度安全验证 image captcha), and\n  yandex serves a SmartCaptcha page from a datacenter IP — both are reported as\n  challenges, never as \"0 results\". A real Chrome with a warm profile passes the\n  baidu check; a FRESH or headless profile does not (measured 2026-10-26: guest Chrome\n  7 baidu rows / 0 yandex, fresh + headless both walled). For many queries, issue\n  several calls (or batch over SERP URLs) — the CLI takes one query. --engines\n  a,b,c runs that SET at the same time (HTTP engines on the pooled agent, browser\n  engines in their own tabs) and fuses the answers with RRF, so a page two engines\n  agree on ranks first; a walled baidu/yandex is retried in a browser automatically\n  (the attached engine, else a guest launch) before any fallback answers from\n  another engine.",
     ),
     (
         "watch",
@@ -297,7 +297,7 @@ const HELP: &[(&str, &str, &str, &str)] = &[
         "read",
         "webrain read <url> [--outline] [--filter TEXT] [--max N] [--json] [--proxy URL] [--browser]",
         "A page as markdown — plain HTTP by default, or `--browser` when the host refuses an HTTP client.",
-        "No model. The request asks for text/markdown first, so a docs site that\n  already publishes markdown sends it and nothing is converted; otherwise the page is asked\n  for as `.md` (and `<path>/index.md`), also HTTP only. When neither exists the HTML is\n  converted by the same converter `webrain_batch op=markdown` uses, and `source` in the\n  stderr line says which of the three happened. **`--browser` renders the page in the\n  attached Chrome instead** (same tail, `source: browser`) — the answer for a host that\n  answers 403 to every plain HTTP client, which the error now names. --outline prints the\n  heading tree instead of the body (20 lines instead of 40 000 chars) and --filter returns\n  one section, stopping at the next heading of the same or a higher level; a heading that\n  does not exist lists the page's own instead of answering an empty section. The nearest\n  non-empty llms.txt above the page is reported, and `webrain read <that url>` reads it —\n  it is plain text. Relative links stay as the page wrote them: resolve them against\n  `fetched_url`.",
+        "No model. The request asks for text/markdown first, so a docs site that\n  already publishes markdown sends it and nothing is converted; otherwise the page is asked\n  for as `.md` (and `<path>/index.md`), also HTTP only. When neither exists the HTML is\n  converted by the same converter `batch op=markdown` uses, and `source` in the\n  stderr line says which of the three happened. **`--browser` renders the page in the\n  attached Chrome instead** (same tail, `source: browser`) — the answer for a host that\n  answers 403 to every plain HTTP client, which the error now names. --outline prints the\n  heading tree instead of the body (20 lines instead of 40 000 chars) and --filter returns\n  one section, stopping at the next heading of the same or a higher level; a heading that\n  does not exist lists the page's own instead of answering an empty section. The nearest\n  non-empty llms.txt above the page is reported, and `webrain read <that url>` reads it —\n  it is plain text. Relative links stay as the page wrote them: resolve them against\n  `fetched_url`.",
     ),
     (
         "pdf",
@@ -378,7 +378,7 @@ const ENV: &[(&str, &[(&str, &str)])] = &[
             ),
             (
                 "WEBRAIN_DOWNLOAD_MAX_BYTES",
-                "per-file cap for `webrain_download` http (512 MiB)",
+                "per-file cap for `download` http (512 MiB)",
             ),
             (
                 "WEBRAIN_RESPONSE_BUDGET",
@@ -423,7 +423,7 @@ const ENV: &[(&str, &[(&str, &str)])] = &[
         &[
             (
                 "WEBRAIN_SKILLS_DIR",
-                "skills read by webrain_guide (default: <engine cache>/skills, filled by `webrain install skills`)",
+                "skills read by guide (default: <engine cache>/skills, filled by `webrain install skills`)",
             ),
             (
                 "WEBRAIN_MCP_TOOLS",
@@ -971,7 +971,13 @@ mod help_tests {
 fn check_skill_tools(dir: &std::path::Path) {
     // Crate names, not tools — `webrain_core` is code, not something an agent calls.
     const NOT_TOOLS: &[&str] = &["webrain_core", "webrain_cli", "webrain_mcp"];
-    let known: std::collections::HashSet<String> = webrain_mcp::tool_names().into_iter().collect();
+    // Tool names are advertised bare (`navigate`); skills written before the
+    // rename still say `webrain_navigate`, and both spellings dispatch — so
+    // both are known and neither warns.
+    let known: std::collections::HashSet<String> = webrain_mcp::tool_names()
+        .into_iter()
+        .flat_map(|n| [n.clone(), format!("webrain_{n}")])
+        .collect();
     let mut stale: std::collections::BTreeSet<String> = Default::default();
     for (_, path) in webrain_core::skills::list(dir) {
         let Ok(text) = std::fs::read_to_string(&path) else {
@@ -1033,6 +1039,11 @@ fn finish_tool_reply(mut reply: serde_json::Value, raw: bool) -> ! {
     );
     let failed = reply.get("status").and_then(|s| s.as_str()) == Some("error")
         || reply.get("error").is_some();
+    if failed {
+        eprintln!(
+            "hint: `webrain tool <name> --help` prints the arguments and examples of a tool."
+        );
+    }
     let _ = std::io::Write::flush(&mut std::io::stdout());
     exit_now(if failed { 1 } else { 0 });
 }
@@ -1054,7 +1065,27 @@ fn main() -> anyhow::Result<()> {
     if args.iter().skip(1).any(|a| a == "--help" || a == "-h")
         || args.get(1).map(|s| s.as_str()) == Some("help")
     {
-        print!("{}", help_page(&help_path(&args)));
+        let path = help_path(&args);
+        // `webrain tool <name> --help` (and `webrain help tool <name>`) is the
+        // tool's own page: description, schema arguments and copyable examples.
+        if let Some(tool) = path
+            .strip_prefix("tool ")
+            .and_then(|t| t.split_whitespace().next())
+        {
+            match webrain_mcp::tool_help(tool) {
+                Some(page) => {
+                    print!("{page}");
+                    return Ok(());
+                }
+                None => {
+                    eprintln!(
+                        "webrain tool: no tool named `{tool}`\n  run: webrain tool --help    (lists the 19 tools)"
+                    );
+                    std::process::exit(2);
+                }
+            }
+        }
+        print!("{}", help_page(&path));
         return Ok(());
     }
     // google serp runs with no injected stealth JS. edition-2024 set_var is
@@ -1310,38 +1341,72 @@ fn main() -> anyhow::Result<()> {
             // The whole MCP surface from a shell, with no model in the loop.
             // Args and reply are the tool's own JSON, so this cannot drift from
             // `list_tools()` — and a tool added tomorrow is reachable today.
-            let name = args.get(2).map(|s| s.as_str()).unwrap_or("");
-            if name.is_empty() || name.starts_with("--") {
+            let raw_name = args.get(2).map(|s| s.as_str()).unwrap_or("");
+            if raw_name.is_empty() || raw_name.starts_with("--") {
                 for n in webrain_mcp::tool_names() {
                     println!("{n}");
                 }
+                eprintln!(
+                    "\nrun `webrain tool <name> --help` for the arguments and examples of a tool (e.g. `webrain tool navigate --help`)."
+                );
                 return Ok(());
+            }
+            // The advertised name is bare (`navigate`); the old prefixed spelling
+            // (`webrain_navigate`) is the same tool.
+            let canonical = webrain_mcp::normalize_name(raw_name);
+            let name = canonical.as_str();
+            if !webrain_mcp::is_known_tool(name) {
+                eprintln!(
+                    "webrain tool: unknown tool `{raw_name}`\n  run: webrain tool --help    (lists the 19 tools)"
+                );
+                std::process::exit(2);
             }
             // One pass over the tail: `--flag value` pairs and the single JSON
             // argument, which may sit anywhere.
-            let (tool_args, nav_to, raw) = parse_tool_argv(&args[3.min(args.len())..])?;
+            let (mut tool_args, mut nav_to, raw) = match parse_tool_argv(&args[3.min(args.len())..])
+            {
+                Ok(v) => v,
+                Err(e) => {
+                    eprintln!(
+                        "webrain tool {raw_name}: {e}\n  run: webrain tool {raw_name} --help"
+                    );
+                    std::process::exit(2);
+                }
+            };
+            // `--url` supplies a REQUIRED `url` argument when the schema has one
+            // (`webrain tool navigate --url https://x`, `webrain tool scrape
+            // --url https://x`); otherwise it navigates first and the tool reads
+            // the current page, as before.
+            if let Some(u) = nav_to.take() {
+                if webrain_mcp::missing_required(name, &tool_args)
+                    .iter()
+                    .any(|k| k == "url")
+                {
+                    if let Some(o) = tool_args.as_object_mut() {
+                        o.insert("url".to_string(), serde_json::Value::String(u));
+                    }
+                } else {
+                    nav_to = Some(u);
+                }
+            }
+            // Name what is missing before touching a browser, and point at the
+            // tool's own page. Exit 2 is a bad invocation; 1 is a tool error.
+            let missing = webrain_mcp::missing_required(name, &tool_args);
+            if !missing.is_empty() {
+                eprintln!(
+                    "webrain tool {raw_name}: missing required argument{}: {}\n  run: webrain tool {raw_name} --help",
+                    if missing.len() == 1 { "" } else { "s" },
+                    missing.join(", ")
+                );
+                std::process::exit(2);
+            }
             // Browserless pdf sub-ops must not need a browser. The MCP handler
             // intercepts them before the CDP connect; `webrain tool` is the same
             // surface, so serve them here too — otherwise `webrain tool
-            // webrain_pdf '{"op":"render",…}'` attaches (or hangs on) a browser it
+            // pdf '{"op":"render",…}'` attaches (or hangs on) a browser it
             // never uses.
-            if let Some(mut reply) = rt.block_on(webrain_mcp::browserless_tool(name, &tool_args)) {
-                if !raw {
-                    strip_inline_images(&mut reply);
-                }
-                println!("{}", serde_json::to_string_pretty(&reply)?);
-                if reply.get("status").and_then(|s| s.as_str()) == Some("error")
-                    || reply.get("error").is_some()
-                {
-                    std::process::exit(1);
-                }
-                // One-shot command: return immediately instead of walking the
-                // process teardown. In an optimized build the pdfium teardown
-                // (DLL unload / document destructors) can block for tens of
-                // seconds after the reply is already printed; `exit` still runs
-                // ExitProcess's DLL detach, so use the hard exit.
-                let _ = std::io::Write::flush(&mut std::io::stdout());
-                exit_now(0);
+            if let Some(reply) = rt.block_on(webrain_mcp::browserless_tool(name, &tool_args)) {
+                finish_tool_reply(reply, raw);
             }
             // The rest of the no-CDP surface lib.rs serves before connecting:
             // scrape/watch/serp and the browserless crawl. Without this the CLI
@@ -1365,7 +1430,18 @@ fn main() -> anyhow::Result<()> {
             if let Some(reply) = rt.block_on(webrain_mcp::crawl_without_browser(name, &tool_args)) {
                 finish_tool_reply(reply, raw);
             }
-            let backend = rt.block_on(CdpBackend::connect_default())?;
+            let backend = match rt.block_on(CdpBackend::connect_default()) {
+                Ok(b) => b,
+                Err(e) => {
+                    eprintln!(
+                        "webrain tool {raw_name}: no browser to talk to ({e})\n  \
+                         set CDP_URL (e.g. http://127.0.0.1:9222) or start Chrome with --remote-debugging-port=9222\n  \
+                         no-browser tools: guide, stats, scrape, search, serp, pdf, download, watch\n  \
+                         run: webrain tool {raw_name} --help"
+                    );
+                    std::process::exit(2);
+                }
+            };
             if let Some(u) = nav_to {
                 rt.block_on(backend.navigate(&u))?;
             }
@@ -1377,6 +1453,9 @@ fn main() -> anyhow::Result<()> {
             if reply.get("status").and_then(|s| s.as_str()) == Some("error")
                 || reply.get("error").is_some()
             {
+                eprintln!(
+                    "webrain tool {raw_name}: the tool reported an error — `webrain tool {raw_name} --help` lists its arguments and examples."
+                );
                 std::process::exit(1);
             }
         }
@@ -2040,7 +2119,7 @@ fn main() -> anyhow::Result<()> {
                         .map(|(n, _)| n)
                         .collect();
                     println!("  skills: {}", names.join(", "));
-                    println!("\n  read one:  webrain_guide(topic=\"skill:<name>\")");
+                    println!("\n  read one:  guide(topic=\"skill:<name>\")");
                     println!("  pin the dir: WEBRAIN_SKILLS_DIR={}", dir.display());
                     check_skill_tools(&dir);
                 }
@@ -2199,7 +2278,7 @@ fn main() -> anyhow::Result<()> {
                     );
                     println!("    {}", lane["launch"].as_str().unwrap_or(""));
                 }
-                println!("\nwebrain_batch payload:");
+                println!("\nbatch payload:");
                 println!("{}", serde_json::to_string_pretty(&plan["batch"])?);
                 println!(
                     "\nRun one lane per terminal (each `webrain launch` stays alive), then pass the cdp_urls above."
@@ -2274,7 +2353,7 @@ fn main() -> anyhow::Result<()> {
                             println!("  {:<28} {}", name, path.display());
                         }
                     }
-                    println!("\n  read one: webrain_guide(topic=\"skill:<name>\")");
+                    println!("\n  read one: guide(topic=\"skill:<name>\")");
                     println!("  MCP env:  WEBRAIN_SKILLS_DIR={}", dir.display());
                 }
                 Some("add") => {
@@ -2293,7 +2372,7 @@ fn main() -> anyhow::Result<()> {
                         .unwrap_or_default()
                         .to_string();
                     println!("installed skill `{name}` -> {}", path.display());
-                    println!("  read it: webrain_guide(topic=\"skill:{name}\")");
+                    println!("  read it: guide(topic=\"skill:{name}\")");
                     check_skill_tools(&dir);
                 }
                 Some("rm") | Some("remove") => {

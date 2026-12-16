@@ -12,7 +12,7 @@ ports (9222/9224/9225), and vault. Exit **0** healthy,
 ## The big three
 
 <Warning>
-  **1. Read `challenge` on every `webrain_navigate`.** Obscura/lightpanda
+  **1. Read `challenge` on every `navigate`.** Obscura/lightpanda
   cannot pass interactive challenges — only real Chrome with a persistent
   profile + session (native login).
 </Warning>
@@ -27,7 +27,7 @@ ports (9222/9224/9225), and vault. Exit **0** healthy,
   **3. Lightpanda painted nothing before v1.0.6.** From v1.0.6
   `Page.captureScreenshot` draws from the layout engine (`--png-mode reader`
   restores the old one-column text render); older builds returned a text-only
-  placeholder. `webrain_batch` still runs sequentially on it (single browser
+  placeholder. `batch` still runs sequentially on it (single browser
   context).
 </Warning>
 
@@ -43,11 +43,11 @@ ports (9222/9224/9225), and vault. Exit **0** healthy,
 | Batch row says `Failed to open a new tab` / `total` < URLs sent | Fixed in 0.17.0 — upgrade. That browser refused `Target.createTarget` over the whole batch; older builds reported no usable row at all |
 | Google Flights / Material controls don't open | Real Chrome only, never obscura/lightpanda or an external CDP engine such as Moli |
 | Wrong prices on Google Flights | Read from result **cards** (`li.pIav2d`), never bare `$` text nodes (spurious price grid) |
-| Auth lost after batch | `webrain_setcookies` then `webrain_batch` WITHOUT `cdp_urls` (obscura isolates per-connection cookie jars) |
+| Auth lost after batch | `webrain_setcookies` then `batch` WITHOUT `cdp_urls` (obscura isolates per-connection cookie jars) |
 | Session cookies gone | They die on Chrome restart — export on the live authenticated browser |
-| `webrain_eval` returns null on obscura | Obscura doesn't reliably await async JS — use `webrain_batch(op=interact)` for async work |
-| `webrain_batch` errors fast (5s) | No browser backend running — start one or pass `cdp_urls` |
-| LLM getting huge HTML blobs | Stop calling `webrain_observe` what=html — use what=state/clean/eval/extractors |
+| `webrain_eval` returns null on obscura | Obscura doesn't reliably await async JS — use `batch(op=interact)` for async work |
+| `batch` errors fast (5s) | No browser backend running — start one or pass `cdp_urls` |
+| LLM getting huge HTML blobs | Stop calling `observe` what=html — use what=state/clean/eval/extractors |
 | `scoop install webrain` → *Hash check failed!* | The download is fine; the bucket entry was mistyped (v0.14.0's x86_64 hash). `scoop update; scoop cache rm webrain; scoop install webrain --force`. From v0.14.5 the release workflow derives the hash with `sha256sum` from the artifact it just built |
 | `pdf_render requires --features pdfium` | The binary you are running was built without the feature (a `cargo install webrain` build, or anything older than 0.16.2). Run `webrain install pdfium` first — the library is bound at runtime — and if the error persists the build itself lacks the feature: `cargo build --release --features pdfium`. musl builds cannot load the glibc pdfium at all; use `op=extract` / `op=images` there |
 | `webrain: unknown command: serp` — newer subcommands missing | An older manual install shadows the package-managed one. `Get-Command webrain` (PowerShell) / `which -a webrain`, delete the stale copy, reopen the shell |
@@ -58,8 +58,8 @@ ports (9222/9224/9225), and vault. Exit **0** healthy,
 - Logs go to **stderr**; MCP speaks JSON on **stdout** — never redirect stderr
   into the stream.
 - `webrain_eval` doesn't reliably await async JS on obscura (returns null) —
-  use `webrain_batch(op=interact, ...)` for async work.
-- `webrain_scrape` needs NO browser (pure HTTP for static
+  use `batch(op=interact, ...)` for async work.
+- `scrape` needs NO browser (pure HTTP for static
   pages).
 - Material widgets are `combobox`/`option`/`radio`, not `button` — check the
   ARIA cheat-sheet in [observe (what=a11y)](/reference/tools#webrain_a11y).

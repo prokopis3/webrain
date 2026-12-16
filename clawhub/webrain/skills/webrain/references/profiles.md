@@ -11,13 +11,13 @@ they are, when to create vs reuse, and how they carry authentication.
 - **Why:** a profile survives a Chrome restart. Reusing a profile restores the
   site's session/auth state — no re-login, no re-solving.
 - **When to create:** first login for a service (`webrain launch <service> <profile> <url>`
-  / `webrain_session(op=login)` with the vault).
+  / `session(op=login)` with the vault).
 - **When to reuse:** every subsequent task for that account. NEVER discard a
   working profile after a challenge.
 
 ## Session
 - **What:** a live browser instance + its CDP connection, bound to a profile. In
-  MCP, `webrain_session(op=open, cdp_url=...)` creates a named session pool that
+  MCP, `session(op=open, cdp_url=...)` creates a named session pool that
   later tool calls route to via `session_id`. **Measured 2026-11-21 (this build):
   it is NOT a parallel-browser pool — the most recently opened session decides the
   engine for *every* handle.** Two `session_id`s then answer from the same window
@@ -25,12 +25,12 @@ they are, when to create vs reuse, and how they carry authentication.
   the engine you actually want LAST and re-check `webgl` before trusting a result.
 - **Lifecycle:** CREATE → PROFILE ATTACHED → REAL CHROME → SESSION ACTIVE →
   NAVIGATE → PAGE STATE → HANDLE → EXTRACT → VERIFY → PRESERVE (keep the session
-  for the next call; `webrain_session(op=close)` to release).
+  for the next call; `session(op=close)` to release).
 - **Reuse:** keep the session open across pages; re-attach an
   already-authenticated Chrome by pointing `cdp_url`/`CDP_URL` at its port.
 - **Isolation (the rule that decides whether a cookie bridge works):** every CDP
   *connection* has its own jar. Import the cookies **on the connection that will
-  then navigate/batch** -- `webrain_session(op=setcookies, session_id=X)` then
+  then navigate/batch** -- `session(op=setcookies, session_id=X)` then
   navigate/extract with the same `session_id`, or set them in the single process
   that does the work. `set: N / readback: N` proves only that the *writer's* jar
   holds them; it says nothing about the reader's. Verify with an authenticated
@@ -39,7 +39,7 @@ they are, when to create vs reuse, and how they carry authentication.
   serper-cookies.json --port 9224` answered `set 8 ... readback: 8`, a *fresh*
   connection to the same running obscura answered `wrote 0 cookies`, the page
   bounced to `/login` and `api.serper.dev/auth/me/` returned **403**. Importing
-  cookies through `webrain_session(op=setcookies, session_id="obsc3")` and then
+  cookies through `session(op=setcookies, session_id="obsc3")` and then
   navigating in `obsc3` returned **200** with the account email and the dashboard's
   `Credits left 2,499` -- same cookies, same engine, same IP; only the holding
   connection differed. Cold start, same rule, ONE cookie: a fresh obscura (no
@@ -56,7 +56,7 @@ they are, when to create vs reuse, and how they carry authentication.
 
 ## Auth state transfer (cross-browser cookies)
 1. Log in ONCE in real Chrome on a persistent profile (native login, vault+TOTP).
-2. Export cookies on the LIVE browser: `webrain_session(op=cookies)` / CLI
+2. Export cookies on the LIVE browser: `session(op=cookies)` / CLI
    `webrain cookies --port 9222 --out file.json`. ⚠️ Session cookies do NOT
    survive a Chrome restart — export while Chrome is alive.
    > ⚠️ The exported file is a credential store: it contains reusable session
@@ -65,7 +65,7 @@ they are, when to create vs reuse, and how they carry authentication.
    > delete it once the import succeeded. If the long-lived profile itself holds
    > the session, treat it as a credential and re-login to rotate when in doubt.
 3. Import **on the connection that will do the work**:
-   `webrain_session(op=setcookies, session_id=X, cookies=[...])`, then
+   `session(op=setcookies, session_id=X, cookies=[...])`, then
    navigate/extract with that same `session_id`. A CLI `webrain setcookies --port N`
    writes into *that process's* jar, which the MCP session cannot see.
 4. Batch WITHOUT `cdp_urls` on that same connection so it shares the cookies.
@@ -74,8 +74,8 @@ they are, when to create vs reuse, and how they carry authentication.
    or read the logged-in page's own text. `set: N / readback: N` is not
    verification; a 403 from the API while the SPA shell still returns 200 is the
    classic false positive.
-6. Alternative portable state: `webrain_session(op=save_state)` /
-   `webrain_session(op=restore_state)` (cookies + localStorage JSON per profile).
+6. Alternative portable state: `session(op=save_state)` /
+   `session(op=restore_state)` (cookies + localStorage JSON per profile).
    The import is **browser-scoped** (`Storage.setCookies`): it works before any
    page is attached, and on a proxied session it fills that session's browser
    context instead of the default jar. There is no page-level fallback —
@@ -167,5 +167,5 @@ design boundary, not a bug that will close.
 - `Network.getCookies` is deprecated on Chrome 151 and returns `[]` — the backend
   prefers `Storage.getCookies` (incl. HttpOnly). If cookies show 0 on a logged-in
   browser, it's a restart-killed session cookie, not the tool.
-- The auth cookie is often HttpOnly — verify via `webrain_session(op=cookies)` /
+- The auth cookie is often HttpOnly — verify via `session(op=cookies)` /
   navigate text, not `eval(document.cookie)`.

@@ -5,7 +5,7 @@ description: The 19-tool consolidated MCP surface (63 legacy capabilities folded
 
 # Tools Reference
 
-All 19 tools are discovered dynamically — `webrain_guide` lists them for the
+All 19 tools are discovered dynamically — `guide` lists them for the
 LLM. The surface is **intent-based** (firecrawl-style): each tool has a `what`
 / `action` / `op` / `mode` selector that routes to the legacy capability via
 `map_surface()`. This page is the authoritative reference; descriptions match
@@ -13,7 +13,14 @@ LLM. The surface is **intent-based** (firecrawl-style): each tool has a `what`
 (`navigate`, `observe`, `interact`, `eval`, `eval_in_frame`, `extract`, `vision`,
 `pdf`, `crawl`, `search`, `serp`) that routes the call to a
 `webrain_open_session` pool. The browserless tools do not declare it, and
-`webrain_batch` spreads across browsers with `cdp_urls` instead.
+`batch` spreads across browsers with `cdp_urls` instead.
+
+Tool names carry **no `webrain_` prefix**: the MCP server advertises
+`navigate`, `observe`, `extract`, `batch`, … and the CLI takes the same bare
+names (`webrain tool navigate`). The old prefixed spelling (`webrain_navigate`)
+is still accepted by the dispatcher, so older prompts and saved clients keep
+working. From a terminal, `webrain tool <name> --help` prints the tool's
+arguments and copyable examples — see [CLI Reference](/reference/cli#webrain-tool-from-a-terminal).
 
 > The accordions below document the **legacy one-action tool names** (e.g.
 > `webrain_click`, `webrain_snapshot`) that still dispatch — they are the
@@ -31,39 +38,39 @@ WebSocket to the engine); a handful of tools skip the browser entirely.
 
 | Tool (selector) | Selector values (→ legacy arm) | Browser? |
 |---|---|---|
-| `webrain_navigate` | navigate · page state + challenge detection | ✅ CDP |
-| `webrain_observe` (`what=…`) | state · a11y · semantic · html · images · assets (every link internal+external+non-http, images incl. CSS `background-image`, video sources+embeds in one pass; `only`+`max`) · console · flatten · fit · clean · screenshot (`format`+`quality`) · pixel (`tiles_dir`, `format`+`quality`) · page_info · annotate · media | ✅ CDP |
-| `webrain_network` (`op=…`) | log (arm capture, optional `url`+`wait_ms` → every request with id/method/type/status/mime/bytes/ms) · request (`id` → that response body) · requests (last log) · har (HAR 1.2) · clear | ✅ CDP |
-| `webrain_interact` (`action=…`) | click · click_coords · hold · drag · drag_path · type · press · scroll · nav · tab · select · hover · check · dialog · wait · upload · dismiss_overlays · frame_box · add_init_script | ✅ CDP |
-| `webrain_extract` (`mode=…`) | schema · regex · jsonld · table · autoschema · bm25 | ✅ CDP (in-page, zero-LLM) |
-| `webrain_scrape` | fetch_http: text probe (`max_chars`, `full`) · browserless `base_selector`+`fields` extract · browserless `autoschema` · `proxy` · `if_changed`: conditional GET that answers `changed` and returns the body only when it moved (304 / stored body hash) | ❌ no browser |
-| `webrain_batch` (`op=…`) | fetch · markdown (full page as Markdown, optional `query`+`top_k` bm25 prune) · extract · scrape (the same CSS schema over plain HTTP — no tab, no render; with `if_changed` an unchanged row carries `data.changed:false` and skips extraction) · read (the batch twin of `webrain read`: markdown negotiation, `.md` retry, nearest `llms.txt` — no tab; `filter`/`outline`/`max_chars` per row, `query`+`top_k` prune each row's markdown) · autoschema · interact · eval · screenshot · assets (links, images incl. CSS backgrounds, videos, documents, network; counts + `max` per array) · network (every URL each page requested, Resource Timing) (+ `cdp_urls` fan-out, per-URL `wait_selectors`). PDFs are `webrain_pdf`, not an op here | 🔶 mixed |
-| `webrain_crawl` (`mode=…`) | spider · sitemap · scan · validate. Spider supports `http_only` (no browser), `render_if_needed` (HTTP first, render only JS shells), `seed_from_sitemap` (robots/sitemap first) and `dedupe_pages` (drop near-duplicate pages) | 🔶 mixed |
-| `webrain_search` | search (duckduckgo · google · bing · brave) | ❌ no browser |
-| `webrain_serp` | serp — **structured JSON** results (duckduckgo · bing · yahoo · baidu · yandex · google · brave · auto; optional proxy). `engines: [..]` runs a set in parallel and fuses it; a walled `baidu`/`yandex` is retried in a browser | 🔶 mixed (HTTP engines no browser; google uses CDP; brave uses its keyed API or CDP) |
-| `webrain_pdf` (`op=…`) | page · extract · images · render (`--features pdfium` only) | ❌ no browser |
-| `webrain_download` (`engine=…`) | http · ytdlp | 🔶 mixed |
-| `webrain_watch` | watch (transcript + frames) | ❌ no browser |
-| `webrain_session` (`op=…`) | open (· `proxy` / `keep_identity`) · close · list · cookies · setcookies · save_state (`inline`) · restore_state (`payload`) · profiles · login · captcha (`sitekey`, `page_url`, `data_s`) · close_launch | ✅ CDP + vault |
-| `webrain_vision` (`op=…`) | index · retrieve · ask (viewport · `tiles[]` batch · `images[]` paths saved by `observe what=pixel tiles_dir`) | ✅ CDP (screenshot) |
+| `navigate` | navigate · page state + challenge detection | ✅ CDP |
+| `observe` (`what=…`) | state · a11y · semantic · html · images · assets (every link internal+external+non-http, images incl. CSS `background-image`, video sources+embeds in one pass; `only`+`max`) · console · flatten · fit · clean · screenshot (`format`+`quality`) · pixel (`tiles_dir`, `format`+`quality`) · page_info · annotate · media | ✅ CDP |
+| `network` (`op=…`) | log (arm capture, optional `url`+`wait_ms` → every request with id/method/type/status/mime/bytes/ms) · request (`id` → that response body) · requests (last log) · har (HAR 1.2) · clear | ✅ CDP |
+| `interact` (`action=…`) | click · click_coords · hold · drag · drag_path · type · press · scroll · nav · tab · select · hover · check · dialog · wait · upload · dismiss_overlays · frame_box · add_init_script | ✅ CDP |
+| `extract` (`mode=…`) | schema · regex · jsonld · table · autoschema · bm25 | ✅ CDP (in-page, zero-LLM) |
+| `scrape` | fetch_http: text probe (`max_chars`, `full`) · browserless `base_selector`+`fields` extract · browserless `autoschema` · `proxy` · `if_changed`: conditional GET that answers `changed` and returns the body only when it moved (304 / stored body hash) | ❌ no browser |
+| `batch` (`op=…`) | fetch · markdown (full page as Markdown, optional `query`+`top_k` bm25 prune) · extract · scrape (the same CSS schema over plain HTTP — no tab, no render; with `if_changed` an unchanged row carries `data.changed:false` and skips extraction) · read (the batch twin of `webrain read`: markdown negotiation, `.md` retry, nearest `llms.txt` — no tab; `filter`/`outline`/`max_chars` per row, `query`+`top_k` prune each row's markdown) · autoschema · interact · eval · screenshot · assets (links, images incl. CSS backgrounds, videos, documents, network; counts + `max` per array) · network (every URL each page requested, Resource Timing) (+ `cdp_urls` fan-out, per-URL `wait_selectors`). PDFs are `pdf`, not an op here | 🔶 mixed |
+| `crawl` (`mode=…`) | spider · sitemap · scan · validate. Spider supports `http_only` (no browser), `render_if_needed` (HTTP first, render only JS shells), `seed_from_sitemap` (robots/sitemap first) and `dedupe_pages` (drop near-duplicate pages) | 🔶 mixed |
+| `search` | search (duckduckgo · google · bing · brave) | ❌ no browser |
+| `serp` | serp — **structured JSON** results (duckduckgo · bing · yahoo · baidu · yandex · google · brave · auto; optional proxy). `engines: [..]` runs a set in parallel and fuses it; a walled `baidu`/`yandex` is retried in a browser | 🔶 mixed (HTTP engines no browser; google uses CDP; brave uses its keyed API or CDP) |
+| `pdf` (`op=…`) | page · extract · images · render (`--features pdfium` only) | ❌ no browser |
+| `download` (`engine=…`) | http · ytdlp | 🔶 mixed |
+| `watch` | watch (transcript + frames) | ❌ no browser |
+| `session` (`op=…`) | open (· `proxy` / `keep_identity`) · close · list · cookies · setcookies · save_state (`inline`) · restore_state (`payload`) · profiles · login · captcha (`sitekey`, `page_url`, `data_s`) · close_launch | ✅ CDP + vault |
+| `vision` (`op=…`) | index · retrieve · ask (viewport · `tiles[]` batch · `images[]` paths saved by `observe what=pixel tiles_dir`) | ✅ CDP (screenshot) |
 | `webrain_eval` | eval · eval_in_frame (cross-origin iframe, isolated world) | ✅ CDP |
-| `webrain_eval_in_frame` | Run JS inside a specific cross-origin iframe (isolated world, matched by `url_contains` src substring) — the only way to read exact geometry inside reCAPTCHA/hCaptcha/Turnstile challenge frames | ✅ CDP |
-| `webrain_guide` (`topic=…`) | agent decision guide — index + tool list by default; `topic` reads one section, `all` the whole guide, `skills` / `skill:<name>` an operator skill from `WEBRAIN_SKILLS_DIR` | ❌ no browser |
-| `webrain_stats` | host health: load average, memory total/available, process + browser-process counts, uptime (`available:false` on platforms with no `/proc`) | ❌ no browser |
+| `eval_in_frame` | Run JS inside a specific cross-origin iframe (isolated world, matched by `url_contains` src substring) — the only way to read exact geometry inside reCAPTCHA/hCaptcha/Turnstile challenge frames | ✅ CDP |
+| `guide` (`topic=…`) | agent decision guide — index + tool list by default; `topic` reads one section, `all` the whole guide, `skills` / `skill:<name>` an operator skill from `WEBRAIN_SKILLS_DIR` | ❌ no browser |
+| `stats` | host health: load average, memory total/available, process + browser-process counts, uptime (`available:false` on platforms with no `/proc`) | ❌ no browser |
 
 **Shared vs engine-specific:** everything behind `CdpBackend` works on Chrome,
 lightpanda, and obscura alike — the differences are capability (screenshots,
 challenge solving, a11y fidelity), not protocol. Tools with **no** browser
-dependency (`webrain_scrape`, `webrain_search`, `webrain_serp` HTTP engines,
-`webrain_crawl` mode=sitemap,
-`webrain_download`, `webrain_pdf`, `webrain_watch`) are intercepted in
+dependency (`scrape`, `search`, `serp` HTTP engines,
+`crawl` mode=sitemap,
+`download`, `pdf`, `watch`) are intercepted in
 `webrain-mcp/src/lib.rs` `handle_rpc` before a backend is even attached.
 
 ## Host
 
 <AccordionGroup>
 
-<Accordion title="webrain_stats">
+<Accordion title="stats">
 Liveness for the machine webrain is running on, read straight from `/proc` (no shell, no sidecar):
 
 - `load` — 1/5/15-minute load averages, so a slow job can be told apart from a busy host.
@@ -82,8 +89,8 @@ Takes no arguments and is read-only. Disk usage is deliberately absent: every wa
 
 <AccordionGroup>
 
-<Accordion title="webrain_guide">
-Agent decision guide: browser selection (real Chrome vs obscura vs lightpanda vs fetch_http), how to handle Cloudflare/CAPTCHA/Turnstile challenges (check the `challenge` field after webrain_navigate; persistent profile + real Chrome + session via webrain_session(op=login)), and the extraction tool matrix. Call FIRST when unsure which webrain tool/browser to use.
+<Accordion title="guide">
+Agent decision guide: browser selection (real Chrome vs obscura vs lightpanda vs fetch_http), how to handle Cloudflare/CAPTCHA/Turnstile challenges (check the `challenge` field after navigate; persistent profile + real Chrome + session via session(op=login)), and the extraction tool matrix. Call FIRST when unsure which webrain tool/browser to use.
 
 It answers **progressively**: with no `topic` you get the tool list plus an index of every section; `topic="extraction"` (or any section name — case-insensitive substring) returns just that section; `topic="all"` returns the whole guide. That keeps the "I'm not sure what to do" call at ~800 tokens instead of ~2.7K.
 
@@ -105,7 +112,7 @@ webrain skills                          # list what is installed
 can be read.
 </Accordion>
 
-<Accordion title="webrain_navigate">
+<Accordion title="navigate">
 Navigate to a URL and return page state (title, visible text, interactive elements, deduped same-origin `links`) plus a `challenge` field (`cloudflare_challenge` | `blocked` | `captcha`) when the page is gated. Use `links` for one-call crawl / internal-link discovery. If `challenge` is set, see the Agent Decision Guide for the real-Chrome bypass.
 
 The reply also carries `caps()`: `engine`, `version`, and tri-state `layout`, `screenshots`, `parallel_tabs_supported`, `pdf`, `a11y`, `trusted_input` and `geo_emulation` flags. `null` means “not proven on this connection” — never a guessed `false`; a Chrome-shaped endpoint is reported `unknown` because obscura mimics it.
@@ -130,7 +137,7 @@ Just-in-time page context: viewport/page size, scroll position, pixels/pages abo
 </Accordion>
 
 <Accordion title="webrain_a11y">
-Accessibility-tree snapshot: `[{role, name, value, css_path}]`. Read-only — understand structure, then interact via `webrain_navigate`/`webrain_snapshot` element indices. Filters: `role`, `filter` (substring on name OR value OR css_path), `max_nodes`.
+Accessibility-tree snapshot: `[{role, name, value, css_path}]`. Read-only — understand structure, then interact via `navigate`/`webrain_snapshot` element indices. Filters: `role`, `filter` (substring on name OR value OR css_path), `max_nodes`.
 
 ARIA cheat-sheet: combobox (dropdown), option (menu item), tab, radio (segmented control), textbox, button. If `role=<x>` returns `[]`, drop the role filter and `filter` on the label text.
 </Accordion>
@@ -147,7 +154,7 @@ Semantic-tree text snapshot of the current page: `role "name"` lines for the LLM
 Return captured page errors/warnings (uncaught errors + unhandled rejections) since the last call. Injects a listener on first call.
 </Accordion>
 
-<Accordion title="webrain_network">
+<Accordion title="network">
 The page's **own HTTP traffic** — every request the app makes, including the XHR/fetch
 that carries the data a rendered page may never show. This is the path for a JS app
 whose content arrives after mount: log the requests, then read the one that has it.
@@ -164,7 +171,7 @@ whose content arrives after mount: log the requests, then read the one that has 
   reads back fine.
 - `op=requests` re-reads the buffer; `op=clear` empties it. **The arm stays on after
   `log`**, so the sequence that matters for a search UI — `log`, then a click through
-  `webrain_interact`, then `op=requests` — reads one continuous buffer.
+  `interact`, then `op=requests` — reads one continuous buffer.
 - `op=har` exports the same rows as **HAR 1.2** for a tool that speaks HAR (DevTools
   import, a proxy replay, a test fixture). Headers and cookies are events this server
   does not subscribe to, so they are HAR's own *unknown* values (`[]` with
@@ -242,7 +249,7 @@ Annotated viewport screenshot: overlays numbered red boxes on interactive elemen
 <AccordionGroup>
 
 <Accordion title="webrain_click">
-Click an interactive element by its index (from `webrain_navigate` elements list).
+Click an interactive element by its index (from `navigate` elements list).
 
 ```json
 { "index": 3 }
@@ -335,7 +342,7 @@ press, dwell, trace an eased path with the button held, settle on the target,
 release — all via CDP Input events. Built for slider/drag CAPTCHAs ("slide to
 unlock", GeeTest, DataDome, AWS WAF) and it works across cross-origin iframes
 where synthetic JS events are ignored. Get coords from a screenshot
-(`webrain_observe what=screenshot`) or `webrain_page_info`.
+(`observe what=screenshot`) or `webrain_page_info`.
 
 `ms` sets how long the handle is held **before** the movement starts (default
 150). A zero-length drag (`x1==x2`, `y1==y2`) with `ms` is therefore a
@@ -433,8 +440,8 @@ Full composed page text including Shadow DOM (crawl4ai flatten_shadow_dom). Web-
 
 <AccordionGroup>
 
-<Accordion title="webrain_batch">
-Batch over many URLs using concurrent tabs. `op`: `fetch` (read text) | `markdown` (full page as Markdown) | `extract` (CSS schema: base_selector+fields, in a browser tab) | `scrape` (the **same** schema over plain HTTP — no tab, no render; the batch twin of `webrain_scrape`, and the cheap choice for N static pages) | `read` (the batch twin of `webrain read` — HTTP markdown negotiation, `.md` retry and the nearest `llms.txt` per URL, no tab; `data.source` says `markdown` / `text` / `html`) | `autoschema` (propose base selectors per URL — the step that produces a `base_selector` for `extract`, same in-page heuristic as `webrain_extract{mode:"autoschema"}`, `min_occurrences` default 3) | `interact` (async JS interaction, then optional extract) | `eval` (run JS in each tab) | `screenshot` (save PNGs to `dir`). PDFs are `webrain_pdf`; `op=pdf` used to be advertised here and never dispatched, so it silently returned an empty fetch row.
+<Accordion title="batch">
+Batch over many URLs using concurrent tabs. `op`: `fetch` (read text) | `markdown` (full page as Markdown) | `extract` (CSS schema: base_selector+fields, in a browser tab) | `scrape` (the **same** schema over plain HTTP — no tab, no render; the batch twin of `scrape`, and the cheap choice for N static pages) | `read` (the batch twin of `webrain read` — HTTP markdown negotiation, `.md` retry and the nearest `llms.txt` per URL, no tab; `data.source` says `markdown` / `text` / `html`) | `autoschema` (propose base selectors per URL — the step that produces a `base_selector` for `extract`, same in-page heuristic as `extract{mode:"autoschema"}`, `min_occurrences` default 3) | `interact` (async JS interaction, then optional extract) | `eval` (run JS in each tab) | `screenshot` (save PNGs to `dir`). PDFs are `pdf`; `op=pdf` used to be advertised here and never dispatched, so it silently returned an empty fetch row.
 
 ```json
 {
@@ -469,7 +476,7 @@ Every reply ends with `stats`, and the concurrency numbers are **measured, not a
 | `backends_connected` / `suggested_concurrency` | CDP backends that did connect, and the K the surviving backends can sustain |
 | `ms_total` / `ms_wall` | summed per-URL time vs the wall clock — far apart means real parallelism |
 
-A browser that refuses new targets is **not** an error: `webrain_batch` attaches the page that browser already has and runs the queue there, so `single_target: true, effective_concurrency: 1` with `ok: total` is a pass (guest Chrome measured 8 URLs in 5.65 s vs 1.46 s on a real Chrome with `concurrency: 4`). Guest Chrome is for SERP + CAPTCHA, not batch — see the [agent decision guide](../guides/agent-decision-guide.mdx).
+A browser that refuses new targets is **not** an error: `batch` attaches the page that browser already has and runs the queue there, so `single_target: true, effective_concurrency: 1` with `ok: total` is a pass (guest Chrome measured 8 URLs in 5.65 s vs 1.46 s on a real Chrome with `concurrency: 4`). Guest Chrome is for SERP + CAPTCHA, not batch — see the [agent decision guide](../guides/agent-decision-guide.mdx).
 </Accordion>
 
 <Accordion title="webrain_spider">
@@ -509,22 +516,22 @@ No-browser HTTP fetch: GET a URL, return `{url, status, text}`. No browser proce
 
 <AccordionGroup>
 
-<Accordion title="webrain_search">
-Search the web and navigate to the results page. `duckduckgo` is HTML-lite and scrape-friendly (default); `google` and `bing` return plain HTML via HTTP; `brave` returns an SPA shell — use `webrain_navigate` to Brave's URL instead for real results.
+<Accordion title="search">
+Search the web and navigate to the results page. `duckduckgo` is HTML-lite and scrape-friendly (default); `google` and `bing` return plain HTML via HTTP; `brave` returns an SPA shell — use `navigate` to Brave's URL instead for real results.
 
 ```json
 { "q": "product reviews", "engine": "duckduckgo" }
 ```
 </Accordion>
 
-<Accordion title="webrain_serp">
+<Accordion title="serp">
 Structured search results as **typed JSON** (`position`/`title`/`url`/`domain`/`snippet`) — a SERP API any LLM can call. `duckduckgo` (default) / `bing` are plain HTML over the pooled no-browser HTTP agent; `google` is JS-gated over HTTP so it uses the browser path — `webrain serp --engine google` auto-launches a persistent-profile Chrome (headed by default, `--headless` for headless) and drives homepage → consent (trusted two-phase click) → humanized typing → trusted click; `brave` uses its keyed API when `BRAVE_API_KEY` is set (no browser needed — 20/page, page-indexed `offset`), otherwise it renders in the connected CDP engine; `auto` fetches its HTTP engines concurrently and **fuses** every engine's list with Reciprocal Rank Fusion (`Σ 1/(60+rank)`) instead of concatenating it in arrival order, then caps at two rows per host; `engines: ["google","brave","yahoo"]` runs a caller's own set at once — HTTP on the pooled agent, browser engines each in their own tab — and fuses it the same way. A walled `baidu`/`yandex` (SmartCaptcha / security check) is retried in a browser — the attached engine, else a guest launch — before any fallback answers from another engine, so a captcha solved in your own profile is the session the query uses.
 
 Built-in: provider fallback (`fallback`), URL dedupe, pagination (`page`), safe (`safe`) + region (`region` — an **en-US market is pinned when unset**, because a GeoIP'd IP otherwise serves localized garbage), `request_id` + `ms`, retry with backoff (`retries`), and a **multi-page merge** so `limit` > ~10 is honored wherever engines paginate.
 
 **Proxy:** `proxy` routes the HTTP engines through an HTTP(S)/SOCKS proxy (e.g. `http://user:pass@host:port`) and bakes `--proxy-server` into the google auto-launch. Bing/Google GeoIP-lock flagged/rotating IPs and ignore market params, so a clean-IP proxy is the reliable way to get correct, larger result sets. An attached CDP engine keeps whatever proxy it started with.
 
-**CAPTCHA walls:** detected, never solved automatically. `webrain_navigate` reports `challenge` (`cloudflare_challenge` · `captcha` · `blocked`) so the agent stops instead of extracting a challenge page; passing one needs real Chrome + a persistent profile + an interactive `webrain login`.
+**CAPTCHA walls:** detected, never solved automatically. `navigate` reports `challenge` (`cloudflare_challenge` · `captcha` · `blocked`) so the agent stops instead of extracting a challenge page; passing one needs real Chrome + a persistent profile + an interactive `webrain login`.
 
 **Brave API:** set `BRAVE_API_KEY` and `engine=brave` goes through `api.search.brave.com` — typed JSON, 20 results per page, no browser at all; `auto` engages it for `limit > 20` while still short, before any browser render.
 
@@ -558,12 +565,12 @@ Also on the CLI: `webrain serp "query" [--engine …] [--limit N] [--page N] [--
 | Where | How | Covers |
 |---|---|---|
 | **launch** (process-wide) | `webrain launch <svc> <profile> [url] --proxy URL` | every browser tool on that CDP endpoint |
-| **session** (browser context) | `webrain_session{op:"open", session_id, proxy}` | every browser tool routed to that `session_id` — **real Chrome only** |
-| **per call** (HTTP) | `proxy` on `webrain_serp` · `webrain_search` · `webrain_scrape` · `webrain_download` · `webrain_crawl{mode:"sitemap"\|"validate"}` | that one request |
+| **session** (browser context) | `session{op:"open", session_id, proxy}` | every browser tool routed to that `session_id` — **real Chrome only** |
+| **per call** (HTTP) | `proxy` on `serp` · `search` · `scrape` · `download` · `crawl{mode:"sitemap"\|"validate"}` | that one request |
 
 An explicit `proxy` always wins over `WEBRAIN_PROXIES`; the pool is only the fallback, and it is **process-global** — never share it between tenants. A browser tab's exit is fixed when its browser or context is created, so "change proxy on a live browser" means re-opening the `session_id` with a different `proxy` (new context + tab, same Chrome process) — not mutating the existing one. A new context is a **fresh profile**: `keep_identity:true` copies cookies only, so an SPA that keeps its token in localStorage/IndexedDB still logs out. Where an IP change is a fraud signal (banks, Google, Stripe), pin one exit per profile and relaunch with the same `<service>/<profile>` — the on-disk profile keeps the identity, and `--proxy-server` is the guaranteed path on every engine.
 
-**Real-browser fan-out: rotate lanes, not requests.** A browser's document, XHR, WebSocket, fonts, and images share one network stack, so there is no per-request proxy switch inside a page. Launch one browser process per exit (Chrome `--proxy-server`, obscura `WEBRAIN_OBSCURA_PROXY`, Lightpanda `WEBRAIN_LIGHTPANDA_PROXY`) and pass those endpoints to `webrain_batch` as `cdp_urls`: `url[i]` goes to backend `i % n`, so different URLs use different exits. `webrain proxy-lanes` prints that plan from `WEBRAIN_PROXIES` without launching anything. Repeating the same endpoint adds connections to one browser, **not** another IP. Tabs on one backend share its proxy, cookies, and profile, so use `per_backend_concurrency:1` for identity-bound lanes and group a domain's URLs onto one lane rather than blindly round-robining them. The HTTP pool's dead-exit cooldown does not apply to browser processes; retire a lane on 407/reset/repeated connect errors, not on a target 403 alone. Lightpanda's upstream `--http-proxy` is supported (optional `WEBRAIN_LIGHTPANDA_PROXY_BEARER_TOKEN`); if the proxy flag is refused, launch fails rather than falling back to a direct connection. Full recipe and anti-patterns: [`skills/webrain/references/proxies.md`](../../skills/webrain/references/proxies.md).
+**Real-browser fan-out: rotate lanes, not requests.** A browser's document, XHR, WebSocket, fonts, and images share one network stack, so there is no per-request proxy switch inside a page. Launch one browser process per exit (Chrome `--proxy-server`, obscura `WEBRAIN_OBSCURA_PROXY`, Lightpanda `WEBRAIN_LIGHTPANDA_PROXY`) and pass those endpoints to `batch` as `cdp_urls`: `url[i]` goes to backend `i % n`, so different URLs use different exits. `webrain proxy-lanes` prints that plan from `WEBRAIN_PROXIES` without launching anything. Repeating the same endpoint adds connections to one browser, **not** another IP. Tabs on one backend share its proxy, cookies, and profile, so use `per_backend_concurrency:1` for identity-bound lanes and group a domain's URLs onto one lane rather than blindly round-robining them. The HTTP pool's dead-exit cooldown does not apply to browser processes; retire a lane on 407/reset/repeated connect errors, not on a target 403 alone. Lightpanda's upstream `--http-proxy` is supported (optional `WEBRAIN_LIGHTPANDA_PROXY_BEARER_TOKEN`); if the proxy flag is refused, launch fails rather than falling back to a direct connection. Full recipe and anti-patterns: [`skills/webrain/references/proxies.md`](../../skills/webrain/references/proxies.md).
 
 **Default (google) = warm persistent profile + session** — the real bypass path (see `skills/webrain/references/challenges.md`): the auto-launched Chrome stays alive on `9222` between runs, accumulating consent/session cookies until it becomes a *trusted* Google profile. `--fresh` opts OUT of the warm session: it always launches a **brand-new profile + cookies** on a free port, so the consent modal always renders and is always dismissed before the humanized flow — use it when you want deterministic consent (e.g. a suspect/stale profile). `--hold` keeps the launched Chrome open after the search so you can watch it (press Enter to close). `--pipe` (with `--fresh`) launches that Chrome via `--remote-debugging-pipe` (NO open debugging port — the open port is the automation fingerprint Google walls on `/sorry`; note Chrome's pipe CDP is broken on Windows, works on Linux/macOS). `--stealth` opts IN to the launch-flag stealth (`--disable-blink-features=AutomationControlled`); the default is a plain launch + CDP-level masking (patchright/browsemind's recommended combo). All google human-like actions are trusted CDP input (`Input.dispatchMouseEvent`/`Input.dispatchKeyEvent`), never JS-driven.
 </Accordion>
@@ -586,7 +593,7 @@ Capture the current page as vision tiles, embed each via `EMBED_URL` (OpenAI-com
 Embed a text query and return the cosine top-k stored tile ids from a vision index — semantic page retrieval. `tag`, `query`, `k` (5).
 </Accordion>
 
-<Accordion title="webrain_vision (op=ask)">
+<Accordion title="vision (op=ask)">
 Screenshot a viewport / clip region and ask a vision LLM an arbitrary prompt (captchas, visual QA). Provider chain is **cloud-first**: `OPENROUTER_API_KEY` (Qwen3.6-27B) → `OPENAI_API_KEY` → `FIREWORKS_API_KEY` → `GROQ_API_KEY` → bundled local Qwen3-VL-2B (`webrain install vision`) — a 27B cloud model reads captcha tiles the local 2B misreads, and a flaky provider fails over to the next.
 
 - `clip` `x,y,w,h` (default: full viewport), optional `scale` (2-3× upscale for small tiles; the answer's coords divide by `scale` to get viewport px).
@@ -594,11 +601,11 @@ Screenshot a viewport / clip region and ask a vision LLM an arbitrary prompt (ca
 - Note: Qwen3 dumps a long `<think>` that truncates multi-image answers in tool results and misreads distorted text — for text/assemble puzzles read each tile as its OWN single-image `op=ask`.
 </Accordion>
 
-<Accordion title="webrain_eval_in_frame">
+<Accordion title="eval_in_frame">
 Run JS inside a specific cross-origin iframe (matched by `url_contains` src substring) via a CDP **isolated world** — the only way to read exact geometry inside reCAPTCHA/hCaptcha/Turnstile/2captcha challenge frames (grid tile rects, verify button, shared sprite data-URLs) that `webrain_eval` cannot reach. Returns the expression's JSON value (string results need parsing). Same-origin iframes can be reached with plain `webrain_eval` via `contentDocument`. See `workflows/captcha-solve.md` for the exact puzzle-geometry expressions.
 </Accordion>
 
-<Accordion title="webrain_watch">
+<Accordion title="watch">
 Watch any video (URL or local file): timestamped transcript (yt-dlp captions → local whisper-cli → cloud Whisper API) + frame file paths, no browser needed. `detail` `transcript`/`efficient`/`balanced`; batch `sources[]` in parallel. `vision:true` sends up to 3 sampled frames to a vision LLM (Groq `qwen3.6-27b` → OpenAI `gpt-4o-mini` → **local Qwen3-VL-2B** when no key) and returns text captions + a fused visual summary in `vision`. First run: `webrain install watch` (mono bundle) + `webrain install vision` for the local hero.
 </Accordion>
 
@@ -608,7 +615,7 @@ Watch any video (URL or local file): timestamped transcript (yt-dlp captions →
 
 <AccordionGroup>
 
-<Accordion title="webrain_pdf">
+<Accordion title="pdf">
 Save the current page as PDF (base64-encoded).
 </Accordion>
 
@@ -617,14 +624,14 @@ Convert a PDF to Markdown (pure Rust on lopdf). Returns page count, `pdf_type` (
 </Accordion>
 
 <Accordion title="webrain_pdf_render">
-Render PDF pages as base64 PNGs — the vision-model alternative to text extraction (bypasses font encoding issues). Optional `tile_size` splits each page into square tiles; every entry carries `page`, `x`, `y`, `w`, `h`. **Requires a `--features pdfium` build** *and* `pdfium.dll` / `libpdfium.so` on `PATH`. Prebuilt binaries ship without pdfium, so `op=render` errors there — use `op=extract` for text and tables, `op=images` for embedded figures, or open the PDF in Chrome and `webrain_observe` `what=screenshot` for a raster.
+Render PDF pages as base64 PNGs — the vision-model alternative to text extraction (bypasses font encoding issues). Optional `tile_size` splits each page into square tiles; every entry carries `page`, `x`, `y`, `w`, `h`. **Requires a `--features pdfium` build** *and* `pdfium.dll` / `libpdfium.so` on `PATH`. Prebuilt binaries ship without pdfium, so `op=render` errors there — use `op=extract` for text and tables, `op=images` for embedded figures, or open the PDF in Chrome and `observe` `what=screenshot` for a raster.
 </Accordion>
 
 <Accordion title="webrain_pdf_images">
 Extract embedded images/figures from a PDF as base64 PNGs — zero system deps. Handles DCTDecode (JPEG) and FlateDecode. Skips JPEG2000/CCITT/JBIG2 (use `webrain_pdf_render` for those). Works in the default build.
 </Accordion>
 
-<Accordion title="webrain_download">
+<Accordion title="download">
 Download single or many files/video/audio. `engine` `http` (plain streaming, optional `filter_extension`) or `ytdlp` (HLS/DASH/.m3u8, playlists, age/cookie-bound media — full yt-dlp passthrough via `args`).
 
 ```json
@@ -665,7 +672,7 @@ returned (`scope: null`) — it can hold other sites' tokens, so scope it when y
 </Accordion>
 
 <Accordion title="webrain_setcookies">
-Import cookies into the session backend for cross-browser auth. MUST be followed by `webrain_batch` WITHOUT `cdp_urls` so set + batch share one connection.
+Import cookies into the session backend for cross-browser auth. MUST be followed by `batch` WITHOUT `cdp_urls` so set + batch share one connection.
 The reply's `accepted` is how many of the sent cookies the jar actually holds (name + domain), while `readback` is the
 whole jar; `rejected` names the cookies Chrome will drop and why (`SameSite=None` without `Secure`, expired, missing
 name). Neither count proves authentication — confirm with an authenticated endpoint (200 vs 403).
@@ -680,7 +687,7 @@ Import auth state from `<profiles_dir>/<service>/<profile>/state.json` into the 
 </Accordion>
 
 <Accordion title="webrain_open_session">
-Create a named browser session pool. Direct `webrain_batch`/`webrain_navigate` calls to it via `session_id` — use different sessions to isolate tasks or browsers (e.g. one per CDP_URL for parallel subagents).
+Create a named browser session pool. Direct `batch`/`navigate` calls to it via `session_id` — use different sessions to isolate tasks or browsers (e.g. one per CDP_URL for parallel subagents).
 </Accordion>
 
 <Accordion title="webrain_close_session">

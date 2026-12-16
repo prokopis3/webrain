@@ -111,14 +111,14 @@ Full per-client walkthroughs: [Claude](/mcp/claude) · [Cursor](/mcp/cursor) ·
 [GitHub Copilot](/mcp/copilot) · [MCP Server](/mcp/server).
 
 Restart the client, then **verify the server is live**: ask the LLM to call
-`webrain_guide` - it returns the browser/challenge/extraction decision guide.
+`guide` - it returns the browser/challenge/extraction decision guide.
 
 Then ask the LLM something like:
 
 > Scrape all product titles + prices from URL X
 
-The model calls `webrain_navigate` → `webrain_extract` (mode=autoschema) →
-`webrain_extract` (mode=schema) and returns structured data. No selectors on
+The model calls `navigate` → `extract` (mode=autoschema) →
+`extract` (mode=schema) and returns structured data. No selectors on
 your part.
 
 ## Drive it by hand instead?

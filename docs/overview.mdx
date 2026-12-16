@@ -33,10 +33,10 @@ it directly.
 
 ## What you can do with it
 
-- **Scrape at scale** — `webrain_batch` pagination + `webrain_crawl` (spider)
-  with auto-throttle and checkpoint/resume; `webrain_crawl` (sitemap / scan)
+- **Scrape at scale** — `batch` pagination + `crawl` (spider)
+  with auto-throttle and checkpoint/resume; `crawl` (sitemap / scan)
   to map a site first.
-- **Structured data without hand-written selectors** — `webrain_extract`
+- **Structured data without hand-written selectors** — `extract`
   (autoschema) probes the DOM, then schema / regex / table modes read
   container-level structure.
 - **Stealth login** — real-Chrome profiles with an encrypted local credential
@@ -44,10 +44,10 @@ it directly.
 - **Get past challenges** — reads the `challenge` field on every navigate and
   uses real Chrome, persistent profiles, and authenticated sessions for protected
   pages; interactive challenges may still require a human.
-- **See the page** — `webrain_observe` (a11y / semantic / state), plus vision
+- **See the page** — `observe` (a11y / semantic / state), plus vision
   tiles (screenshot → vector store) for tables and charts.
-- **Read anything** — `webrain_pdf` (extract + render), JSON-LD, media, plus
-  `webrain_scrape` for static pages: one HTTP GET, no browser process.
+- **Read anything** — `pdf` (extract + render), JSON-LD, media, plus
+  `scrape` for static pages: one HTTP GET, no browser process.
 - **Or run the loop yourself** — `webrain chat "<prompt>"` runs one Copilot
   agent turn with these tools attached and your own model key (BYOK: seven
   provider rows or any OpenAI-compatible endpoint, including a keyless local

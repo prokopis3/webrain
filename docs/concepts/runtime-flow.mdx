@@ -67,8 +67,8 @@ Two transports, one dispatcher:
 Every message funnels into **`handle_rpc()`** (lib.rs:51-608). It routes
 `initialize` / notifications / `tools/list` / `tools/call`, and intercepts a
 handful of tools **before** the CDP backend is touched because they need no
-browser: `webrain_guide`, `webrain_scrape` (fetch_http), `webrain_search`,
-`webrain_download`, `webrain_pdf` (render / images ops). The consolidated
+browser: `guide`, `scrape` (fetch_http), `search`,
+`download`, `pdf` (render / images ops). The consolidated
 19-tool surface (`observe`/`interact`/`extract`/`crawl`/`session`/…) is folded
 to these executors up front by `tools::map_surface()`.
 
@@ -88,10 +88,10 @@ to these executors up front by `tools::map_surface()`.
 
 ## Tool execution pipeline
 
-A browser tool call (e.g. `webrain_navigate`) resolves like this:
+A browser tool call (e.g. `navigate`) resolves like this:
 
 ```text
-tools/call webrain_navigate
+tools/call navigate
   → call_tool()                  webrain-mcp/src/tools.rs
   → CdpBackend::ensure_page_attached()   (attach WS + stealth hardening)
   → BrowserBackend::navigate(url)        webrain-core/src/browser.rs (trait)
@@ -104,9 +104,9 @@ Shared behavior lives in the **`BrowserBackend` trait**
 (`webrain-core/src/browser.rs`) — every engine path implements the same
 navigate/eval/click/screenshot/a11y surface, so tools never care which browser
 is underneath. Extraction and crawling tools bypass the browser entirely:
-`webrain_extract` (schema / regex / table / autoschema / bm25 modes) runs
-**in-page JS, zero-LLM**, and `webrain_scrape` / `webrain_search` /
-`webrain_crawl` (sitemap mode) are pure HTTP.
+`extract` (schema / regex / table / autoschema / bm25 modes) runs
+**in-page JS, zero-LLM**, and `scrape` / `search` /
+`crawl` (sitemap mode) are pure HTTP.
 
 ## Browser & engine orchestration
 
@@ -143,9 +143,9 @@ Sessions pool browsers per `session_id` for parallel subagent isolation.
   the login JS, then polls `has_session` / `gate_up` — TOTP auto-fill via the
   vault seed, a `waiting_for_human: true` reply on a 2FA gate, and a 15s
   timeout with a clear message (login.rs:96).
-- **Challenges**: `webrain_navigate` returns a `challenge` field on every
+- **Challenges**: `navigate` returns a `challenge` field on every
   call. When it is non-null, only **real Chrome** can pass it — start Chrome on a
-  persistent profile (`webrain launch` / `webrain_session(op=login)`, vault +
+  persistent profile (`webrain launch` / `session(op=login)`, vault +
   TOTP) and re-attach via the shared CDP session.
 
 ## Operational boundaries & failure points
@@ -157,7 +157,7 @@ Sessions pool browsers per `session_id` for parallel subagent isolation.
 | Engine install | `install.rs` | *"shared library"* / spawn failure → `webrain install` or missing Linux libs |
 | Stealth / challenge | `login.rs` + `launch.rs` + `backends/cdp.rs` (native) | `waiting_for_human:true` → interactive gate, human needed |
 | Login / vault | `login.rs` + `vault.rs` | `no session cookie after 15s` → check creds; 0 cookies on a logged-in browser → restart killed the session |
-| Extraction | `engines.rs` | 0 items → verify the page isn't a block page, re-run `webrain_extract` (mode=autoschema) |
+| Extraction | `engines.rs` | 0 items → verify the page isn't a block page, re-run `extract` (mode=autoschema) |
 
 ## Relevant source files
 

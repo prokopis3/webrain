@@ -12,7 +12,7 @@ classifies tiles the local 2B misreads (it echoes templates / lists every
 tile) — set ANY cloud key for accurate solving; local is the offline fallback.
 
 ## Prereqs
-- Real Chrome on CDP: `webrain_session(op=open, cdp_url="http://127.0.0.1:9222")`.
+- Real Chrome on CDP: `session(op=open, cdp_url="http://127.0.0.1:9222")`.
 - Vision backend: one of `OPENROUTER_API_KEY` / `OPENAI_API_KEY` /
   `FIREWORKS_API_KEY` / `GROQ_API_KEY`, or `webrain install vision` (local).
 - **Paid solver key — opt-in, two entry points.** `CAPSOLVER_API_KEY` or
@@ -21,7 +21,7 @@ tile) — set ANY cloud key for accurate solving; local is the offline fallback.
   wins when both are set, because it is cheaper and faster per solve.
   `2CAPTCHA_API_KEY` is **not** read — a name starting with a digit cannot be
   exported in a POSIX shell, so it would only ever work on Windows.
-  Reach it with `webrain_session(op="captcha", sitekey=…, page_url=…)`
+  Reach it with `session(op="captcha", sitekey=…, page_url=…)`
   (MCP) or `webrain captcha --sitekey <sk> --url <page>` (CLI); optional
   `data_s` / `--data-s` for enterprise, optional proxy (`--proxy` on the CLI is
   the same exit the page loads through). Both return **the token only** —
@@ -63,13 +63,13 @@ hCaptcha / Turnstile). Claim it first:
    iframe[src*="challenges.cloudflare"]`).
 2. The checkbox is a ~28px box at the iframe's **top-left**, offset ≈
    `(x+27, y+37)` — NOT the center (center is the label text).
-3. Trusted click: `webrain_interact click_coords x y` (webrain sends
+3. Trusted click: `interact click_coords x y` (webrain sends
    `mouseMoved` first so the widget registers it).
 4. Wait 3-4s → token (Step 0) or the challenge popup opens.
 
 > **OOPIF check — do this before Step 2.**
 > 1. **Current builds handle it:** call
->    `webrain_eval_in_frame {url_contains, js, pick:"largest"}` — the CDP backend
+>    `eval_in_frame {url_contains, js, pick:"largest"}` — the CDP backend
 >    attaches to the out-of-process iframe target itself, and `largest` picks the
 >    challenge frame (~520×570) over its checkbox (~302×76). A non-null `result`
 >    means you are done with this step.
@@ -83,7 +83,7 @@ hCaptcha / Turnstile). Claim it first:
 
 ## Step 2 — Interpret the challenge with vision (ONE scaled shot)
 
-> **Cloud vision is a data disclosure — get approval first.** `webrain_vision
+> **Cloud vision is a data disclosure — get approval first.** `vision
 > op=ask` prefers a configured cloud provider, which sends the captured image off
 > this machine; a browser screenshot can contain identifying or sensitive page
 > context (accounts, messages, personal data). A configured API key is not
@@ -91,9 +91,9 @@ hCaptcha / Turnstile). Claim it first:
 > and prefer the local model — or a tightly clipped puzzle-only region — when the
 > page holds anything private.
 
-`webrain_vision op=ask` on the puzzle frame rect (clip x,y,w,h) **with
+`vision op=ask` on the puzzle frame rect (clip x,y,w,h) **with
 `scale: 2`** (see Step 3 for why 2, not 3). Ask for the ACTION + NUMBERS:Clip coords are **viewport** coords — the same space as
-`webrain_interact click_coords` and `getBoundingClientRect()`. Webrain adds the
+`interact click_coords` and `getBoundingClientRect()`. Webrain adds the
 scroll offset itself, so a scrolled page needs no manual `+scrollY` (passing
 document coords instead lands the clip `scrollY` too high and the model answers
 confidently about nav text).
@@ -108,7 +108,7 @@ hallucinates coordinates (it invented a 477px image size in a live run).
 
 ## Step 3 — Act by type
 ### CHECKBOX
-`webrain_interact click_coords(center)`; poll token (Step 0).
+`interact click_coords(center)`; poll token (Step 0).
 
 ### GRID (select all squares with X)
 1. **One batched, upscaled call (the tuned payload):** `op=ask` with the
@@ -129,12 +129,12 @@ Reply ONLY: OBJECT: <object> | 1:YES | 2:NO | ... | 9:NO"
      batches of ≤3 tiles.
 2. **Click coordinates come from GEOMETRY, not the model's pixels.** Read the
    exact grid + verify rects from inside the frame with
-   `webrain_eval_in_frame {url_contains, js, pick:"largest"}` (in-process and
+   `eval_in_frame {url_contains, js, pick:"largest"}` (in-process and
    OOPIF frames alike on current builds). If it returns `null`, the frame is a
    cross-origin OOPIF the target list did not match: use its own target
    WebSocket per `references/oopif-websocket.md` (Input there is iframe-local):
 ```
-webrain_eval_in_frame { url_contains: "bframe", js: <puzzle-geometry JS below> }
+eval_in_frame { url_contains: "bframe", js: <puzzle-geometry JS below> }
 ```
 ```js
 (function(){ var out={target:'',tiles:[],verify:null};
@@ -154,7 +154,7 @@ return JSON.stringify(out); })()
    `webrain_eval` on `iframe[src*="bframe"]`) to each tile/verify rect, then
    center = x + w/2, y + h/2. Fallback (no iframe match): grid top = first
    photo row below the header, cells fill the frame ~120-135px; ±10px is fine.
-3. **Click matches in PARALLEL** — fire `webrain_interact click_coords` for
+3. **Click matches in PARALLEL** — fire `interact click_coords` for
    every matching tile in one message (beats expiry).
 4. Verify: locate the submit button — reCAPTCHA = solid blue band in the
    puzzle's bottom strip (live run: ~x408-507 / y552-593), or isolated-world
@@ -185,7 +185,7 @@ to the reference. The chars are CSS `background-image` data-URLs in a
 ### DRAG / SLIDER (drag the piece / slide to the gap)
 1. Locate the draggable handle and the drop target: `op=ask` ("handle center
    and target center as (x,y)") or the isolated-world DOM probe.
-2. Trusted drag: `webrain_interact drag x1 y1 x2 y2` — CDP press at the
+2. Trusted drag: `interact drag x1 y1 x2 y2` — CDP press at the
    handle, move with the button held to the target, release. Crosses
    cross-origin iframes like clicks.
 3. **Verify the piece actually landed** — the feedback is visual, not a token:
@@ -196,7 +196,7 @@ to the reference. The chars are CSS `background-image` data-URLs in a
 
 ### MOTION ("where are the dots coming from", moving targets)
 The answer is a DIRECTION, not a place — a single screenshot cannot show it.
-1. **Burst in one call:** `webrain_observe what=pixel frames=3 gap_ms=420
+1. **Burst in one call:** `observe what=pixel frames=3 gap_ms=420
    clip=[x,y,w,h] clip_space="viewport"` — the tile engine writes one PNG per
    frame, so no external crop or CDP helper is needed.
 2. Read the burst as a time series (vision, or diff consecutive frames): the
@@ -206,7 +206,7 @@ The answer is a DIRECTION, not a place — a single screenshot cannot show it.
 
 ### GRID-PATTERN (drag the icon into the cell that breaks the pattern)
 The cells repeat a pattern with ONE anomaly; the drop target is that cell. Read
-the cells' rects with `webrain_eval_in_frame {url_contains:"hcaptcha",
+the cells' rects with `eval_in_frame {url_contains:"hcaptcha",
 pick:"largest"}`, pick the anomalous cell from vision, then one trusted drag
 from the icon to its center — and run the DRAG verify step (button →
 `Verify`, fresh clip shot) before submitting.
@@ -215,7 +215,7 @@ from the icon to its center — and run the DRAG verify step (button →
 No tiles: click each sample point INSIDE the asked region — clicks are
 additive, order carries no meaning — then press `Next`/`Verify`. After the
 first click the widget usually paints its own markers; re-read the frame with
-`webrain_eval_in_frame` to get exact centers instead of estimating them.
+`eval_in_frame` to get exact centers instead of estimating them.
 
 ### SLIDER-MATCH ("drag the slider to match the curve")
 
@@ -243,7 +243,7 @@ Fast procedure:
 1. `webrain_eval` on the canvases: the pale band = `R>150,G>140,B>120,|R-B|<60`
    per column mean-y; the dark target arc = luminance sum `<175` per column
    mean-y (the pale band's grey outline is ~450+, so it stays out of the mask).
-2. `webrain_interact action=drag x1 y1 x2 y2 ms=…` — press the handle centre
+2. `interact action=drag x1 y1 x2 y2 ms=…` — press the handle centre
    (315,579), one straight eased drag to the computed x, release. A straight
    drag is correct here; do not paint a path.
 3. If you must measure mid-drag (old build without `hold`): press, move, read
@@ -265,7 +265,7 @@ JSON.stringify({x: r.x|0, y: r.y|0, w: r.width|0, h: r.height|0});
 Then every capture is this shape:
 
 ```
-webrain_observe {
+observe {
   what: "pixel",
   clip: [x, y, w, h], clip_space: "viewport",
   format: "webp",
@@ -300,7 +300,7 @@ vision or by a human.
 > the local `main` source but NOT in the shipped 0.23.0 binary (verified by
 > string-scanning the exe: 0 occurrences each; `drag`, `click_coords`, `hover`
 > are present). On 0.23.0, `action=drag_path` fails with a misleading
-> `Unknown tool: webrain_interact`. Use `action=drag` for straight slider work,
+> `Unknown tool: interact`. Use `action=drag` for straight slider work,
 > or build from source for path-trace / press-and-hold.
 
 ### CURVE / DRAW-THE-LINE ("draw the curve", path-trace)
@@ -315,7 +315,7 @@ The widget asks for **one continuous stroke** over a ribbon/curve (Baidu's
 resets the trace), and JS-dispatched events are ignored — `isTrusted` is not
 forgeable. A straight two-point `drag` reads as a scribble on a curved guide.
 
-1. Read the ribbon from ONE puzzle tile — `webrain_observe what=pixel
+1. Read the ribbon from ONE puzzle tile — `observe what=pixel
    clip=<canvas rect> clip_space="viewport" format="webp" tiles_dir=…` (Capture
    rule above), never the whole page.
 2. Find the two caps. The **pale/white cap is `points[0]`**; the far end (the
@@ -327,7 +327,7 @@ forgeable. A straight two-point `drag` reads as a scribble on a curved guide.
    side → bottom → other side → far cap, ~12-26 points, a few px wide. Do not
    close it into a ring, and do not sort the mask by angle around the centroid —
    an angle-sorted ring *looks* right, registers, and fails.
-4. One press-and-paint stroke: `webrain_interact action=drag_path
+4. One press-and-paint stroke: `interact action=drag_path
    points=[[x,y],…] ms=150-250` — one press at `points[0]`, interpolated with
    the button held, one release at the end.
 5. "Verifying…" means REGISTERED, not accepted — a rejected stroke shows it too.
@@ -361,12 +361,12 @@ Do what the vision says: type an answer, click a control, wait. Poll token.
 ## Anti-patterns
 - **Treating every challenge as checkbox/grid** — vision interprets the TYPE
   first (Step 2); drag/slider challenges need the trusted drag action
-  (`webrain_interact drag`), not clicks.
+  (`interact drag`), not clicks.
 - **Asking the model for raw pixel coordinates** — ask for NUMBERS (row-major
   tiles) or explicit handle/target coords; raw (x,y) estimates are unreliable.
-- **Never use `webrain_batch` for the clicks** — its `interact` is JS-only
+- **Never use `batch` for the clicks** — its `interact` is JS-only
   (`eval_session`), so it CANNOT trusted-click the cross-origin widget; use
-  `webrain_interact click_coords` (or the iframe target's own WebSocket for an
+  `interact click_coords` (or the iframe target's own WebSocket for an
   OOPIF) after reading exact geometry.
 - **Treating `eval_in_frame => null` as "no iframe"** — first retry once with
   `pick:"largest"` (current builds attach to the OOPIF target themselves); if it
@@ -376,14 +376,14 @@ Do what the vision says: type an answer, click a control, wait. Poll token.
   reliably cross it.
 - **Mixing coordinate spaces** — the reference's table is the contract:
   *iframe-local* (`Input.*` on the iframe target; DOM rects read there),
-  *page viewport* (`getBoundingClientRect`, `webrain_interact click_coords`),
+  *page viewport* (`getBoundingClientRect`, `interact click_coords`),
   *document* (`full_page` screenshots, `observe clip_space:"document"`). Off by
   `scrollY` is the classic failure: in a live run `scrollY` moved 307 → 90 and
   the stale y hit the password field.
 - **Reusing screenshot coordinates across a scroll/reload** — re-read `scrollY`
   and `getBoundingClientRect()` immediately before every click; never mix
   full-page/document coords with viewport coords.
-- **Trusting `webrain_vision op=index` to identify puzzle tiles** — index tiles
+- **Trusting `vision op=index` to identify puzzle tiles** — index tiles
   the whole PAGE (misaligned + slow); use `op=ask` on the puzzle frame.
 - **Cropping/classifying tiny raw tiles** — a ~100px crop is too small for the
   2B model (it misread a bicycle tile in a real run). One-shot the whole frame
@@ -395,7 +395,7 @@ Do what the vision says: type an answer, click a control, wait. Poll token.
   the challenge expire mid-flow.
 - **Loops without rounds** — bound the loop; report timeout, don't spin.
 - **Blind trust in vision** — if verify fails repeatedly, the model may be
-  misclassifying; re-read exact geometry with `webrain_eval_in_frame`, re-ask
+  misclassifying; re-read exact geometry with `eval_in_frame`, re-ask
   `op=ask` with fresh tiles, or use a stronger vision model.
 - **Trusting the model's raw (x,y) pixel estimates** — it hallucinates sizes
   (invented a 477px image in a live run); ask for tile NUMBERS, map to centers

@@ -10,15 +10,15 @@ and many tool calls?*
 
 ## Preserve, don't recreate
 
-- Use ONE persistent profile per account (`webrain_session(op=login)`).
-- Keep the session open across pages (`webrain_session(op=open)` → navigate →
+- Use ONE persistent profile per account (`session(op=login)`).
+- Keep the session open across pages (`session(op=open)` → navigate →
   navigate → … → close).
 - Never discard a working profile/session — that is how you end up re-solving
   challenges.
 
 ## Authenticate once
 
-1. `webrain launch <service> <profile> <url>` (or `webrain_session(op=login)`).
+1. `webrain launch <service> <profile> <url>` (or `session(op=login)`).
 2. Log in (native login, vault + TOTP) or let the human complete a 2FA/approval
    gate in the headed browser.
 3. The profile now carries the session.
@@ -26,12 +26,12 @@ and many tool calls?*
 ## Reuse it
 
 - Re-attach the authenticated Chrome: `CDP_URL=http://127.0.0.1:9222` (or
-  `webrain_session(op=open, cdp_url=...)`).
+  `session(op=open, cdp_url=...)`).
 - Every subsequent navigate/extract shares the session.
 
 ## Transfer to another engine
 
-Export cookies on the live browser (`webrain_session(op=cookies)`), import on the
+Export cookies on the live browser (`session(op=cookies)`), import on the
 target connection (`op=setcookies`), then batch on that same connection. Or use
 `op=save_state` / `op=restore_state` for portable cookies + localStorage.
 

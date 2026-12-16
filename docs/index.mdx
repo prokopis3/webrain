@@ -51,7 +51,7 @@ main/scripts/install.sh | bash</code></div>
         </div>
         <div className="agent-prompt">
           <span>Or let your agent install it.</span>
-          <button className="agent-prompt-btn" onClick={(e)=>{const t="Install webrain from https://docs.webrayn.dev/installation, add webrain mcp to my MCP client config, and verify with webrain doctor. Then call webrain_navigate and webrain_extract on https://example.com.";if(navigator.clipboard){navigator.clipboard.writeText(t).then(()=>{const b=e.currentTarget;b.classList.add('copied');b.textContent='Copied';setTimeout(()=>{b.classList.remove('copied');b.textContent='Copy setup prompt';},1600);});}}}>Copy setup prompt</button>
+          <button className="agent-prompt-btn" onClick={(e)=>{const t="Install webrain from https://docs.webrayn.dev/installation, add webrain mcp to my MCP client config, and verify with webrain doctor. Then call navigate and extract on https://example.com.";if(navigator.clipboard){navigator.clipboard.writeText(t).then(()=>{const b=e.currentTarget;b.classList.add('copied');b.textContent='Copied';setTimeout(()=>{b.classList.remove('copied');b.textContent='Copy setup prompt';},1600);});}}}>Copy setup prompt</button>
         </div>
       </div>
       <div className="hero-visual">
@@ -283,11 +283,11 @@ main/scripts/install.sh | bash</code></div>
         <div className="session-body term-body">
           <div className="term-line" data-kind="cmd"><span className="term-prompt">❯</span><code data-cmd="webrain mcp">webrain mcp</code></div>
           <div className="term-line" data-kind="out"><span className="term-prompt" style={{ color: 'var(--faint)' }}>→</span><span className="term-out">✓ MCP server ready · <b>19 tools</b></span></div>
-          <div className="term-line" data-kind="cmd"><span className="term-prompt">❯</span><code data-cmd="webrain_navigate shop.example.com">webrain_navigate shop.example.com</code></div>
+          <div className="term-line" data-kind="cmd"><span className="term-prompt">❯</span><code data-cmd="navigate shop.example.com">navigate shop.example.com</code></div>
           <div className="term-line" data-kind="out"><span className="term-prompt" style={{ color: 'var(--faint)' }}>→</span><span className="term-out"><b>0 challenges</b> · 24 product cards detected</span></div>
-          <div className="term-line" data-kind="cmd"><span className="term-prompt">❯</span><code data-cmd="webrain_extract mode=autoschema">webrain_extract mode=autoschema</code></div>
+          <div className="term-line" data-kind="cmd"><span className="term-prompt">❯</span><code data-cmd="extract mode=autoschema">extract mode=autoschema</code></div>
           <div className="term-line" data-kind="out"><span className="term-prompt" style={{ color: 'var(--faint)' }}>→</span><span className="term-out">schema: &#123;title, price, url&#125; · <b>42 rows</b></span></div>
-          <div className="term-line" data-kind="cmd"><span className="term-prompt">❯</span>`webrain_batch --op fetch · 12 urls`</div>
+          <div className="term-line" data-kind="cmd"><span className="term-prompt">❯</span>`batch --op fetch · 12 urls`</div>
           <div className="term-line" data-kind="out"><span className="term-prompt" style={{ color: 'var(--faint)' }}>→</span><span className="term-out">12 pages · 2.1s · <b>189 items</b></span></div>
         </div>
       </div>
@@ -321,7 +321,7 @@ main/scripts/install.sh | bash</code></div>
         <div className="proof-stat"><b>17</b><span>tool calls · ~46K tokens</span></div>
         <div className="proof-stat is-zero"><b>0</b><span>tokens with zero-LLM extraction</span></div>
       </div>
-      <p className="proven-note">Measured 26 Nov 2026. Reproduce it on any site: <code>webrain_extract · mode=autoschema</code> → <code>mode=schema</code>. <a href="#proof">The two runs behind these numbers</a> · <a href="/comparisons/performance">Performance benchmarks</a></p>
+      <p className="proven-note">Measured 26 Nov 2026. Reproduce it on any site: <code>extract · mode=autoschema</code> → <code>mode=schema</code>. <a href="#proof">The two runs behind these numbers</a> · <a href="/comparisons/performance">Performance benchmarks</a></p>
     </div>
   </div>
 
@@ -355,10 +355,10 @@ main/scripts/install.sh | bash</code></div>
           <div className="try-console" aria-live="off">
             <div className="try-lines">
               <div className="try-line try-ask"><span className="term-prompt">❯</span><span className="try-type">“scrape product prices from shop.example.com”</span></div>
-              <div className="try-line"><span className="term-prompt">❯</span><code>webrain_navigate</code><span className="try-ok">→ ok · 0 challenges</span></div>
-              <div className="try-line"><span className="term-prompt">❯</span><code>webrain_observe · what=state</code><span className="try-ok">→ 24 product cards detected</span></div>
-              <div className="try-line"><span className="term-prompt">❯</span><code>webrain_extract · mode=autoschema</code><span className="try-ok">→ schema</span></div>
-              <div className="try-line"><span className="term-prompt">❯</span><code>webrain_extract · mode=schema</code><span className="try-ok">→ 42 rows</span></div>
+              <div className="try-line"><span className="term-prompt">❯</span><code>navigate</code><span className="try-ok">→ ok · 0 challenges</span></div>
+              <div className="try-line"><span className="term-prompt">❯</span><code>observe · what=state</code><span className="try-ok">→ 24 product cards detected</span></div>
+              <div className="try-line"><span className="term-prompt">❯</span><code>extract · mode=autoschema</code><span className="try-ok">→ schema</span></div>
+              <div className="try-line"><span className="term-prompt">❯</span><code>extract · mode=schema</code><span className="try-ok">→ 42 rows</span></div>
             </div>
             <div className="try-card">
               <div className="try-card-head"><span>result.json</span><span className="try-card-tag">42 items</span></div>
@@ -606,14 +606,14 @@ main/scripts/install.sh | bash</code></div>
         </div>
         <p className="proven-note">Same store, same 407 products, measured 26 Nov 2026. The extraction engine does the work with no LLM in the loop: zero tokens, zero cost per row.</p>
       </div>
-      <p className="proven-note">Reproduce the zero-LLM claim on any site: <code>webrain_extract · mode=autoschema</code> → <code>mode=schema</code>. No LLM, no tokens.</p>
+      <p className="proven-note">Reproduce the zero-LLM claim on any site: <code>extract · mode=autoschema</code> → <code>mode=schema</code>. No LLM, no tokens.</p>
       <div className="proof-media">
         <div className="proof-media-term">
-          <img src="/images/landing/run-proof.gif" alt="Recorded terminal: webrain doctor reports the engines, ports, vault and MCP server, then webrain tool webrain_navigate loads example.com and returns status ok with challenge null" width="960" height="540" />
+          <img src="/images/landing/run-proof.gif" alt="Recorded terminal: webrain doctor reports the engines, ports, vault and MCP server, then webrain tool navigate loads example.com and returns status ok with challenge null" width="960" height="540" />
         </div>
         <div className="proof-media-copy">
           <h3>A real terminal, not a mock.</h3>
-          <p>Recorded on this machine: <code>webrain doctor</code> reports the engines, CDP ports, vault and MCP server, then <code>webrain tool webrain_navigate</code> loads a page and returns its elements with <code>challenge: null</code>.</p>
+          <p>Recorded on this machine: <code>webrain doctor</code> reports the engines, CDP ports, vault and MCP server, then <code>webrain tool navigate</code> loads a page and returns its elements with <code>challenge: null</code>.</p>
           <p className="proven-note">Every tool runs from the shell without a model or a client — the same JSON the MCP surface returns.</p>
         </div>
       </div>
@@ -631,7 +631,7 @@ main/scripts/install.sh | bash</code></div>
           <div className="core">
             <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="5" cy="5" r="1.4" /><circle cx="19" cy="5" r="1.4" /><circle cx="5" cy="19" r="1.4" /><circle cx="19" cy="19" r="1.4" /><path d="M6.4 5h11.2M5 6.4v11.2M19 6.4v11.2M6.4 19h11.2" /></svg></span>Plan a drone build</h3>
             <p>Multi-source research: serp discovery → one batch over 6 build guides + firmware repos → a synthesized parts-and-code plan.</p>
-            <div className="cap-tags"><span className="tool-chip">2× webrain_serp</span><span className="tool-chip">6 sources · one batch</span><span className="tool-chip">1m43s</span><span className="tool-chip">DeepSeek V4 Flash</span></div>
+            <div className="cap-tags"><span className="tool-chip">2× serp</span><span className="tool-chip">6 sources · one batch</span><span className="tool-chip">1m43s</span><span className="tool-chip">DeepSeek V4 Flash</span></div>
             <p>Output → <b>12-part list</b> · $500-650, <b>Betaflight / INAV / ArduPilot</b> + STM32 KiCad repo</p>
           </div>
         </div>
@@ -658,7 +658,7 @@ main/scripts/install.sh | bash</code></div>
             <div className="serp-cap"><code>proxy + keyed providers</code><span>route engines through HTTP(S)/SOCKS proxies; a Brave key and serpapi add browser-free providers</span></div>
             <div className="serp-cap"><code>request_id + retry</code><span>correlate every call, retry with backoff</span></div>
           </div>
-          <p className="proven-note">One MCP tool and one CLI command: <a href="/reference/tools">webrain_serp</a> and <a href="/reference/cli">webrain serp</a>.</p>
+          <p className="proven-note">One MCP tool and one CLI command: <a href="/reference/tools">serp</a> and <a href="/reference/cli">webrain serp</a>.</p>
         </div>
         <div className="serp-term term">
           <div className="term-bar">
@@ -669,7 +669,7 @@ main/scripts/install.sh | bash</code></div>
           <div className="serp-term-body term-body">
             <div className="serp-lines">
               <div className="term-line serp-ask"><span className="term-prompt">❯</span><span>“tokio rust” · engine=duckduckgo · limit=5</span></div>
-              <div className="term-line"><span className="term-prompt">❯</span><code>webrain_serp · engine=duckduckgo</code></div>
+              <div className="term-line"><span className="term-prompt">❯</span><code>serp · engine=duckduckgo</code></div>
               <div className="term-line"><span className="term-ok">✓</span><span>duckduckgo · plain HTTP · no browser</span></div>
               <div className="term-line"><span className="term-ok">✓</span><span>deduped · 5 unique results · 0.9s</span><span className="serp-cursor" /></div>
             </div>
@@ -764,14 +764,14 @@ main/scripts/install.sh | bash</code></div>
         <p>No selectors, no wrappers. The model reads the page, reads the <code>challenge</code> field, and dispatches to the right tool. These pairings come from the agent guide.</p>
       </div>
       <div className="ussay">
-        <a className="ussay-row" href="/guides/agent-decision-guide"><span className="ussay-tool">webrain_navigate</span><span className="ussay-arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span><span className="ussay-prompt">“Go to example.com, tell me what's there”</span></a>
-        <a className="ussay-row" href="/guides/agent-decision-guide"><span className="ussay-tool">webrain_observe</span><span className="ussay-arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span><span className="ussay-prompt">“What's on this page?”</span></a>
-        <a className="ussay-row" href="/guides/agent-decision-guide"><span className="ussay-tool">webrain_interact</span><span className="ussay-arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span><span className="ussay-prompt">“Click Sign in and type the email”</span></a>
-        <a className="ussay-row" href="/guides/agent-decision-guide"><span className="ussay-tool">webrain_extract</span><span className="ussay-arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span><span className="ussay-prompt">“Extract prices as JSON”</span></a>
-        <a className="ussay-row" href="/guides/agent-decision-guide"><span className="ussay-tool">webrain_crawl</span><span className="ussay-arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span><span className="ussay-prompt">“Crawl the whole docs site”</span></a>
-        <a className="ussay-row" href="/guides/agent-decision-guide"><span className="ussay-tool">webrain_batch</span><span className="ussay-arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span><span className="ussay-prompt">“Scrape these 50 URLs”</span></a>
-        <a className="ussay-row" href="/guides/agent-decision-guide"><span className="ussay-tool">webrain_watch</span><span className="ussay-arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span><span className="ussay-prompt">“Get a transcript and frames of this video”</span></a>
-        <a className="ussay-row" href="/guides/agent-decision-guide"><span className="ussay-tool">webrain_session</span><span className="ussay-arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span><span className="ussay-prompt">“Log in and keep the session”</span></a>
+        <a className="ussay-row" href="/guides/agent-decision-guide"><span className="ussay-tool">navigate</span><span className="ussay-arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span><span className="ussay-prompt">“Go to example.com, tell me what's there”</span></a>
+        <a className="ussay-row" href="/guides/agent-decision-guide"><span className="ussay-tool">observe</span><span className="ussay-arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span><span className="ussay-prompt">“What's on this page?”</span></a>
+        <a className="ussay-row" href="/guides/agent-decision-guide"><span className="ussay-tool">interact</span><span className="ussay-arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span><span className="ussay-prompt">“Click Sign in and type the email”</span></a>
+        <a className="ussay-row" href="/guides/agent-decision-guide"><span className="ussay-tool">extract</span><span className="ussay-arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span><span className="ussay-prompt">“Extract prices as JSON”</span></a>
+        <a className="ussay-row" href="/guides/agent-decision-guide"><span className="ussay-tool">crawl</span><span className="ussay-arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span><span className="ussay-prompt">“Crawl the whole docs site”</span></a>
+        <a className="ussay-row" href="/guides/agent-decision-guide"><span className="ussay-tool">batch</span><span className="ussay-arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span><span className="ussay-prompt">“Scrape these 50 URLs”</span></a>
+        <a className="ussay-row" href="/guides/agent-decision-guide"><span className="ussay-tool">watch</span><span className="ussay-arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span><span className="ussay-prompt">“Get a transcript and frames of this video”</span></a>
+        <a className="ussay-row" href="/guides/agent-decision-guide"><span className="ussay-tool">session</span><span className="ussay-arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span><span className="ussay-prompt">“Log in and keep the session”</span></a>
       </div>
     </div>
   </div>
@@ -901,7 +901,7 @@ webrain mcp --http 8765    # or HTTP on loopback
 
 ```bash
 webrain tool
-webrain tool webrain_navigate url=https://example.com
+webrain tool navigate url=https://example.com
 ```
 
         </div>

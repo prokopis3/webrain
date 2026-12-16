@@ -27,12 +27,12 @@ HTTP-only crawler already cover your workload.
 Both tools crawled the **same 40 URLs**, from the sitemap of
 `https://scrapling.readthedocs.io/en/latest/`, both headless Chromium, both
 producing markdown, both given **6 concurrent lanes**. webrain was called the way a
-client calls it: `webrain_batch` over the **MCP HTTP transport**
+client calls it: `batch` over the **MCP HTTP transport**
 (`webrain mcp --http 9223`), not through the CLI shortcut.
 
 | | pages | wall (all repeats) | median | ok | markdown out |
 |---|---|---:|---:|---:|---:|
-| **webrain 0.22**, `webrain_batch` over MCP HTTP, 6 tabs on one Chrome | 40 | **5.59 / 11.30 / 11.76 s** | 11.30 s | 40/40 | 2.77 MB |
+| **webrain 0.22**, `batch` over MCP HTTP, 6 tabs on one Chrome | 40 | **5.59 / 11.30 / 11.76 s** | 11.30 s | 40/40 | 2.77 MB |
 | **Crawl4AI 0.9.6**, `arun_many` default dispatcher (`max_session_permit=10`) | 40 | **21.49 / 28.90 s** | 21.49 s | 40/40 | 2.64 MB |
 | **Crawl4AI 0.9.6**, `SemaphoreDispatcher(6)` | 40 | **18.02 / 18.10 / 18.50 s** | 18.10 s | 40/40 | 2.64 MB |
 
@@ -64,7 +64,7 @@ webrain mcp --http 9223
 ```
 
 ```jsonc
-// POST http://127.0.0.1:9223/mcp  ->  tools/call "webrain_batch"
+// POST http://127.0.0.1:9223/mcp  ->  tools/call "batch"
 {"op":"markdown","urls":[…40…],"concurrency":6,
  "disable_resources":true,"block_trackers":true}
 ```
@@ -102,9 +102,9 @@ list.
 ### What would close the gap
 
 - **`CacheMode.ENABLED`** on repeat runs makes Crawl4AI near-instant; webrain's
-  equivalent is `cache_dir` + `cache_ttl_secs` on `webrain_crawl`.
+  equivalent is `cache_dir` + `cache_ttl_secs` on `crawl`.
 - **Crawl4AI's HTTP-only crawler** skips Playwright entirely for static HTML, much
-  like `webrain_batch {"op":"read"}`.
+  like `batch {"op":"read"}`.
 - **More lanes**: 6 is a choice on both sides, though this origin throttles past it.
 
 

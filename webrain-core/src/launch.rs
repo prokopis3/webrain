@@ -192,7 +192,7 @@ pub(crate) fn reject_browser_proxy_auth(proxy: &str) -> anyhow::Result<()> {
         && (!u.username().is_empty() || u.password().is_some())
     {
         anyhow::bail!(
-            "browser proxy {proxy:?} carries credentials, which Chrome's --proxy-server does not support; use an unauthenticated exit, a per-request HTTP proxy (webrain_scrape/serp), or a proxy-auth extension"
+            "browser proxy {proxy:?} carries credentials, which Chrome's --proxy-server does not support; use an unauthenticated exit, a per-request HTTP proxy (scrape/serp), or a proxy-auth extension"
         );
     }
     Ok(())

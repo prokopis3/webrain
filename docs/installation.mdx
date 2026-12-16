@@ -105,7 +105,7 @@ webrain install
 
 <Note>
   Prebuilt binaries — install script, Homebrew, Scoop, `cargo install` — are
-  built **with** `--features pdfium`, so `webrain_pdf` `op=render` (PDF pages →
+  built **with** `--features pdfium`, so `pdf` `op=render` (PDF pages →
   PNG tiles for vision) is available in every release. The library is bound at
   runtime, so fetch it once:
 
@@ -134,7 +134,7 @@ cargo build --release --bin webrain --features pdfium   # what the release build
 cargo build for `webrain chat`. `cargo install webrain` passes no features, so a
 from-source install there is the plain binary.
 
-Add `--features pdfium` to that `cargo build` if you need `webrain_pdf`
+Add `--features pdfium` to that `cargo build` if you need `pdf`
 `op=render` (`cargo install webrain` does not pass features). Then
 `webrain install pdfium` — it downloads the bblanchon/pdfium-binaries build for
 this OS/arch into the engine cache, which is loaded at runtime rather than linked
@@ -236,8 +236,8 @@ needs no install: start it yourself and point `CDP_URL` at it (see
 installs, any OS):
 
 ```bash
-webrain install watch    # ffmpeg+ffprobe, yt-dlp, whisper-cli + GGUF model — powers webrain_watch
-webrain install vision   # llama-server + the default local vision model — powers watch --vision + webrain_vision
+webrain install watch    # ffmpeg+ffprobe, yt-dlp, whisper-cli + GGUF model — powers watch
+webrain install vision   # llama-server + the default local vision model — powers watch --vision + vision
 ```
 
 `install vision` takes exactly one model id (`--model <id>` or the bare

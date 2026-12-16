@@ -64,73 +64,73 @@ fn semantic_tree_text(nodes: &Value) -> String {
 pub const AGENT_GUIDE: &str = r#"webrain — agent decision guide (call this first when unsure how to proceed)
 
 19 TOOLS — match the request to a boundary (FULL product list; this server advertises only the WEBRAIN_MCP_TOOLS subset):
-  webrain_navigate   go to a URL (THE entry point; read `challenge` every time)
-  webrain_observe    read the CURRENT page (what: state|a11y|semantic|html|images|
-                     assets|console|flatten|fit|clean|screenshot|pixel|page_info|
-                     annotate|media) — assets = every link internal+external+
-                     non-http scheme, images incl. CSS background-image, video
-                     sources+embeds, in one pass
-  webrain_network    the page's OWN HTTP traffic (op: log|requests|request|clear) —
-                     log captures every request the app makes; request <id> returns
-                     that response body, which is how a JS app with no visible data
-                     gets scraped
-  webrain_interact   drive the page (action: click|click_coords|type|press|scroll|
-                     nav|tab|select|hover|check|dialog|wait|upload|dismiss_overlays|
-                     add_init_script)
-  webrain_extract    structured data from the page (mode: schema|regex|jsonld|table|
-                     autoschema|bm25)
-  webrain_scrape     fast no-browser GET of one URL (static pages only)
-  webrain_batch      same op across many URLs in parallel tabs (op: fetch|markdown|
-                     extract|scrape|read|interact|eval|assets|screenshot) + cdp_urls
-                     per-proxy fan-out. scrape = the CSS schema over plain HTTP,
-                     no tab; read = `webrain read` for N URLs; extract = same
-                     schema in a browser tab
-  webrain_crawl      site traversal (mode: spider|sitemap|scan|validate).
-                     spider: the frontier dedupes on path + sorted query (anchor
-                     ignored, `#/` route kept) so facet permutations are ONE
-                     page; `delay_ms` is per HOST and is a gap between starts
-                     (500 = 2 req/s each); `dedupe_pages` is OFF by default —
-                     set true to collapse pages with identical visible text and
-                     read `duplicates`, but leave it false when every facet or
-                     pagination row must come back.
-  webrain_search     web search (duckduckgo|google|bing|brave)
-  webrain_serp       STRUCTURED SERP JSON (position/title/url/domain/snippet) — any
-                     engine; duckduckgo|bing|auto are pure HTTP (no browser),
-                     google|brave render in the connected CDP engine (auto-launched
-                     guest Chrome); relevance-filtered + deduped + paginated + falls back
-  webrain_pdf        pdf work (op: page|extract|render|images) — extract takes a
-                     path or http(s) URL (paths[] batches); render = PNG tiles and
-                     needs a --features pdfium build + pdfium.dll/libpdfium.so on PATH
-  webrain_download   files/media (engine: http|ytdlp)
-  webrain_watch      video → transcript + frames
-  webrain_session    browser/auth/session state (op: open|close|list|cookies|
-                     setcookies|save_state|restore_state|profiles|login|close_launch)
-  webrain_vision     screenshot-tile vision index (op: index|retrieve)
-  webrain_eval       arbitrary JS (the escape hatch)
-  webrain_eval_in_frame  run JS inside a cross-origin iframe (isolated world) →
-                     exact reCAPTCHA/hCaptcha grid + verify geometry
-  webrain_stats      host health (load, memory, browser process count) — separates
-                     "the page is slow" from "the machine is out of memory"
-  webrain_guide      this guide
+  navigate       go to a URL (THE entry point; read `challenge` every time)
+  observe        read the CURRENT page (what: state|a11y|semantic|html|images|
+                 assets|console|flatten|fit|clean|screenshot|pixel|page_info|
+                 annotate|media) — assets = every link internal+external+
+                 non-http scheme, images incl. CSS background-image, video
+                 sources+embeds, in one pass
+  network        the page's OWN HTTP traffic (op: log|requests|request|clear) —
+                 log captures every request the app makes; request <id> returns
+                 that response body, which is how a JS app with no visible data
+                 gets scraped
+  interact       drive the page (action: click|click_coords|type|press|scroll|
+                 nav|tab|select|hover|check|dialog|wait|upload|dismiss_overlays|
+                 add_init_script)
+  extract        structured data from the page (mode: schema|regex|jsonld|table|
+                 autoschema|bm25)
+  scrape         fast no-browser GET of one URL (static pages only)
+  batch          same op across many URLs in parallel tabs (op: fetch|markdown|
+                 extract|scrape|read|interact|eval|assets|screenshot) + cdp_urls
+                 per-proxy fan-out. scrape = the CSS schema over plain HTTP,
+                 no tab; read = `webrain read` for N URLs; extract = same
+                 schema in a browser tab
+  crawl          site traversal (mode: spider|sitemap|scan|validate).
+                 spider: the frontier dedupes on path + sorted query (anchor
+                 ignored, `#/` route kept) so facet permutations are ONE
+                 page; `delay_ms` is per HOST and is a gap between starts
+                 (500 = 2 req/s each); `dedupe_pages` is OFF by default —
+                 set true to collapse pages with identical visible text and
+                 read `duplicates`, but leave it false when every facet or
+                 pagination row must come back.
+  search         web search (duckduckgo|google|bing|brave)
+  serp           STRUCTURED SERP JSON (position/title/url/domain/snippet) — any
+                 engine; duckduckgo|bing|auto are pure HTTP (no browser),
+                 google|brave render in the connected CDP engine (auto-launched
+                 guest Chrome); relevance-filtered + deduped + paginated + falls back
+  pdf            pdf work (op: page|extract|render|images) — extract takes a
+                 path or http(s) URL (paths[] batches); render = PNG tiles and
+                 needs a --features pdfium build + pdfium.dll/libpdfium.so on PATH
+  download       files/media (engine: http|ytdlp)
+  watch          video → transcript + frames
+  session        browser/auth/session state (op: open|close|list|cookies|
+                 setcookies|save_state|restore_state|profiles|login|close_launch)
+  vision         screenshot-tile vision index (op: index|retrieve)
+  eval           arbitrary JS (the escape hatch)
+  eval_in_frame  run JS inside a cross-origin iframe (isolated world) →
+                 exact reCAPTCHA/hCaptcha grid + verify geometry
+  stats          host health (load, memory, browser process count) — separates
+                 "the page is slow" from "the machine is out of memory"
+  guide      this guide
 
 BROWSER / PROFILE / SESSION / CHALLENGE MODEL
 - Browser identity, profile, and session are EXECUTION STATE. Never treat a
   browser as disposable. Protected navigation starts with a persistent profile +
   real Chrome + a session — never an anonymous first attempt.
-- webrain_navigate returns a `challenge` field — read it on EVERY navigate.
+- navigate returns a `challenge` field — read it on EVERY navigate.
 - challenge == null -> page OK, go extract.
 - challenge != null (cloudflare_challenge | blocked | captcha) -> page is gated:
     * obscura / lightpanda CANNOT pass interactive challenges (the challenge JS
       crashes).
     * FIX — start real Chrome with a persistent profile + session (native):
-        webrain_session(op=profiles)                        # list vault profiles
-        webrain_session(op=open, cdp_url="http://127.0.0.1:9222")
-        webrain_session(op=login, service, profile, url)    # vault + TOTP login
+        session(op=profiles)                        # list vault profiles
+        session(op=open, cdp_url="http://127.0.0.1:9222")
+        session(op=login, service, profile, url)    # vault + TOTP login
       or from the CLI: `webrain launch <service> <profile> <url>` then
       `webrain login <service> <profile>`. The profile persists — RE-USE it for
       subsequent navigations so cookies/session survive. Never discard a working
       profile/session after a challenge.
-    * OR re-attach an already-authenticated Chrome: webrain_session(op=open,
+    * OR re-attach an already-authenticated Chrome: session(op=open,
       cdp_url=...) at its port, then re-navigate — the session is shared.
     * Interactive Turnstile/hCaptcha the native path can't claim need a human in
       the headed browser (2FA/approval gates return waiting_for_human:true).
@@ -152,7 +152,7 @@ BROWSER / PROFILE / SESSION / CHALLENGE MODEL
 - A COOKIE BRIDGE IS PER-CONNECTION. `setcookies` fills the jar of the connection
   that wrote it: a CLI `webrain setcookies --port N` and the MCP session are two
   different jars, so the page bounces to /login while the shell HTML still answers
-  200. Import on the session that will navigate (`webrain_session(op=setcookies,
+  200. Import on the session that will navigate (`session(op=setcookies,
   session_id=X)` then navigate with session_id=X) and VERIFY with an authenticated
   endpoint (200 vs 403) — `readback: N` only describes the writer's jar. MEASURED
   2026-11-21, serper.dev on obscura :9224: 8 cookies set on one connection, a fresh
@@ -180,7 +180,7 @@ BROWSER / PROFILE / SESSION / CHALLENGE MODEL
   `-32000 "Failed to open new tab - no browser is open"` (Browse-as-Guest has no
   Browser in Chrome's BrowserList), while `--incognito` accepts both
   `createTarget` and `createBrowserContext`, so the old serial-tab caveat is gone.
-  It is still not an engine: bulk `webrain_batch` / `webrain_crawl` belong on real
+  It is still not an engine: bulk `batch` / `crawl` belong on real
   Chrome, obscura or lightpanda — a queue in the clearance profile is how the
   clearance gets burned.
 - obscura will NEVER pass an INTERACTIVE Turnstile/Cloudflare challenge — upstream
@@ -196,7 +196,7 @@ BROWSER / PROFILE / SESSION / CHALLENGE MODEL
 - Never report success on a challenge/login/consent page — verify the target
   content before returning results.
 - Need screenshots/rendering? Real Chrome. Fast no-challenge scraping? obscura.
-  Static HTML, no JS/auth? webrain_scrape.
+  Static HTML, no JS/auth? scrape.
 
 RENDERED BUT NOT INTERACTIVE (hydration — check BEFORE calling a page frozen)
 A page can return status ok + challenge null + the right title and still never
@@ -237,10 +237,10 @@ the state is still worth choosing:
 EXTRACTION MATRIX
 - structured list, schema known    -> extract(mode=schema, base_selector, fields)
 - schema unknown                   -> extract(mode=autoschema) + eval, then mode=schema
-- paginated pages 1..N / many URLs -> webrain_batch(op=extract, urls, base_selector, fields)
+- paginated pages 1..N / many URLs -> batch(op=extract, urls, base_selector, fields)
 - URLs unknown (discover pages)    -> eval: links whose path = current + '/<N>'
                                       + next/prev labels (NO hardcoded classes), derive
-                                      range, then webrain_batch
+                                      range, then batch
 - whole site                       -> crawl(mode=spider, seed_url)
 - whole site, one template repeated -> crawl(mode=spider, dedupe_pages=true)
                                       → one page per template + `duplicates`
@@ -248,8 +248,8 @@ EXTRACTION MATRIX
 - JSON-LD / microdata              -> extract(mode=jsonld)
 - tables                           -> extract(mode=table)
 - infinite scroll / load-more      -> crawl(mode=scan) then extract; or interact(scroll)
-- search                           -> webrain_search (navigate to results page)
-- typed SERP results                -> webrain_serp (structured JSON; engine:
+- search                           -> search (navigate to results page)
+- typed SERP results                -> serp (structured JSON; engine:
                                       duckduckgo|bing|google|brave|yahoo|baidu|yandex|auto.
                                       duckduckgo/bing/yahoo/baidu/yandex answer over plain
                                       HTTP with no browser; yahoo needs the client cookie
@@ -260,12 +260,12 @@ EXTRACTION MATRIX
                                       merges ddg+bing then tops up from baidu/yandex/yahoo —
                                       yahoo last, it is the one that pages deep)
 - relevance filter                 -> extract(mode=bm25)
-- PDF (path or URL)                -> webrain_pdf(op=extract, path|paths[]) — text + pipe
+- PDF (path or URL)                -> pdf(op=extract, path|paths[]) — text + pipe
                                       tables + layout flags, no browser, ~5 s for 9 pages.
                                       Text first, always: it is ~50x faster than pixels.
-- PDF figures, as files            -> webrain_pdf(op=images, path, dir) — native-size PNGs,
+- PDF figures, as files            -> pdf(op=images, path, dir) — native-size PNGs,
                                       nested Form XObjects included, paths in the reply
-- PDF pages as pixels             -> webrain_pdf(op=render, path, pages[], dpi:150, dir) —
+- PDF pages as pixels             -> pdf(op=render, path, pages[], dpi:150, dir) —
                                       needs pdfium: `webrain install pdfium` once
 - read the pixels                 -> vision(op=ask, images:[<paths from the two calls
                                       above>], prompt) — files are read from disk, no tab
@@ -273,7 +273,7 @@ EXTRACTION MATRIX
                                       (pages_needing_vision / _with_raster_images /
                                       _with_captions); ask vision to DESCRIBE a figure or
                                       read a table, never to transcribe a whole page
-- watch a video (URL or local file)-> webrain_watch(url) — timestamped transcript
+- watch a video (URL or local file)-> watch(url) — timestamped transcript
                                       (yt-dlp captions -> local whisper-cli -> Whisper
                                       STT API) + frame file paths; the LLM reads frames
                                       + transcript to summarize. First run:
@@ -281,11 +281,11 @@ EXTRACTION MATRIX
                                       whisper-cli + a GGUF model (no PATH installs).
 
 FROM-SCRATCH DISCOVERY (schema + urls unknown)
-  1. webrain_navigate(seed) — read `links` (same-origin) + `challenge`
+  1. navigate(seed) — read `links` (same-origin) + `challenge`
   2. derive urls from `links` (pagination/next via eval) -> max page -> urls
   3. extract(mode=autoschema) -> container selector
   4. eval -> descendant tags/classes + samples -> fields
-  5. webrain_batch(op=extract, urls, base_selector, fields, concurrency=8) -> aggregate
+  5. batch(op=extract, urls, base_selector, fields, concurrency=8) -> aggregate
      (read the parsed `data` array — no need to parse `text`)
   6. done(summary="Extracted N items across M pages")
 
@@ -293,7 +293,7 @@ LOAD-MORE / INFINITE-SCROLL SHORTCUT (fastest path)
   These pages almost always back the button/observer with a plain JSON/HTML
   endpoint (scrapingcourse uses /ajax/products?offset=N). Find it in the page's
   own script via eval (grep '/ajax/' in script tags), then
-  webrain_batch(op=extract, urls=[...offset=0,10,20...], base_selector, fields)
+  batch(op=extract, urls=[...offset=0,10,20...], base_selector, fields)
   directly — one call, no interaction, no scroll. Dedupe overlapping offset
   windows by url/name if the endpoint returns a sliding window.
 
@@ -306,10 +306,10 @@ RULES
   URL that can't be downloaded; og:video/og:image carry the real CDN file.
 - Never guess selectors/browsers from memory — discover via autoschema/eval and
   read the `challenge` field on every navigate.
-- webrain_batch(op=extract) returns each result's products as a parsed `data`
+- batch(op=extract) returns each result's products as a parsed `data`
   array (single-page extract_json shape) — read `data`, don't parse `text`.
 - eval does NOT reliably await async JS on obscura (returns null). For async
-  work use webrain_batch(op=interact, ...) — its interaction runs in a session
+  work use batch(op=interact, ...) — its interaction runs in a session
   where awaits resolve.
 - interact(action=tab): new(url) | switch(id) | close(id) | list. Use tabs to
   isolate parallel scrapes or pre-load login sessions in one tab while scraping
@@ -320,20 +320,20 @@ MULTI-AGENT DELEGATION (orchestrator pattern — when to spawn subagents)
   subagents, give each its own browser via CDP_URL, and they run in parallel:
     Subagent A → CDP_URL=http://127.0.0.1:9222  (real Chrome — CF/SPA/interactive)
     Subagent B → CDP_URL=http://127.0.0.1:9224  (obscura — fast bulk batch)
-    Subagent C → (no CDP)                        (webrain_scrape — static)
+    Subagent C → (no CDP)                        (scrape — static)
 - DELEGATE when you hit ANY of these; otherwise stay single-threaded:
     1. Many independent URLs/pages/sites → shard the URL list across subagents.
-       One browser already parallelizes in-process (webrain_batch concurrency=N);
+       One browser already parallelizes in-process (batch concurrency=N);
        delegate ACROSS browsers for more throughput or different engines.
     2. Different engines/roles → challenges/SPAs to Chrome, bulk to obscura,
-       static to webrain_scrape.
+       static to scrape.
     3. Per-proxy / per-IP isolation → one CDP_URL per subagent = own
        proxy/cookies/fingerprint = N exit IPs at once.
     4. Huge site-wide crawl → shard by subdomain/section, one crawl(spider)
        per subagent (own crawldir for checkpoint/resume).
     5. Discovery overlaps extraction → one subagent finds schema/URLs on a new
        site while others extract from known sites.
-- LAST PARALLEL LEVER: a single browser ALREADY parallelizes (webrain_batch
+- LAST PARALLEL LEVER: a single browser ALREADY parallelizes (batch
   concurrency=N, cdp_urls round-robin). Delegate only when in-browser
   parallelism is exhausted or you need DIFFERENT browsers/proxies.
 - ENGINE PARALLELISM IS NOT UNIFORM. Real Chrome and obscura open N parallel
@@ -357,7 +357,7 @@ MULTI-AGENT DELEGATION (orchestrator pattern — when to spawn subagents)
     catalog / "find all" / many urls -> links -> validate -> batch; >~100 urls
       or mixed engines -> shard urls across subagents
     specific pages (3,4,7)          -> single agent, NO delegation
-    infinite scroll / load more     -> webrain_batch(op=interact) per site-group
+    infinite scroll / load more     -> batch(op=interact) per site-group
     whole site / huge               -> crawl(spider); shard by subdomain, one
       spider subagent each (own crawldir)
 - SUBAGENT SELF-HEAL (fallback chains so it returns data, not failure):
@@ -371,7 +371,7 @@ MULTI-AGENT DELEGATION (orchestrator pattern — when to spawn subagents)
 - AGGREGATE yourself: dedupe by url/name (sliding windows), extract(mode=bm25)
   for relevance, merge into one answer with a count.
 - Subagents are just other LLMs with webrain MCP — they can nest or use
-  webrain_batch concurrency inside their own shard.
+  batch concurrency inside their own shard.
 
 ENVIRONMENT — read at PROCESS START, a tool call cannot change them
   Read once at server start / CDP attach. webrain cannot set one for you.
@@ -425,7 +425,7 @@ ENVIRONMENT — read at PROCESS START, a tool call cannot change them
     chat/completions call, so one key is enough; unset keys merely drop a hop.
     Cloud transcript (STT) is a different list: GROQ → OPENAI → FIREWORKS.
   - EMBED_URL / EMBED_MODEL / EMBED_API_KEY (and EMBED_FALLBACK_*) — embeddings
-    for webrain_vision index/retrieve.
+    for vision index/retrieve.
   - WEBRAIN_HTTP_CACHE=0, WEBRAIN_HTTP_CACHE_DIR, WEBRAIN_DOWNLOAD_MAX_BYTES,
     WEBRAIN_FETCH_TIMEOUT_SECS, WEBRAIN_HTTP_ADDR — transport and cache limits.
   - WEBRAIN_STT_MODEL, WEBRAIN_WHISPER_BIN, WEBRAIN_WHISPER_MODEL — transcript
@@ -544,7 +544,7 @@ pub fn guide_from_args(args: &Value) -> Value {
     if topic.is_empty() {
         let mut text = String::from(intro.unwrap_or(""));
         text.push_str(
-            "\n\nTOPICS — call webrain_guide again with topic=<name> (or topic=\"all\" for everything):\n",
+            "\n\nTOPICS — call guide again with topic=<name> (or topic=\"all\" for everything):\n",
         );
         for (title, body) in &sections {
             // The tool list is used on nearly every call, so it stays inline.
@@ -578,7 +578,7 @@ pub fn guide_from_args(args: &Value) -> Value {
             )
         } else {
             format!(
-                "skills in {}: read one with webrain_guide(topic=\"skill:<name>\")",
+                "skills in {}: read one with guide(topic=\"skill:<name>\")",
                 dir.display()
             )
         };
@@ -883,43 +883,86 @@ mod stats_tests {
 /// no client will ever send, which made `webrain_session{op:open, cdp_url}`
 /// write-only for everything except batch and session itself.
 const SESSION_ROUTED_TOOLS: [&str; 12] = [
-    "webrain_navigate",
-    "webrain_observe",
-    "webrain_network",
-    "webrain_interact",
-    "webrain_eval",
-    "webrain_eval_in_frame",
-    "webrain_extract",
-    "webrain_vision",
-    "webrain_pdf",
-    "webrain_crawl",
-    "webrain_search",
-    "webrain_serp",
+    "navigate",
+    "observe",
+    "network",
+    "interact",
+    "eval",
+    "eval_in_frame",
+    "extract",
+    "vision",
+    "pdf",
+    "crawl",
+    "search",
+    "serp",
 ];
+
+/// Canonical internal spelling of a tool name: the `webrain_` prefix is added
+/// when the caller left it out.
+///
+/// `list_tools()` advertises the bare spelling (`navigate`, `batch`, …) and the
+/// old prefixed one (`webrain_navigate`) is still accepted, so existing MCP
+/// clients, saved prompts and skills keep calling the same executor whatever
+/// they spell.
+pub fn normalize_name(name: &str) -> String {
+    if name.starts_with("webrain_") {
+        name.to_string()
+    } else {
+        format!("webrain_{name}")
+    }
+}
+
+/// True when `name` is a tool this build answers: an advertised bare name
+/// (`navigate`, `observe`, …), its legacy `webrain_*` spelling, or a folded
+/// executor name (`webrain_snapshot`, `webrain_pdf_extract`, …) that still
+/// dispatches. `webrain tool` uses it to say "unknown tool" before connecting
+/// a browser.
+pub fn is_known_tool(name: &str) -> bool {
+    let canonical = normalize_name(name);
+    if family_of(&canonical).is_some() {
+        return true;
+    }
+    if matches!(
+        canonical.as_str(),
+        "webrain_guide"
+            | "webrain_stats"
+            | "webrain_add_init_script"
+            | "webrain_pdf_render"
+            | "webrain_pdf_images"
+            | "webrain_pdf_extract"
+    ) {
+        return true;
+    }
+    list_tools().iter().any(|t| {
+        t["name"]
+            .as_str()
+            .is_some_and(|n| normalize_name(n) == canonical)
+    })
+}
 
 pub fn list_tools() -> Vec<Value> {
     let mut tools = vec![
         json!({
-            "name": "webrain_guide",
-            "description": "Agent decision guide: browser selection (real Chrome vs obscura vs lightpanda vs webrain_scrape), challenge bypass, hydration failures, extraction matrix, delegation doctrine, and the environment variables that change all of it. Call FIRST when unsure which webrain tool to use. Returns an index (plus the tool list) by default; pass `topic` to read one section.",
+            "name": "guide",
+            "description": "Agent decision guide: browser selection (real Chrome vs obscura vs lightpanda vs scrape), challenge bypass, hydration failures, extraction matrix, delegation doctrine, and the environment variables that change all of it. Call FIRST when unsure which webrain tool to use. Returns an index (plus the tool list) by default; pass `topic` to read one section.",
             "inputSchema": {"type": "object", "properties": {
                 "topic": {"type": "string", "description": "One section by name — `tools`, `browser`, `extraction`, `delegation`, `rules`, `env`, … (case-insensitive substring) — or `all` for the whole guide, or `skills` / `skill:<name>` to read an operator skill from WEBRAIN_SKILLS_DIR"}
             }}
         }),
         json!({
-            "name": "webrain_stats",
+            "name": "stats",
             "description": "Host stats for the machine webrain runs in: load average, memory total/available, process counts (including how many browser processes are alive), and uptime. Read-only, takes no arguments. `available: false` means this platform has no /proc. Use it to tell 'the page is slow' from 'the machine is out of memory'.",
             "inputSchema": {"type": "object", "properties": {}}
         }),
         json!({
-            "name": "webrain_eval",
+            "name": "eval",
             "description": "Run arbitrary JavaScript in the current page and return the JSON result. The escape hatch for anything a tool doesn't cover (probe DOM, read scripts, call APIs).",
             "inputSchema": {"type": "object", "properties": {
                 "js": {"type": "string", "description": "JS expression. Return a JSON-serializable value (JSON.stringify(...)). Or `@path/to/file.js` to read the script from disk, which spares you escaping quotes and backslashes into JSON twice."},
             }, "required": ["js"]}
         }),
         json!({
-            "name": "webrain_eval_in_frame",
+            "name": "eval_in_frame",
             "description": "Run JS inside a cross-origin iframe (isolated world). url_contains selects the iframe by src substring; js runs in that frame and returns the JSON result.",
             "inputSchema": {"type": "object", "properties": {
                 "url_contains": {"type": "string", "description": "Substring of the target iframe's src to select it"},
@@ -928,7 +971,7 @@ pub fn list_tools() -> Vec<Value> {
             }, "required": ["url_contains", "js"]}
         }),
         json!({
-            "name": "webrain_navigate",
+            "name": "navigate",
             "description": "Navigate to a URL and return page state (title, visible text, interactive elements, same-origin links) plus `challenge` (cloudflare_challenge|blocked|captcha) when gated. THE entry point. Optional request-quality params: disable_resources, block_trackers, network_idle, wait_selector(+state), wait_timeout_secs, css_selector. Use `links` for one-call crawl discovery.",
             "inputSchema": {"type": "object", "properties": {
                 "url": {"type": "string"},
@@ -944,7 +987,7 @@ pub fn list_tools() -> Vec<Value> {
             }, "required": ["url"]}
         }),
         json!({
-            "name": "webrain_observe",
+            "name": "observe",
             "description": "Read the CURRENT page without navigating. Pick `what` (required): state (page state), a11y (accessibility tree, role/filter/max_nodes), semantic (text tree), html (raw HTML — LAST RESORT), images (img/srcset/lazy/icon + CSS background-image), assets (EVERY link internal+external+non-http scheme, images incl. backgrounds, video sources+embeds, one pass; optional only=links|images|videos and max per array), console (page errors), flatten (Shadow-DOM text), fit (dense content), clean (boiled text), screenshot (base64+file, full_page/dir), pixel (vision tiles), page_info (scroll/viewport), annotate (numbered-box overlay), media (network media URLs, url/wait_ms).",
             "inputSchema": {"type": "object", "properties": {
                 "what": {"type": "string", "enum": ["state","a11y","semantic","html","images","assets","console","flatten","fit","clean","screenshot","pixel","page_info","annotate","media"]},
@@ -960,11 +1003,11 @@ pub fn list_tools() -> Vec<Value> {
                 "tile_width": {"type": "number", "default": 800, "description": "pixel: tile width px"},
                 "tile_height": {"type": "number", "default": 800, "description": "pixel: tile height px"},
                 "max_tiles": {"type": "integer", "default": 16, "description": "pixel: max tiles"},
-                "tiles_dir": {"type": "string", "description": "pixel: write the tiles here and return paths instead of base64 (a 660 KB PNG page is ~10 MB across 16 tiles — use this, then feed the paths to webrain_vision{op:'ask', images:[...]})"},
+                "tiles_dir": {"type": "string", "description": "pixel: write the tiles here and return paths instead of base64 (a 660 KB PNG page is ~10 MB across 16 tiles — use this, then feed the paths to vision{op:'ask', images:[...]})"},
                 "frames": {"type": "integer", "default": 1, "description": "pixel: burst frame count 1-8. >1 captures a time series (motion/animation), written as frame_NN_tile_000.png when tiles_dir is set"},
                 "gap_ms": {"type": "integer", "default": 420, "description": "pixel: delay between burst frames (ms)"},
                 "clip": {"type": "array", "items": {"type": "number"}, "description": "pixel: [x,y,w,h] region to capture instead of the whole page (burst clips are one tile per frame)"},
-                "clip_space": {"type": "string", "enum": ["document", "viewport"], "default": "document", "description": "pixel: coordinate space of clip — `viewport` is what getBoundingClientRect()/webrain_interact use; `document` is page-absolute (clip = rect + scroll)"},
+                "clip_space": {"type": "string", "enum": ["document", "viewport"], "default": "document", "description": "pixel: coordinate space of clip — `viewport` is what getBoundingClientRect()/interact use; `document` is page-absolute (clip = rect + scroll)"},
                 "word_threshold": {"type": "integer", "default": 2, "description": "clean: min word length"},
                 "format": {"type": "string", "enum": ["png", "jpeg", "webp", "avif"], "default": "png", "description": "screenshot AND pixel: image encoding — webp (lossless for pixel tiles) is ~10x smaller than png; jpeg is lossy and blurs edges, so avoid it for captcha puzzles; avif applies to screenshots only and is rejected for pixel"},
                 "quality": {"type": "integer", "default": 80, "description": "screenshot AND pixel: jpeg quality 1-100 (ignored for png; webp tiles are lossless)"},
@@ -974,7 +1017,7 @@ pub fn list_tools() -> Vec<Value> {
             }, "required": ["what"]}
         }),
         json!({
-            "name": "webrain_network",
+            "name": "network",
             "description": "The page's OWN HTTP traffic — every request the app makes, not just what it paints. op=log arms CDP Network capture (optionally navigating first with url, then capturing for wait_ms) and returns entries: id, url, method, type, status, mime, bytes, at (epoch ms), ms, failed. The arm stays on afterwards, so log → interact (a click) → requests reads one buffer. op=request returns ONE response body by that id — this is how a JS app with no visible data gets scraped; ask while the renderer still holds it, and note an entry with bytes:0 has no body to give. op=requests re-reads the buffer; op=har exports the same rows as HAR 1.2 (headers/cookies are not captured, so they are HAR's -1/[] unknowns); op=clear empties it. Narrow with filter (URL substring), type, status, limit.",
             "inputSchema": {"type": "object", "properties": {
                 "op": {"type": "string", "enum": ["log","requests","request","har","clear"]},
@@ -988,7 +1031,7 @@ pub fn list_tools() -> Vec<Value> {
             }, "required": ["op"]}
         }),
         json!({
-            "name": "webrain_interact",
+            "name": "interact",
             "description": "Drive the page. Pick `action` (required): click, click_coords (x,y), hold (x,y,ms: trusted press-and-hold for \"Press & Hold to confirm you are human\" / PerimeterX widgets, crosses cross-origin iframes), drag (x1,y1 → x2,y2 + optional ms hold: trusted slider/drag CAPTCHAs, eased smooth path, crosses cross-origin iframes), drag_path (points[[x,y],...] + optional ms: ONE trusted stroke — press at the first point, paint through all of them, release at the last; for draw-curve CAPTCHAs), type (index,text + optional ms for real per-key typing), press (key or a shortcut like ctrl+a / shift+Tab), scroll (direction, or x,y,delta to wheel the element under a point), nav (back|forward|reload), tab (new|switch|close|list + url/id), select (index,value), hover (index), check (index,checked), dialog (accept|dismiss + prompt_text), wait (ms|selector|text + timeout_ms), frame_box (url_contains + optional selector, page-space iframe box), upload (index,files[]), dismiss_overlays, add_init_script (js). Element indices map to the elements[] from navigate/observe. `click` also takes `selector` — the only path that reaches a widget inside a CLOSED shadow root (pass the root-scoped css_path that observe what=a11y prints).",
             "inputSchema": {"type": "object", "properties": {
                 "action": {"type": "string", "enum": ["click","click_coords","hold","drag","drag_path","type","press","scroll","nav","tab","select","hover","check","dialog","wait","frame_box","upload","dismiss_overlays","add_init_script"]},
@@ -1022,7 +1065,7 @@ pub fn list_tools() -> Vec<Value> {
             }, "required": ["action"]}
         }),
         json!({
-            "name": "webrain_extract",
+            "name": "extract",
             "description": "Structured extraction from the CURRENT page. Pick `mode` (required): schema (CSS-schema → JSON rows: base_selector+fields, optional adaptive), regex (built-in email/url/phone/... + custom patterns), jsonld (JSON-LD blocks + schema.org microdata), table (HTML tables → JSON grid; thead/th headers, colspan/rowspan laid out, multi-row headers flattened to 'Parent / Child'), autoschema (discover repeated containers), bm25 (relevance-filter texts: query+items+top_k). Zero-LLM.",
             "inputSchema": {"type": "object", "properties": {
                 "mode": {"type": "string", "enum": ["schema","regex","jsonld","table","autoschema","bm25"]},
@@ -1039,11 +1082,11 @@ pub fn list_tools() -> Vec<Value> {
             }, "required": ["mode"]}
         }),
         json!({
-            "name": "webrain_scrape",
-            "description": "Fetch ONE URL's content over plain HTTP — no browser, 10-100x faster, zero memory. Returns {url, status, text, needs_js}. For static pages / quick probes / pagination probing. For JS/SPA pages use webrain_navigate.",
+            "name": "scrape",
+            "description": "Fetch ONE URL's content over plain HTTP — no browser, 10-100x faster, zero memory. Returns {url, status, text, needs_js}. For static pages / quick probes / pagination probing. For JS/SPA pages use navigate.",
             "inputSchema": {"type": "object", "properties": {
                 "url": {"type": "string"},
-                "base_selector": {"type": "string", "description": "optional CSS schema: selector per repeated item. With it the FULL page is fetched (no 3000-char probe cap) and parsed with the same field vocabulary as webrain_extract mode=schema -- no browser, so it runs on the shared pool."},
+                "base_selector": {"type": "string", "description": "optional CSS schema: selector per repeated item. With it the FULL page is fetched (no 3000-char probe cap) and parsed with the same field vocabulary as extract mode=schema -- no browser, so it runs on the shared pool."},
                 "fields": {"type": "array", "items": {"type": "object"}, "description": "optional CSS schema fields: [{name, selector, type: text|attr|html|list|nested_list, attr?}]"},
                 "autoschema": {"type": "boolean", "default": false, "description": "propose candidate CSS base selectors for this page instead of returning its text -- the browserless form of webrain_autoschema, so it runs on the shared pool. Answers [{selector, count}] to build a schema from."},
                 "min_occurrences": {"type": "integer", "default": 3, "description": "autoschema: min repeats for a container to count as a pattern"},
@@ -1054,10 +1097,10 @@ pub fn list_tools() -> Vec<Value> {
             }, "required": ["url"]}
         }),
         json!({
-            "name": "webrain_batch",
-            "description": "Run one op across MANY URLs in parallel tabs. op: fetch (visible text, 3000-char cap) | markdown (FULL page as Markdown, no cap; query+top_k bm25-prune it) | extract (CSS schema: base_selector+fields, in a browser tab) | scrape (the SAME schema over plain HTTP — no tab, no render, the batch twin of webrain_scrape) | read (the batch twin of `webrain read`: HTTP markdown negotiation, `.md` retry, nearest llms.txt — no tab) | interact (async JS per tab) | eval (custom JS extractor) | assets (every link internal+external, images incl. CSS backgrounds, video sources+embeds — counts plus a `max` sample per URL) | screenshot. concurrency bounds in-flight tabs; cdp_urls round-robins across N browsers and runs their batches CONCURRENTLY (per-proxy isolation). For a single-target engine — lightpanda, one page per CONNECTION — repeat the same endpoint in cdp_urls to get parallel pages (up to --cdp-max-connections, default 16); on one connection it reports single_target:true, effective_concurrency:1. The workhorse for at-scale scraping. PDFs are webrain_pdf, not an op here. Every row is {url, title, text, data, error, ms}: extract/scrape/read/eval/interact put the payload in `data` (text stays empty), fetch/markdown put it in `text`; `title` is the document that was actually read, so a challenge/consent/404 title means you did NOT read the page you asked for.",
+            "name": "batch",
+            "description": "Run one op across MANY URLs in parallel tabs. op: fetch (visible text, 3000-char cap) | markdown (FULL page as Markdown, no cap; query+top_k bm25-prune it) | extract (CSS schema: base_selector+fields, in a browser tab) | scrape (the SAME schema over plain HTTP — no tab, no render, the batch twin of scrape) | read (the batch twin of `webrain read`: HTTP markdown negotiation, `.md` retry, nearest llms.txt — no tab) | interact (async JS per tab) | eval (custom JS extractor) | assets (every link internal+external, images incl. CSS backgrounds, video sources+embeds — counts plus a `max` sample per URL) | screenshot. concurrency bounds in-flight tabs; cdp_urls round-robins across N browsers and runs their batches CONCURRENTLY (per-proxy isolation). For a single-target engine — lightpanda, one page per CONNECTION — repeat the same endpoint in cdp_urls to get parallel pages (up to --cdp-max-connections, default 16); on one connection it reports single_target:true, effective_concurrency:1. The workhorse for at-scale scraping. PDFs are pdf, not an op here. Every row is {url, title, text, data, error, ms}: extract/scrape/read/eval/interact put the payload in `data` (text stays empty), fetch/markdown put it in `text`; `title` is the document that was actually read, so a challenge/consent/404 title means you did NOT read the page you asked for.",
             "inputSchema": {"type": "object", "properties": {
-                "op": {"type": "string", "enum": ["fetch","markdown","extract","scrape","read","interact","eval","screenshot","autoschema","assets","network"], "description": "pdf moved to its own tool (webrain_pdf) — it was advertised here but never dispatched, so `op=pdf` silently returned an empty fetch row. scrape: the CSS schema over plain HTTP, no tab (the batch twin of webrain_scrape); extract: the same schema in a browser tab; read: the batch twin of `webrain read` — HTTP markdown negotiation + `.md` retry + nearest llms.txt, no tab, payload in `data` with `source`. assets: internal+external links, images (incl. CSS backgrounds), videos, documents and network URLs, with `max` per array (default 200). network: every URL the page requested (Resource Timing, all initiator types)."},
+                "op": {"type": "string", "enum": ["fetch","markdown","extract","scrape","read","interact","eval","screenshot","autoschema","assets","network"], "description": "pdf moved to its own tool (pdf) — it was advertised here but never dispatched, so `op=pdf` silently returned an empty fetch row. scrape: the CSS schema over plain HTTP, no tab (the batch twin of scrape); extract: the same schema in a browser tab; read: the batch twin of `webrain read` — HTTP markdown negotiation + `.md` retry + nearest llms.txt, no tab, payload in `data` with `source`. assets: internal+external links, images (incl. CSS backgrounds), videos, documents and network URLs, with `max` per array (default 200). network: every URL the page requested (Resource Timing, all initiator types)."},
                 "min_occurrences": {"type": "integer", "default": 3, "description": "autoschema: min repeats for a container to count as a pattern"},
                 "max": {"type": "integer", "description": "assets/network: per-array cap per URL (assets default 200, max 2000; network default 1000, max 5000)"},
                 "urls": {"type": "array", "items": {"type": "string"}},
@@ -1095,7 +1138,7 @@ pub fn list_tools() -> Vec<Value> {
             }, "required": ["op", "urls"]}
         }),
         json!({
-            "name": "webrain_crawl",
+            "name": "crawl",
             "description": "Site traversal. Pick `mode` (required): spider (BFS/DFS/best-first whole-site crawl: seed_url + depth/pages/allow/deny/autothrottle/checkpoint), sitemap (discover URLs from a site's sitemap: url), scan (auto-scroll infinite-scroll: max_scrolls), validate (alive/dead URL probe: urls[]). Spider dedupes the frontier on path + sorted query (anchor fragments ignored, `#/` hash routes kept), so `?a=1&b=2` and `?b=2&a=1` are crawled once.",
             "inputSchema": {"type": "object", "properties": {
                 "mode": {"type": "string", "enum": ["spider","sitemap","scan","validate"]},
@@ -1138,7 +1181,7 @@ pub fn list_tools() -> Vec<Value> {
             }, "required": ["mode"]}
         }),
         json!({
-            "name": "webrain_search",
+            "name": "search",
             "description": "Search the web and navigate to the results page. engine: duckduckgo (default, scrape-friendly) | google | bing | brave (needs a browser — SPA). Returns the results page state.",
             "inputSchema": {"type": "object", "properties": {
                 "q": {"type": "string"},
@@ -1147,7 +1190,7 @@ pub fn list_tools() -> Vec<Value> {
             }, "required": ["q"]}
         }),
         json!({
-            "name": "webrain_serp",
+            "name": "serp",
             "description": "STRUCTURED search results as typed JSON (position/title/url/domain/snippet) — a SERP API for any LLM. engine: duckduckgo (default) | bing | google | brave | yahoo | baidu | yandex | auto. duckduckgo|bing|yahoo|baidu|yandex|auto are pure HTTP (no browser; yahoo needs the client cookie jar). baidu/yandex are captcha-walled on many IPs, so a refused HTTP attempt is retried in a browser (attached, else guest-launched) before falling back; a wall is never reported as an empty result. google|brave are JS-gated and auto-launch a guest Chrome (or attach to the connected CDP engine), then paginate the results page for more than 10. auto fetches duckduckgo+bing concurrently, then tops up from baidu, yandex and yahoo (yahoo last — it is the one that pages to a deep limit) until `limit` is met; google/brave join via the browser when one is attached, sequential. Relevance-filters junk pages, fuses engines with Reciprocal Rank Fusion over canonicalized URLs (tracking params stripped, AMP/mobile twins folded, `?v=` kept distinct). `engines: [..]` runs that set at once — HTTP engines on the pooled agent, browser engines in their own tabs — instead of one engine or the `auto` ladder. limit 1..=100. Features: provider fallback (fallback, default true), pagination (page), safe search (safe), region/locale (region, e.g. us-en/gb-en/gr-el), request_id + ms + per_engine breakdown + source (actual provider after a fallback) in the reply, retry with backoff. Returns {status, query, engine, source, results[], per_engine[], request_id, ms, skipped[]}.",
             "inputSchema": {"type": "object", "properties": {
                 "q": {"type": "string"},
@@ -1165,7 +1208,7 @@ pub fn list_tools() -> Vec<Value> {
             }, "required": ["q"]}
         }),
         json!({
-            "name": "webrain_pdf",
+            "name": "pdf",
             "description": "PDF work. Pick `op` (required): page (save current page as PDF) | extract (PDF → markdown/JSON: path or paths[], each a file OR an http(s) URL) | render (PDF pages → PNG tiles for vision: path + optional pages/dpi/tile_size) — needs a --features pdfium build | images (extract embedded images: path + optional pages).",
             "inputSchema": {"type": "object", "properties": {
                 "op": {"type": "string", "enum": ["page","extract","render","images"]},
@@ -1179,7 +1222,7 @@ pub fn list_tools() -> Vec<Value> {
             }, "required": ["op"]}
         }),
         json!({
-            "name": "webrain_download",
+            "name": "download",
             "description": "Download files/media. engine: http (default — stream plain URLs, optional filter_extension narrows to one type) | ytdlp (video/audio via yt-dlp: HLS/DASH/playlists, audio_only, format, args[]). Batch via urls[].",
             "inputSchema": {"type": "object", "properties": {
                 "urls": {"type": "array", "items": {"type": "string"}},
@@ -1193,7 +1236,7 @@ pub fn list_tools() -> Vec<Value> {
             }, "required": ["urls"]}
         }),
         json!({
-            "name": "webrain_watch",
+            "name": "watch",
             "description": "Watch a video (URL or local path): download with yt-dlp, extract a timestamped transcript + scene frames, hand them to the LLM to summarize or answer a question about the video. No browser needed.",
             "inputSchema": {"type": "object", "properties": {
                 "url": {"type": "string", "description": "Video URL or local path (alias: source)"},
@@ -1211,7 +1254,7 @@ pub fn list_tools() -> Vec<Value> {
             }, "required": []}
         }),
         json!({
-            "name": "webrain_session",
+            "name": "session",
             "description": "Browser / auth / session state. Pick `op` (required): open (create named session: session_id+cdp_url; add `proxy` to route it through a browser context -- re-open the same session_id with a different proxy to switch a LIVE Chrome's egress -- and `keep_identity` to carry the previous session's cookies across that switch), close (destroy session), list (active sessions), cookies (export), setcookies (import cookies[]), save_state / restore_state (auth state ↔ state.json: service+profile, plus port or cdp_url), profiles (vault names), login (auto-login from vault: service+profile+url, plus port or cdp_url), captcha (buy a reCAPTCHA-v2 token from the configured paid solver: sitekey+page_url, optional data_s+proxy; returns token+provider -- YOU still inject it into the page and call the callback), close_launch (stop a launched Chrome: service+profile).",
             "inputSchema": {"type": "object", "properties": {
                 "op": {"type": "string", "enum": ["open","close","list","cookies","setcookies","save_state","restore_state","profiles","login","captcha","close_launch"]},
@@ -1232,7 +1275,7 @@ pub fn list_tools() -> Vec<Value> {
             }, "required": ["op"]}
         }),
         json!({
-            "name": "webrain_vision",
+            "name": "vision",
             "description": "Vision over screenshot pixels with the bundled local Qwen3-VL. op: index (embed current-page tiles into a named index: tag + tile params) | retrieve (cosine top-k tile ids for a text query: tag+query+k) | ask (screenshot the viewport or a clip region and ask the local vision model a prompt — THE captcha/visual-QA tool; returns the model's answer, no cloud key needed).",
             "inputSchema": {"type": "object", "properties": {
                 "op": {"type": "string", "enum": ["index","retrieve","ask"]},
@@ -1257,7 +1300,7 @@ pub fn list_tools() -> Vec<Value> {
         if SESSION_ROUTED_TOOLS.contains(&t["name"].as_str().unwrap_or_default()) {
             t["inputSchema"]["properties"]["session_id"] = json!({
                 "type": "string",
-                "description": "Route this call to a browser opened with webrain_session{op:'open', session_id, cdp_url}. Omit to use the connection's browser (CDP_URL, default 9222)."
+                "description": "Route this call to a browser opened with session{op:'open', session_id, cdp_url}. Omit to use the connection's browser (CDP_URL, default 9222)."
             });
         }
     }
@@ -1280,13 +1323,7 @@ fn keep_tools_for(tools: Vec<Value>, want: &str) -> Vec<Value> {
         .split(',')
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(|s| {
-            if s.starts_with("webrain_") {
-                s.to_string()
-            } else {
-                format!("webrain_{s}")
-            }
-        })
+        .map(normalize_name)
         .collect();
     if keep.is_empty() {
         return tools;
@@ -1296,7 +1333,7 @@ fn keep_tools_for(tools: Vec<Value>, want: &str) -> Vec<Value> {
         .filter(|t| {
             t["name"]
                 .as_str()
-                .is_some_and(|n| keep.iter().any(|k| k == n))
+                .is_some_and(|n| keep.iter().any(|k| *k == normalize_name(n)))
         })
         .cloned()
         .collect();
@@ -1305,9 +1342,214 @@ fn keep_tools_for(tools: Vec<Value>, want: &str) -> Vec<Value> {
     if kept.is_empty() { tools } else { kept }
 }
 
+/// One-line CLI invocations per advertised tool: printed by
+/// `webrain tool <name> --help`, and held complete by a test (every advertised
+/// tool has at least one). Kept OUT of `list_tools()` on purpose — the schema
+/// the model pays for on every turn stays lean while the terminal gets
+/// examples it can copy.
+pub fn tool_examples(name: &str) -> &'static [&'static str] {
+    let n = normalize_name(name);
+    match n.as_str() {
+        "webrain_guide" => &[
+            "webrain tool guide",
+            r#"webrain tool guide '{"topic":"browser"}'"#,
+            r#"webrain tool guide '{"topic":"tools"}'"#,
+        ],
+        "webrain_stats" => &["webrain tool stats"],
+        "webrain_eval" => &[r#"webrain tool eval '{"js":"document.title"}'"#],
+        "webrain_eval_in_frame" => {
+            &[r#"webrain tool eval_in_frame '{"url_contains":"captcha","js":"document.title"}'"#]
+        }
+        "webrain_navigate" => &[
+            r#"webrain tool navigate '{"url":"https://example.com"}'"#,
+            r#"webrain tool navigate '{"url":"https://example.com","wait_selector":"main","wait_selector_state":"attached","wait_timeout_secs":6}'"#,
+        ],
+        "webrain_observe" => &[
+            r#"webrain tool observe '{"what":"state"}'"#,
+            r#"webrain tool observe '{"what":"a11y","role":"link"}'"#,
+            r#"webrain tool observe '{"what":"html","selector":"main"}'"#,
+        ],
+        "webrain_network" => &[
+            r#"webrain tool network '{"op":"log","url":"https://example.com","wait_ms":2000}'"#,
+            r#"webrain tool network '{"op":"requests","filter":"/api/"}'"#,
+        ],
+        "webrain_interact" => &[
+            r#"webrain tool interact '{"action":"click","selector":"button.submit"}'"#,
+            r#"webrain tool interact '{"action":"type","index":3,"text":"hello"}'"#,
+            r#"webrain tool interact '{"action":"wait","text":"Results"}'"#,
+        ],
+        "webrain_extract" => &[
+            r#"webrain tool extract '{"mode":"table"}'"#,
+            r#"webrain tool extract '{"mode":"autoschema"}'"#,
+            r#"webrain tool extract '{"mode":"schema","base_selector":".card","fields":[{"name":"title","selector":"h2"}]}'"#,
+        ],
+        "webrain_scrape" => &[
+            r#"webrain tool scrape '{"url":"https://example.com"}'"#,
+            r#"webrain tool scrape '{"url":"https://example.com","full":true}'"#,
+        ],
+        "webrain_batch" => &[
+            r#"webrain tool batch '{"op":"extract","urls":["https://example.com/a","https://example.com/b"],"base_selector":".card","fields":[{"name":"title","selector":"h2"}],"concurrency":4}'"#,
+            r#"webrain tool batch '{"op":"markdown","urls":["https://example.com"],"query":"pricing","top_k":3}'"#,
+        ],
+        "webrain_crawl" => &[
+            r#"webrain tool crawl '{"mode":"sitemap","url":"https://example.com"}'"#,
+            r#"webrain tool crawl '{"mode":"spider","seed_url":"https://example.com","max_pages":5,"http_only":true}'"#,
+        ],
+        "webrain_search" => &[r#"webrain tool search '{"q":"rust async"}'"#],
+        "webrain_serp" => &[
+            r#"webrain tool serp '{"q":"rust async","limit":10}'"#,
+            r#"webrain tool serp '{"q":"rust async","engine":"auto","http":true}'"#,
+        ],
+        "webrain_pdf" => &[
+            r#"webrain tool pdf '{"op":"extract","path":"doc.pdf"}'"#,
+            r#"webrain tool pdf '{"op":"extract","path":"https://example.com/doc.pdf"}'"#,
+            r#"webrain tool pdf '{"op":"page"}'"#,
+        ],
+        "webrain_download" => &[
+            r#"webrain tool download '{"urls":["https://example.com/file.pdf"],"dir":"downloads"}'"#,
+        ],
+        "webrain_watch" => &[
+            r#"webrain tool watch '{"url":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","detail":"transcript"}'"#,
+        ],
+        "webrain_session" => &[
+            r#"webrain tool session '{"op":"list"}'"#,
+            r#"webrain tool session '{"op":"open","cdp_url":"http://127.0.0.1:9222"}'"#,
+            r#"webrain tool session '{"op":"cookies"}'"#,
+        ],
+        "webrain_vision" => &[
+            r#"webrain tool vision '{"op":"index","tag":"page"}'"#,
+            r#"webrain tool vision '{"op":"ask","images":["shot.png"],"prompt":"what does this button say?"}'"#,
+            r#"webrain tool vision '{"op":"retrieve","tag":"page","query":"login button"}'"#,
+        ],
+        _ => &[],
+    }
+}
+
+/// Terminal help for one advertised tool: what it does, its arguments (required
+/// marked), copyable CLI examples and the flags `webrain tool` adds. `None`
+/// for a name that is not in `list_tools()` (a legacy executor alias still
+/// dispatches, it just has no advertised schema to print).
+pub fn tool_help(name: &str) -> Option<String> {
+    let want = normalize_name(name);
+    let tools = list_tools();
+    let t = tools
+        .iter()
+        .find(|t| t["name"].as_str().map(normalize_name).as_deref() == Some(want.as_str()))?;
+    let bare = t["name"].as_str().unwrap_or(&want);
+    let desc = t["description"].as_str().unwrap_or("");
+    let examples = tool_examples(bare);
+    let schema = &t["inputSchema"];
+    let required: Vec<&str> = schema["required"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|v| v.as_str()).collect())
+        .unwrap_or_default();
+    let mut out = format!(
+        "webrain tool {bare} — {desc}\n\nUSAGE\n  webrain tool {bare} '<json args>'\n  \
+         webrain tool {bare} --url URL     navigate first, or supply a required `url`\n  \
+         webrain tool {bare} @args.json    read the JSON arguments from a file\n  \
+         webrain tool {bare} --raw         keep base64 images inline (default: byte size)\n  \
+         webrain tool {bare} --help        this page\n"
+    );
+    match schema["properties"].as_object() {
+        Some(p) if !p.is_empty() => {
+            out.push_str("\nARGUMENTS\n");
+            for (k, v) in p {
+                let ty = v["type"].as_str().unwrap_or("any");
+                let req = if required.contains(&k.as_str()) {
+                    ", required"
+                } else {
+                    ""
+                };
+                out.push_str(&format!("  {k}  ({ty}{req})\n"));
+                if let Some(d) = v["description"].as_str() {
+                    out.push_str(&format!("      {d}\n"));
+                }
+                if let Some(en) = v["enum"].as_array() {
+                    let vals: Vec<&str> = en.iter().filter_map(|x| x.as_str()).collect();
+                    out.push_str(&format!("      one of: {}\n", vals.join(" | ")));
+                }
+                if let Some(dv) = v.get("default").filter(|d| !d.is_null()) {
+                    out.push_str(&format!("      default: {dv}\n"));
+                }
+            }
+        }
+        Some(_) => out.push_str("\nARGUMENTS\n  none\n"),
+        None => {}
+    }
+    if !examples.is_empty() {
+        out.push_str("\nEXAMPLES\n");
+        for e in examples {
+            out.push_str(&format!("  {e}\n"));
+        }
+    }
+    out.push_str("\nEXIT CODE\n  0 ok | 1 the tool reported an error | 2 bad invocation\n");
+    Some(out)
+}
+
+/// Required arguments of an advertised tool that `args` omits or leaves empty.
+///
+/// Empty for an unknown name (a legacy executor alias has no schema to check)
+/// so the caller prints a missing-argument warning only when it is sure.
+pub fn missing_required(name: &str, args: &Value) -> Vec<String> {
+    let want = normalize_name(name);
+    let tools = list_tools();
+    let Some(t) = tools
+        .iter()
+        .find(|t| t["name"].as_str().map(normalize_name).as_deref() == Some(want.as_str()))
+    else {
+        return Vec::new();
+    };
+    let Some(req) = t["inputSchema"]["required"].as_array() else {
+        return Vec::new();
+    };
+    req.iter()
+        .filter_map(|v| v.as_str())
+        .filter(|k| match args.get(*k) {
+            None | Some(Value::Null) => true,
+            Some(Value::String(s)) => s.trim().is_empty(),
+            Some(Value::Array(a)) => a.is_empty(),
+            _ => false,
+        })
+        .map(str::to_string)
+        .collect()
+}
+
 #[cfg(test)]
 mod session_arg_tests {
     use super::*;
+
+    /// Bare names are what the MCP server advertises now; the old prefixed
+    /// spelling must keep dispatching, every tool must carry copyable CLI
+    /// examples and a help page, and a missing required argument must be named.
+    #[test]
+    fn advertised_names_are_bare_and_carry_cli_help() {
+        for t in list_tools() {
+            let n = t["name"].as_str().unwrap();
+            assert!(!n.starts_with("webrain_"), "{n} still carries the prefix");
+            assert!(!tool_examples(n).is_empty(), "{n} has no CLI example");
+            assert!(
+                tool_help(n).is_some_and(|h| h.contains("EXAMPLES")),
+                "{n} has no help page"
+            );
+            assert!(
+                tool_help(&format!("webrain_{n}")).is_some(),
+                "{n}: the old prefixed spelling has no help page"
+            );
+        }
+        assert_eq!(
+            map_surface("observe", &json!({"what": "state"})).map(|(n, _)| n),
+            Some("webrain_snapshot")
+        );
+        assert_eq!(
+            map_surface("webrain_observe", &json!({"what": "state"})).map(|(n, _)| n),
+            Some("webrain_snapshot")
+        );
+        assert_eq!(family_of("navigate"), Some("page"));
+        assert_eq!(family_of("webrain_navigate"), Some("page"));
+        assert_eq!(missing_required("navigate", &json!({})), vec!["url"]);
+        assert!(missing_required("navigate", &json!({"url": "https://x"})).is_empty());
+        assert!(missing_required("webrain_navigate", &json!({"url": "https://x"})).is_empty());
+    }
 
     /// `WEBRAIN_MCP_TOOLS` is what makes a 7k-tokens/minute tier usable, so a
     /// typo must degrade to the full surface, not to an agent with no tools.
@@ -1317,7 +1559,9 @@ mod session_arg_tests {
         assert!(all.len() > 5);
         let two = keep_tools_for(all.clone(), "serp, webrain_scrape");
         assert_eq!(two.len(), 2, "{:?}", two);
-        assert!(two.iter().any(|t| t["name"] == "webrain_serp"));
+        assert!(two.iter().any(|t| t["name"] == "serp"));
+        // The old prefixed spelling of a name selects the same bare tool.
+        assert_eq!(keep_tools_for(all.clone(), "webrain_serp").len(), 1);
         assert_eq!(keep_tools_for(all.clone(), "nope").len(), all.len());
         assert_eq!(keep_tools_for(all.clone(), "").len(), all.len());
     }
@@ -1338,7 +1582,7 @@ mod session_arg_tests {
                 "{name} does not declare session_id"
             );
         }
-        for name in ["webrain_scrape", "webrain_guide", "webrain_stats"] {
+        for name in ["scrape", "guide", "stats"] {
             let t = tools.iter().find(|t| t["name"] == name).unwrap();
             assert!(
                 t["inputSchema"]["properties"]["session_id"].is_null(),
@@ -1776,6 +2020,8 @@ fn arr_len(v: &Value) -> usize {
 /// the args pass through unchanged (legacy arms read the same param names).
 /// Legacy tool names map to None → handled by their own arm (backward compat).
 pub fn map_surface(name: &str, args: &Value) -> Option<(&'static str, Value)> {
+    let name = normalize_name(name);
+    let name = name.as_str();
     let s = |k: &str| args.get(k).and_then(|v| v.as_str());
     let mut a = args.clone();
     let dropk = |a: &mut Value, k: &str| {
@@ -2107,6 +2353,8 @@ struct ConnectFailure {
 /// MCP handler and the offline CLI cannot drift. Returns `None` for anything
 /// that needs a browser.
 pub async fn browserless_tool(name: &str, args: &Value) -> Option<Value> {
+    let name = normalize_name(name);
+    let name = name.as_str();
     // No browser, no page: the machine and the decision guide answer before a
     // CDP backend exists (the MCP path does the same for stats in `lib.rs`).
     if name == "webrain_guide" {
@@ -2343,7 +2591,8 @@ fn browserless_crawl<'a>(name: &'a str, args: &Value) -> Option<(&'a str, Value)
 /// mandatory CDP connect for the advertised "no browser" modes, which used to
 /// refuse to run at all on a machine without Chrome.
 pub async fn crawl_without_browser(name: &str, args: &Value) -> Option<Value> {
-    let (n, a) = browserless_crawl(name, args)?;
+    let name = normalize_name(name);
+    let (n, a) = browserless_crawl(&name, args)?;
     let mut reply = call_crawl(None, n, &a).await;
     webrain_core::injection::annotate(&mut reply);
     Some(reply)
@@ -2356,6 +2605,8 @@ pub async fn call_tool(backend: &CdpBackend, name: &str, args: &Value) -> Value 
 }
 
 async fn call_tool_inner(backend: &CdpBackend, name: &str, args: &Value) -> Value {
+    let name = normalize_name(name);
+    let name = name.as_str();
     let err = |e: anyhow::Error| json!({"status": "error", "message": e.to_string()});
 
     // Consolidated 17-tool surface → legacy executor. Legacy tool names pass
@@ -2422,7 +2673,8 @@ async fn call_tool_inner(backend: &CdpBackend, name: &str, args: &Value) -> Valu
 /// which names are session/state — a legacy executor spelled directly must not
 /// slip past a guard that only knows the umbrella.
 pub(crate) fn family_of(name: &str) -> Option<&'static str> {
-    Some(match name {
+    let name = normalize_name(name);
+    Some(match name.as_str() {
         "webrain_navigate"
         | "webrain_eval"
         | "webrain_screenshot"
@@ -5383,7 +5635,7 @@ mod guide_tests {
         let idx = guide_from_args(&json!({}));
         let text = idx["guide"].as_str().unwrap();
         assert!(text.len() < AGENT_GUIDE.len());
-        assert!(text.contains("webrain_navigate"), "tool list stays inline");
+        assert!(text.contains("navigate"), "tool list stays inline");
         for t in &titles {
             assert!(text.contains(t), "index names every topic: {t}");
         }
@@ -5640,13 +5892,16 @@ mod surface_tests {
             let Some(advertised) = t["name"].as_str() else {
                 continue;
             };
-            let folded = map_surface(advertised, &json!({}))
-                .map(|(n, _)| n)
-                .unwrap_or(advertised);
-            if HANDLED_EARLIER.contains(&folded) {
+            // The table above and `map_surface`'s arms spell the internal
+            // `webrain_*` name; the advertised name is bare.
+            let canonical = normalize_name(advertised);
+            let folded = map_surface(&canonical, &json!({}))
+                .map(|(n, _)| n.to_string())
+                .unwrap_or_else(|| canonical.clone());
+            if HANDLED_EARLIER.contains(&folded.as_str()) {
                 continue;
             }
-            if family_of(folded).is_none() {
+            if family_of(&folded).is_none() {
                 orphans.push(advertised.to_string());
             }
         }
@@ -6008,8 +6263,8 @@ mod watch_schema_tests {
         let tools = list_tools();
         let watch = tools
             .iter()
-            .find(|t| t["name"] == "webrain_watch")
-            .expect("webrain_watch advertised");
+            .find(|t| t["name"] == "watch")
+            .expect("watch advertised");
         let props = watch["inputSchema"]["properties"]
             .as_object()
             .expect("properties");
