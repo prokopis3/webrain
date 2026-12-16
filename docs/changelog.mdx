@@ -8,6 +8,16 @@ description: Version history for webrain — the 19-tool MCP surface, watch/vide
 All notable changes, in reverse chronological order. The full version lives in
 [`CHANGELOG.md`](https://github.com/prokopis3/webrain/blob/main/CHANGELOG.md).
 
+## Unreleased
+
+### Fixed
+
+- **serp**: Google result cards with opaque `/goto?url=CAES…` links and metadata-only
+  `<cite>` lines (e.g. "1.6K+ likes · 7 years ago") now resolve their 302 `Location` to the
+  real destination instead of being dropped; `webrain serp --engine google` returns results
+  rather than retrying four fresh tabs for ~50 s and returning zero. Unresolvable rows are
+  still dropped, never reported as `google.com`.
+
 ## v0.24.0 - 2026-12-13
 
 Engine support became a measured contract: Moli joins as an externally started

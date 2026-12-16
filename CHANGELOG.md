@@ -42,6 +42,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the challenge retry hint, the proxy-credentials error). 841 references across 76
   docs/skill files were renamed to the bare names.
 
+### Fixed
+
+- **Google SERP results with opaque `/goto?url=CAES…` links and metadata-only `<cite>` cards are returned.**
+  Google's current Instagram-style result cards ship no target URL in the DOM — the anchor is
+  `/goto?url=…`, the `ping` repeats the opaque token, and `<cite>` is metadata such as
+  "1.6K+ likes · 7 years ago". `parse_google` dropped every such row, so `webrain serp --engine google`
+  retried four fresh tabs and returned zero results for ~50 s. The parser now keeps the opaque
+  redirect, and both browser paths resolve each row with one HTTP 302 `Location` request
+  (`serp_redirect_location`) before dedupe, reporting the real destination and domain. A row whose
+  redirect cannot be resolved is still dropped, never returned as `google.com`. Measured on the
+  reported query: Google now returns 6–7 Instagram results from three pages instead of no data;
+  regression tests cover the metadata-cite parser shape and the redirect hop.
+
 ## [0.24.0] - 2026-12-13
 
 This minor puts the engine boundary under a reproducible check: Moli joins Chrome,

@@ -560,6 +560,9 @@ fn parse_google(html: &str, limit: usize) -> Vec<SerpResult> {
         // inline <style> block (CSS-junk titles on google's denser layouts).
         let mut title = String::new();
         let mut url = String::new();
+        // Kept when the only destination we can see is Google's opaque redirect;
+        // the browser paths resolve it before results are returned.
+        let mut opaque = String::new();
         for a in el.select(&a_sel) {
             let Some(href) = a.value().attr("href") else {
                 continue;
@@ -577,6 +580,9 @@ fn parse_google(html: &str, limit: usize) -> Vec<SerpResult> {
             };
             let resolved = google_href(href);
             title = t;
+            if let Some(u) = google_opaque_redirect_url(href) {
+                opaque = u;
+            }
             if !resolved.is_empty() && !resolved.starts_with("https://www.google.") {
                 url = resolved;
             }
@@ -597,6 +603,9 @@ fn parse_google(html: &str, limit: usize) -> Vec<SerpResult> {
                 .next()
                 .map(|c| cite_url(&clean(&c.text().collect::<Vec<_>>().join(" "))))
                 .unwrap_or_default();
+        }
+        if url.is_empty() {
+            url = opaque;
         }
         if url.is_empty() {
             continue;
@@ -643,6 +652,32 @@ fn google_href(href: &str) -> String {
         return format!("https://www.google.com/{rest}");
     }
     normalize_url(href)
+}
+
+/// A Google result link that carries only the opaque `/goto?url=CAES…` token
+/// (or `/url?…url=CAES…`): the real destination is a 302 from Google, not in
+/// the SERP DOM. Keep the absolute Google URL so the browser paths can resolve
+/// it with one `Location` request.
+fn google_opaque_redirect_url(href: &str) -> Option<String> {
+    let href = href.trim();
+    if !(href.contains("/goto?") || href.contains("/url?")) {
+        return None;
+    }
+    if !(href.contains("url=CAES") || href.contains("q=CAES")) {
+        return None;
+    }
+    if href.starts_with("http://") || href.starts_with("https://") {
+        Some(href.to_string())
+    } else if let Some(rest) = href.strip_prefix('/') {
+        Some(format!("https://www.google.com/{rest}"))
+    } else {
+        None
+    }
+}
+
+fn is_google_opaque_redirect(url: &str) -> bool {
+    (url.contains("/goto?") || url.contains("/url?"))
+        && (url.contains("url=CAES") || url.contains("q=CAES"))
 }
 
 /// Rebuild a result URL from google's `<cite>` line — the only place the target
@@ -824,6 +859,53 @@ async fn resolve_brave_cloaks<B: BrowserBackend>(backend: &B, rows: &mut Vec<Ser
         }
     }
     rows.retain(|r| !r.url.is_empty());
+    renumber(rows);
+}
+
+/// Resolve Google's opaque `/goto?url=CAES…` rows with one HTTP HEAD-like hop
+/// each: the 302 `Location` is the real destination, while the SERP HTML has
+/// no target URL (and newer cards replace the URL-shaped `<cite>` with metadata
+/// such as "1.6K+ likes · 7 years ago"). Rows whose redirect cannot be resolved
+/// are dropped, never reported as google.com results.
+async fn resolve_google_redirects(rows: &mut Vec<SerpResult>, proxy: Option<&str>) {
+    const LANES: usize = 10;
+    let targets: Vec<(usize, String)> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| is_google_opaque_redirect(&r.url))
+        .map(|(i, r)| (i, r.url.clone()))
+        .collect();
+    for chunk in targets.chunks(LANES) {
+        let futs = chunk.iter().map(|(i, target)| {
+            let (i, target) = (*i, target.clone());
+            let proxy = proxy.map(str::to_string);
+            async move {
+                let res = tokio::task::spawn_blocking(move || {
+                    crate::engines::serp_redirect_location(&target, proxy.as_deref())
+                })
+                .await;
+                let target = match res {
+                    Ok(Ok(Some(loc))) => Url::parse("https://www.google.com")
+                        .ok()
+                        .and_then(|base| base.join(&loc).ok())
+                        .map(|u| u.to_string()),
+                    _ => None,
+                };
+                (i, target)
+            }
+        });
+        let got: Vec<(usize, Option<String>)> = futures_util::future::join_all(futs).await;
+        for (i, target) in got {
+            match target {
+                Some(u) if !is_google_opaque_redirect(&u) => {
+                    rows[i].domain = domain(&u);
+                    rows[i].url = u;
+                }
+                _ => rows[i].url.clear(),
+            }
+        }
+    }
+    rows.retain(|r| !r.url.is_empty() && !is_google_opaque_redirect(&r.url));
     renumber(rows);
 }
 
@@ -1705,6 +1787,11 @@ async fn browser_search<B: BrowserBackend>(
             wait_for_results(backend, engine).await?;
             let html = backend.get_html().await?;
             let mut parsed = parse_results(engine, &html, opts.limit);
+            // Google's opaque /goto links and metadata-only cite cards need the
+            // redirect resolved before dedupe; otherwise every row is dropped.
+            if engine == "google" {
+                resolve_google_redirects(&mut parsed, opts.proxy.as_deref()).await;
+            }
             // Brave's organic links are cloaked; resolve them before dedupe so
             // rows that share a target collapse and `domain` is the real site.
             if engine == "brave" {
@@ -1861,6 +1948,9 @@ async fn search_in_tab<B: BrowserBackend>(
             wait_for_results_on(backend, tab, engine).await?;
             let html = backend.html_tab(tab).await?;
             let mut parsed = parse_results(engine, &html, opts.limit);
+            if engine == "google" {
+                resolve_google_redirects(&mut parsed, opts.proxy.as_deref()).await;
+            }
             if engine == "brave" {
                 resolve_brave_cloaks(backend, &mut parsed).await;
             }
@@ -3710,13 +3800,41 @@ mod tests {
           </div>
         </div></body></html>"#;
         let rs = parse_google(html, 10);
-        // The metadata-cite row cannot be resolved, so it is skipped, not invented.
-        assert_eq!(rs.len(), 2);
+        assert_eq!(rs.len(), 3);
         assert_eq!(rs[0].url, "https://github.com/junkurihara/rust-rpxy");
         assert_eq!(rs[0].domain, "github.com");
         assert_eq!(rs[0].snippet, "A simple reverse proxy");
+        // A metadata-only cite keeps the opaque redirect for the browser path
+        // to resolve; it is not silently turned into a google.com result.
+        assert!(
+            rs[1]
+                .url
+                .starts_with("https://www.google.com/goto?url=CAES"),
+            "opaque redirect should survive parsing: {}",
+            rs[1].url
+        );
         // A resolvable /url?q= href still wins over the cite.
-        assert_eq!(rs[1].url, "https://crates.io/crates/proxy-rs");
+        assert_eq!(rs[2].url, "https://crates.io/crates/proxy-rs");
+    }
+
+    #[test]
+    fn google_redirect_location_is_read_without_downloading_the_target() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let (mut sock, _) = listener.accept().unwrap();
+            let mut req = [0u8; 2048];
+            let _ = sock.read(&mut req);
+            sock.write_all(
+                b"HTTP/1.1 302 Found\r\nLocation: https://instagram.com/reel/abc/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            )
+            .unwrap();
+        });
+        let loc =
+            crate::engines::serp_redirect_location(&format!("http://{addr}/goto"), None).unwrap();
+        server.join().unwrap();
+        assert_eq!(loc.as_deref(), Some("https://instagram.com/reel/abc/"));
     }
 
     /// `auto` asks each browser engine for ONE page (SERP_AUTO_PAGE) so a deep
