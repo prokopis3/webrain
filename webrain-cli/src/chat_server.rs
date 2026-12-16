@@ -62,7 +62,8 @@ use copilot_sdk::rpc::{
     McpResourcesReadRequest, McpStartServerRequest, MetadataContextHeaviestMessagesRequest,
     MetadataContextInfoRequest, ModeSetRequest, NameSetRequest, PermissionsSetModeRequest,
     PlanUpdateRequest, QueueRemoveAtRequest, QueueSendNowRequest, QueueUpdateTextRequest,
-    RemoteEnableRequest, RemoteSessionMode, ScheduleStopRequest, SessionManagementMessageRequest,
+    RegisterEventInterestParams, ReleaseEventInterestParams, RemoteEnableRequest,
+    RemoteSessionMode, ScheduleStopRequest, SessionManagementMessageRequest,
     SessionVisibilityStatus, SkillsDisableRequest, SkillsEnableRequest,
     SlashCommandInvocationResult, TasksSendMessageRequest, ToolsExecuteRequest,
     ToolsGetBuiltinDescriptorsRequest, UIEphemeralQueryRequest, UIHandlePendingElicitationRequest,
@@ -101,6 +102,19 @@ const INPUT_WAIT: Duration = Duration::from_secs(300);
 /// second bounds what a kill costs to a sentence, and keeps the write a single
 /// row upsert instead of one per token.
 const DRAFT_EVERY: Duration = Duration::from_secs(1);
+
+/// The interactive events this host answers from the reader loop. The runtime
+/// gates delegation on registered interest (`session.eventLog.registerInterest`):
+/// without it these requests take the runtime's own no-consumer path and the
+/// handlers in `spawn_live` never see them. `mcp.oauth_required` is registered by
+/// the SDK itself once `chat_session::connect` installs its MCP auth handler; the
+/// user-input / plan-mode / auto-mode asks ride the SDK's callback handlers, so
+/// they are not listed here.
+const HOST_INTERESTS: [&str; 3] = [
+    "elicitation.requested",
+    "sampling.requested",
+    "command.queued",
+];
 
 /// The tab icon: the docs site's own logo, downscaled to 64×64 and stripped.
 const FAVICON: &[u8] = include_bytes!("../assets/favicon.png");
@@ -316,6 +330,22 @@ async fn spawn_live(
     let mut events = session.subscribe();
     let out = bus;
     let asked = input.clone();
+    // Tell the runtime this host is listening for the interactive requests the
+    // reader answers below. Registered before the first turn can run, and
+    // released when the reader ends, so the runtime never spends a request on a
+    // consumer that is gone.
+    let mut registered: Vec<String> = Vec::new();
+    let mut interest_types: Vec<String> = Vec::new();
+    for kind in HOST_INTERESTS {
+        let mut p = RegisterEventInterestParams::default();
+        p.event_type = kind.to_string();
+        if let Ok(r) = session.rpc().event_log().register_interest(p).await {
+            registered.push(r.handle);
+            interest_types.push(kind.to_string());
+        }
+    }
+    let interests: Arc<std::sync::Mutex<Vec<String>>> =
+        Arc::new(std::sync::Mutex::new(interest_types));
     // The reader owns a clone: the session itself is handed back in `Live`.
     let reader_session = session.clone();
     // The write-ahead copy of the answer being streamed: one upsert a second, not
@@ -406,6 +436,13 @@ async fn spawn_live(
             // A closed bus just means nobody is watching.
             let _ = out.send(frame.to_string());
         }
+        // The stream is closed: hand the event types back so the runtime stops
+        // treating this host as a consumer of them.
+        for handle in registered {
+            let mut p = ReleaseEventInterestParams::default();
+            p.handle = handle;
+            let _ = reader_session.rpc().event_log().release_interest(p).await;
+        }
     });
     Ok(Live {
         client,
@@ -414,6 +451,7 @@ async fn spawn_live(
         model: std::sync::Mutex::new(provider.model.clone()),
         effort: std::sync::Mutex::new(String::new()),
         base_url: provider.base_url.clone(),
+        interests,
     })
 }
 
@@ -877,6 +915,9 @@ struct Live {
     /// the page asks for one: a session is created before the page can switch.
     effort: std::sync::Mutex<String>,
     base_url: String,
+    /// The event types this host registered interest in, so the page can show
+    /// which interactive requests the runtime will delegate to it.
+    interests: Arc<std::sync::Mutex<Vec<String>>>,
 }
 
 impl Live {
@@ -4144,6 +4185,14 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
                 "peers" => probe!(rpc.management().list(Default::default()).await),
                 "canvas" => probe!(rpc.canvas().list().await),
                 "workflows" => probe!(rpc.workflow().list_runs(Default::default()).await),
+                // Which interactive event types this host asked the runtime to
+                // delegate to it (`HOST_INTERESTS`, plus the SDK's own
+                // `mcp.oauth_required`). Empty means every request takes the
+                // runtime's no-consumer path.
+                "interests" => json!({
+                    "ok": true,
+                    "data": live.interests.lock().map(|v| v.clone()).unwrap_or_default(),
+                }),
                 // `remote` is a write: the SDK exposes enable/disable, not a read.
                 "remote" => json!({
                     "ok": true,
@@ -4159,7 +4208,7 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
                     probe!(rpc.event_log().read(req).await)
                 }
                 _ => json!({
-                    "error": "what: visibility|flags|board|peers|canvas|workflows|remote|eventlog",
+                    "error": "what: visibility|flags|board|peers|canvas|workflows|interests|remote|eventlog",
                 }),
             };
             respond(&mut stream, 200, "application/json", &body.to_string()).await

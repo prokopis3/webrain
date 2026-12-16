@@ -34,10 +34,22 @@ for (const route of [
 }
 
 // Every probe the pick list offers has a server arm, and vice versa.
-for (const what of ["peers", "eventlog", "visibility", "flags", "board", "canvas", "workflows", "remote"]) {
+for (const what of ["peers", "eventlog", "visibility", "flags", "board", "canvas", "workflows", "interests", "remote"]) {
   assert.ok(src.includes(`["${what}",`), `PROBES is missing ${what}`);
   assert.ok(srv.includes(`"${what}" =>`), `/runtime has no arm for ${what}`);
 }
+
+// The runtime gates interactive delegation on registered interest: every event
+// the reader answers must be in HOST_INTERESTS and registered before the first
+// turn, then released when the reader ends. An MCP auth handler is what makes
+// the SDK register `mcp.oauth_required` for the page's sign-in card.
+for (const kind of ["elicitation.requested", "sampling.requested", "command.queued"])
+  assert.ok(srv.includes(`"${kind}"`), `HOST_INTERESTS is missing ${kind}`);
+assert.ok(srv.includes("register_interest(p)"), "no event interest is registered");
+assert.ok(srv.includes("release_interest(p)"), "event interest is never released");
+const sess = readFileSync(new URL("../src/chat_session.rs", import.meta.url), "utf8");
+assert.ok(sess.includes("impl McpAuthHandler for NoMcpAuth"), "no MCP auth handler");
+assert.ok(sess.includes("with_on_auth_request(Arc::new(NoMcpAuth))"), "MCP auth handler is not installed");
 
 // The schedules panel: a dialog with the list, the picked task and the new-task
 // form, opened from the dock and from `/schedules`.

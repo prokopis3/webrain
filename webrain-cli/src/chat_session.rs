@@ -28,7 +28,7 @@ use copilot_sdk::{Client, ClientMode, ClientOptions, IndexMap, MessageOptions, T
 
 use copilot_sdk::handler::{
     AutoModeSwitchHandler, AutoModeSwitchResponse, ExitPlanModeHandler, ExitPlanModeResult,
-    PermissionHandler, UserInputHandler,
+    McpAuthHandler, McpAuthRequest, McpAuthResult, PermissionHandler, UserInputHandler,
 };
 use copilot_sdk::session::Session;
 use copilot_sdk::types::{ExitPlanModeData, RequestId, SessionId};
@@ -311,6 +311,29 @@ impl AutoModeSwitchHandler for AutoAsk {
             }
             _ => AutoModeSwitchResponse::No,
         }
+    }
+}
+
+/// MCP OAuth with no token to hand over: the page's own sign-in card and
+/// `POST /mcp/oauth` are what obtain credentials, not this handler.
+///
+/// Installing it at all is the point — the runtime gates OAuth delegation on
+/// registered interest and the SDK registers `mcp.oauth_required` only for a
+/// session that carries an [`McpAuthHandler`]. Declining here lets the runtime
+/// fall through to its `needs-auth` path while the event still reaches the
+/// reader and the page. One-shot `webrain chat` does not install it, so a CLI
+/// turn keeps the runtime's non-interactive reconnect behaviour untouched.
+struct NoMcpAuth;
+
+#[async_trait::async_trait]
+impl McpAuthHandler for NoMcpAuth {
+    async fn handle(
+        &self,
+        _session: SessionId,
+        _request_id: RequestId,
+        _request: McpAuthRequest,
+    ) -> McpAuthResult {
+        McpAuthResult::Cancelled
     }
 }
 
@@ -739,7 +762,17 @@ pub(crate) async fn connect(
                 .with_mode("replace")
                 .with_content(system_prompt()),
         )
-        .with_mcp(|m| m.with_servers(servers))
+        // `ask` is whether a host is listening (the page, in `--serve`). With it,
+        // an MCP auth request needs a handler for the SDK to register interest in
+        // `mcp.oauth_required` at all — see `NoMcpAuth`.
+        .with_mcp(|m| {
+            let m = m.with_servers(servers);
+            if ask {
+                m.with_on_auth_request(Arc::new(NoMcpAuth))
+            } else {
+                m
+            }
+        })
         // BYOK: `inference.default_provider` is rejected unless the Copilot API
         // path is switched off ("requires github.capi.enabled to be false"), and
         // our key is the only inference path this session has.

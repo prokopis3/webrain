@@ -3305,6 +3305,7 @@
     ["board", "context-board metadata"],
     ["canvas", "canvases declared for this session"],
     ["workflows", "workflow runs"],
+    ["interests", "interactive events the runtime delegates to this host"],
     ["remote", "remote collaboration projection"],
   ];
 

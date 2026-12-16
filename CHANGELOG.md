@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **chat: the host registers event interest, so the runtime actually delegates interactive requests to it.**
+  The runtime gates delegation on `session.eventLog.registerInterest`; without it an elicitation, a sampling
+  request or a queued command takes the runtime's own no-consumer path and the reader's handlers never ran. The
+  server now registers `elicitation.requested`, `sampling.requested` and `command.queued` before the first turn,
+  releases the handles when the event stream closes, and reports the list at `GET /runtime?what=interests`
+  (also in the `/runtime` pick list). `chat_session::connect` installs a declining `McpAuthHandler`
+  (`NoMcpAuth`) in `--serve` mode — the SDK registers `mcp.oauth_required` only for a session that has one,
+  which is what lets the page's sign-in card and `POST /mcp/oauth` be reached at all; a one-shot CLI turn does
+  not install it and keeps the runtime's non-interactive reconnect path.
 - **chat: `/schedules` is an Automation tasks panel — list, details, cancel, and arm a new one.** A `tasks`
   button in the composer dock (and `/schedules`) opens a dialog over the runtime's schedule registry: the armed
   tasks on the left (searchable), the picked task's full prompt, cadence, repeat flag and next run on the right,
