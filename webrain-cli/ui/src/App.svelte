@@ -1812,6 +1812,9 @@
       // `manage_schedule`). Nothing else in the UI can see one, so the timeline
       // is where it has to appear or the agent has silently armed a timer.
       case "session.schedule_created": {
+        // A task the agent or a command armed while the panel is open belongs
+        // in its list without a manual refresh.
+        if (schedOpen) loadSchedules();
         const label = d.displayPrompt || d.prompt || "";
         const every = d.intervalMs ? `every ${ms(d.intervalMs)}` : "";
         const when = d.cron ? `${d.cron}${d.tz ? ` ${d.tz}` : ""}` : d.at ? new Date(d.at).toLocaleString() : "";
@@ -1822,8 +1825,10 @@
         });
       }
       case "session.schedule_cancelled":
+        if (schedOpen) loadSchedules();
         return push({ kind: "note", text: `schedule #${d.id} cancelled` });
       case "session.schedule_rearmed":
+        if (schedOpen) loadSchedules();
         return push({
           kind: "note",
           text: `schedule #${d.id} re-armed · ${d.nextRunAt ? new Date(d.nextRunAt).toLocaleString() : ""}`,
