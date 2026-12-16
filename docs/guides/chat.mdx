@@ -251,8 +251,8 @@ webrain chat "what changed in Rust 1.95" --provider openrouter --search
 webrain chat "what changed in Rust 1.95" --provider groq --search
 ```
 
-`--search` adds one search per turn. The agent can also call `webrain_search` /
-`webrain_serp` itself, mid-turn, as many times as the question needs — that is
+`--search` adds one search per turn. The agent can also call `search` /
+`serp` itself, mid-turn, as many times as the question needs — that is
 what it does without the flag.
 
 ## In a browser
@@ -609,7 +609,7 @@ Every tool row is labelled the way a person would say it — `Searched the web f
 “tickets to Mytilini”`, `Ran curl -s -m 5 http://127.0.0.1:9222/json/version`,
 `Read el.aegeanair.com`, `Edited src/App.svelte` — built on the page from the
 tool's name and its arguments, which is the same trade VS Code's own transcript
-makes (the runtime sends `webrain_serp` and `{q:…}`, not a title). The wire name
+makes (the runtime sends `serp` and `{q:…}`, not a title). The wire name
 stays beside it in small print, because that is what **edit & re-run** sends back.
 The live line above the composer uses the same function, so a step is never named
 two ways, and a failed call appends its reason on one ellipsised line.

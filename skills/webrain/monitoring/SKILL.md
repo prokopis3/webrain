@@ -61,7 +61,7 @@ distinct count. A single read cannot distinguish "unchanged" from "never read".
 Read `distinct` first. `distinct === 0` means the selector matched nothing (wrong
 element or unmounted page) — not "no change". `distinct === 1` over 20 s on a
 live price means you sampled a stale node or a hidden duplicate; check the field
-against `webrain_observe(what="clean")` before believing it.
+against `observe(what="clean")` before believing it.
 
 **Prices are never read from bare text nodes.** Google renders date-grids of prices
 that pollute raw-text scrapes; read the result card / row container instead. The
@@ -99,7 +99,7 @@ scheduler — same tools, same absence of memory.
 
 ## Step 4 — re-pin the target every tick
 
-Measured: right after `webrain_navigate` to CoinMarketCap, a follow-up `webrain_eval`
+Measured: right after `navigate` to CoinMarketCap, a follow-up `webrain_eval`
 executed against the **arXiv tab** that was still open. The reply looked like a
 monitoring result and was a different page's DOM. Nothing in the tool surface tells you
 which target answered.
@@ -107,8 +107,8 @@ which target answered.
 Defences, in order:
 
 1. Assert the page inside the same eval: `if (!location.href.includes('coinmarketcap')) return JSON.stringify({error:'wrong tab', url: location.href})`.
-2. `webrain_observe(what="state")` and compare `url` before trusting the series.
-3. `webrain_navigate` at the top of the tick rather than relying on the tab still being there.
+2. `observe(what="state")` and compare `url` before trusting the series.
+3. `navigate` at the top of the tick rather than relying on the tab still being there.
 
 Treat a series whose `url` you did not verify as no data at all.
 
@@ -116,12 +116,12 @@ Treat a series whose `url` you did not verify as no data at all.
 
 | Gap | Evidence | Workaround |
 |---|---|---|
-| **`webrain_watch` is video-only** (`url` = video or local path) | tool schema; no generic page watch | poll with `webrain_eval` (step 1) |
+| **`watch` is video-only** (`url` = video or local path) | tool schema; no generic page watch | poll with `webrain_eval` (step 1) |
 | **`webrain_eval` has a ~30 s CDP timeout** | a loop over 30 s returns an error, not partial data | cap at 25 s, return early, repeat |
 | **Eval may answer on the wrong target** | arXiv tab answered after navigating to CMC | assert `location.href` in the JS (step 4) |
 | **`webrain_wait` has no change predicate** | only `ms` / `selector` / `text` | sample in JS, or the planned `until:"text_changed"` below |
 | **No history between calls** | no store, no scheduler | the agent's own series / a JSONL append from cron |
-| **`webrain_batch` can report success with zero work** | `status:"ok"` with `ok:0` and `Target.createTarget: Failed to open a new tab` | check `ok`/`errors`, not just `status` |
+| **`batch` can report success with zero work** | `status:"ok"` with `ok:0` and `Target.createTarget: Failed to open a new tab` | check `ok`/`errors`, not just `status` |
 
 ### The change predicate that does not exist yet
 
@@ -129,7 +129,7 @@ The laziest honest fix inside the tool (not in the agent) is a **predicate on th
 existing wait** — no scheduler, no store, no 19th tool:
 
 ```
-webrain_interact { action: "wait", until: "text_changed",
+interact { action: "wait", until: "text_changed",
                    selector: "<node>", previous_value: "<last read>",
                    timeout_ms: 60000 }
 → { status: "ok", changed: true, value: "<new text>" }   or   { changed: false }
@@ -153,14 +153,14 @@ Until that ships, do it in one `webrain_eval`:
 ## Protected / authenticated live feeds
 
 Order books, sports feeds and dashboards behind a wall are **real Chrome + persistent
-profile + session** (`webrain launch` / `webrain_session(op=login)`), never the
+profile + session** (`webrain launch` / `session(op=login)`), never the
 anonymous retry loop. Read `challenge` on every navigate: a challenge page is not a
 successful navigation, and a series sampled from it is not data.
 
 ## Inventory mode (links, images, video)
 
 When "monitoring" really means "watch what the page links to / serves", use
-`webrain_observe(what="assets")` — one pass returning:
+`observe(what="assets")` — one pass returning:
 
 | Group | What it catches that `navigate`'s `links` does not |
 |---|---|
@@ -175,7 +175,7 @@ Use `only=links|images|videos` when you want one group.
 For a whole site in one call:
 
 ```
-webrain_batch { op: "assets", urls: [...], max: 20, concurrency: 4 }
+batch { op: "assets", urls: [...], max: 20, concurrency: 4 }
 ```
 
 `max` defaults to **200** in batch; pass `max: 20` deliberately for counts plus a sample. Measured on 20
@@ -200,7 +200,7 @@ showed 98 — the backgrounds are not a rounding error.
 
 **YouTube watch pages report no `videos`.** The media is `blob:` URLs served from
 `googlevideo.com` behind MSE, so there is no http URL in the DOM to collect. Use
-`webrain_observe(what="media", url=...)` — that captures the network requests
+`observe(what="media", url=...)` — that captures the network requests
 instead. `assets` finds *embeds and files*, `media` finds *streams*.
 
 ## Reporting

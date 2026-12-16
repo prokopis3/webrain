@@ -38,42 +38,42 @@ Web automation shouldn't mean wiring up a driver, a browser download, and your o
 
 ## What you can do with it
 
-- **Scrape at scale** — `webrain_batch` runs one op across many URLs in parallel tabs; `webrain_crawl` handles spider / sitemap / infinite-scroll / URL-validation, fetches static sites over HTTP (`http_only`) or renders only JS shells (`render_if_needed`), drops near-duplicate pages, and keeps auto-throttle and checkpoint-resume.
-- **Monitor pages without re-downloading** — `if_changed` on `webrain_scrape` (and on `webrain_batch op=scrape`) is a conditional GET: an unchanged page answers a 304 or `changed:false` with no body, a changed one returns the new content and extracted data from the same response.
-- **Structured data without hand-written selectors** — `webrain_extract` mode `autoschema` proposes the repeated container, then `schema` / `regex` / `table` / `jsonld` read it. All zero-LLM.
+- **Scrape at scale** — `batch` runs one op across many URLs in parallel tabs; `crawl` handles spider / sitemap / infinite-scroll / URL-validation, fetches static sites over HTTP (`http_only`) or renders only JS shells (`render_if_needed`), drops near-duplicate pages, and keeps auto-throttle and checkpoint-resume.
+- **Monitor pages without re-downloading** — `if_changed` on `scrape` (and on `batch op=scrape`) is a conditional GET: an unchanged page answers a 304 or `changed:false` with no body, a changed one returns the new content and extracted data from the same response.
+- **Structured data without hand-written selectors** — `extract` mode `autoschema` proposes the repeated container, then `schema` / `regex` / `table` / `jsonld` read it. All zero-LLM.
 - **Stealth login** — real-Chrome profiles with an encrypted local credential vault (AES-256-GCM + optional TOTP), plus cookie transfer across engines.
-- **Get past challenges** — every `webrain_navigate` reports a `challenge` field; protected sites are attempted with real Chrome + a persistent profile + native login, and whether a gate clears depends on the site. Native CAPTCHA/vision v2 (drag, `eval_in_frame`, vision ask) — no Python sidecar.
-- **See the page** — `webrain_observe` (state / a11y / semantic tree) plus vision tiles (screenshot → vector store) for tables and charts.
-- **Structured search** — `webrain_serp` returns typed JSON (`position`/`title`/`url`/`domain`/`snippet`), deduped and paginated, across provider tiers: free HTTP engines → Brave API key → browser render → serpapi. A caller can pass its own engine set (`engines:[...]`); browser engines run in their own tabs and the answers are fused with Reciprocal Rank Fusion.
-- **Read anything** — `webrain_pdf` (extract + render), JSON-LD, media, plus `webrain_scrape` for static pages over plain HTTP with no browser process at all.
+- **Get past challenges** — every `navigate` reports a `challenge` field; protected sites are attempted with real Chrome + a persistent profile + native login, and whether a gate clears depends on the site. Native CAPTCHA/vision v2 (drag, `eval_in_frame`, vision ask) — no Python sidecar.
+- **See the page** — `observe` (state / a11y / semantic tree) plus vision tiles (screenshot → vector store) for tables and charts.
+- **Structured search** — `serp` returns typed JSON (`position`/`title`/`url`/`domain`/`snippet`), deduped and paginated, across provider tiers: free HTTP engines → Brave API key → browser render → serpapi. A caller can pass its own engine set (`engines:[...]`); browser engines run in their own tabs and the answers are fused with Reciprocal Rank Fusion.
+- **Read anything** — `pdf` (extract + render), JSON-LD, media, plus `scrape` for static pages over plain HTTP with no browser process at all.
 - **Talk to it, and watch it work** — `webrain chat` drives all of the above from your own model key; `chat --serve` puts that turn in a page with tool cards you can re-run, model-written follow-up chips, conversation totals, and replies that can be laid out as cards or tables instead of prose. See [Chat](#chat).
 
 ## Key Features
 
 ### Browser automation with durable session state
-- **Three engines, one CDP contract.** Chrome, obscura, and Lightpanda — plus any external CDP server (Moli, for example) — are driven through the same backend; `cdp_urls` fans out across endpoints, and `webrain_batch` reports the concurrency it actually obtained.
+- **Three engines, one CDP contract.** Chrome, obscura, and Lightpanda — plus any external CDP server (Moli, for example) — are driven through the same backend; `cdp_urls` fans out across endpoints, and `batch` reports the concurrency it actually obtained.
 - **Honest capability reports.** `caps()` in `navigate` and batch replies names the engine and reports layout, screenshots, PDF, tabs, trusted input and geo emulation as `true`/`false`/`null`; `null` means "not proven on this connection", and a Chrome-shaped endpoint is not assumed to be Chrome.
-- **Sessions are state, not a fresh browser.** `webrain_session` keeps profiles, cookies, storage state, and authenticated tabs; profiles live on disk per service/account.
+- **Sessions are state, not a fresh browser.** `session` keeps profiles, cookies, storage state, and authenticated tabs; profiles live on disk per service/account.
 - **Protected-site workflow.** Persistent Chrome profiles plus an encrypted vault (AES-256-GCM, optional TOTP) for native login; every navigation returns a `challenge`/`crippled` classification.
-- **Network observability.** `webrain_network` captures the page's own requests and response bodies; `webrain_stats` separates host pressure from page latency.
+- **Network observability.** `network` captures the page's own requests and response bodies; `stats` separates host pressure from page latency.
 
 ### Crawling and batch execution
-- **Full crawl engine.** `webrain_crawl` supports BFS/DFS/best-first spiders, sitemap discovery, infinite-scroll scanning, and URL validation, with allow/deny filters, domain allowlists, per-domain concurrency, robots.txt, retries, AutoThrottle, and `crawldir` checkpoint/resume.
+- **Full crawl engine.** `crawl` supports BFS/DFS/best-first spiders, sitemap discovery, infinite-scroll scanning, and URL validation, with allow/deny filters, domain allowlists, per-domain concurrency, robots.txt, retries, AutoThrottle, and `crawldir` checkpoint/resume.
 - **Pay for the page, not the browser.** `http_only` keeps static crawls browserless; `render_if_needed` fetches over HTTP and renders only JS shells; `dedupe_pages` collapses paginated near-duplicates before they reach the reply.
 - **Proxy lanes, not request rotation.** `webrain proxy-lanes` prints one browser lane per `WEBRAIN_PROXIES` exit plus a ready `cdp_urls` batch payload, because a browser's egress is fixed at launch.
-- **Batch across URLs.** `webrain_batch` runs fetch/markdown/extract/scrape/read/eval/interact/screenshot/assets over many URLs, using parallel tabs or the no-browser HTTP path.
+- **Batch across URLs.** `batch` runs fetch/markdown/extract/scrape/read/eval/interact/screenshot/assets over many URLs, using parallel tabs or the no-browser HTTP path.
 - **Resource control.** Disable resources, block trackers, cap memory-aware tab budgets, set navigation timeouts/retries, and pin proxies per request or profile.
 - **Recoverable by design.** Checkpoints, response caches, retry/backoff, and dead-endpoint stats keep long jobs diagnosable.
 
 ### Structured extraction and media
-- **Selectors optional.** `webrain_extract` mode `autoschema` finds the repeated container; `schema`, `regex`, `table`, `jsonld`, and `bm25` turn it into structured JSON without an LLM — `table` builds a real thead/colspan/rowspan grid and `jsonld` includes schema.org microdata.
-- **Read everything.** `webrain_scrape` for static HTTP, `webrain_observe` for state/a11y/semantic/Shadow DOM, `webrain_pdf` for text/render/images, and vision tiles for charts and tables.
-- **Media pipeline.** `webrain_watch` produces timestamped transcripts and frames with local Whisper, while downloads support plain HTTP and yt-dlp.
-- **Search as data.** `webrain_serp` returns typed, deduped, paginated results across HTTP engines, Brave API, browser render, and serpapi, with per-engine provenance; `auto` and caller-supplied `engines:[...]` fuse results with RRF, and browser searches run in isolated tabs.
+- **Selectors optional.** `extract` mode `autoschema` finds the repeated container; `schema`, `regex`, `table`, `jsonld`, and `bm25` turn it into structured JSON without an LLM — `table` builds a real thead/colspan/rowspan grid and `jsonld` includes schema.org microdata.
+- **Read everything.** `scrape` for static HTTP, `observe` for state/a11y/semantic/Shadow DOM, `pdf` for text/render/images, and vision tiles for charts and tables.
+- **Media pipeline.** `watch` produces timestamped transcripts and frames with local Whisper, while downloads support plain HTTP and yt-dlp.
+- **Search as data.** `serp` returns typed, deduped, paginated results across HTTP engines, Brave API, browser render, and serpapi, with per-engine provenance; `auto` and caller-supplied `engines:[...]` fuse results with RRF, and browser searches run in isolated tabs.
 
 ### AI-native by design
 - **MCP server, not a wrapper.** 19 intent-based tools over stdio or HTTP; works with Copilot, Claude, Cursor, Codex, DeepSeek Harness, or a custom agent loop.
-- **Agent guidance in the binary.** `webrain_guide`, the task-to-tool map, browser/challenge decision tree, and installable skills ship with the server.
+- **Agent guidance in the binary.** `guide`, the task-to-tool map, browser/challenge decision tree, and installable skills ship with the server.
 - **No hosted scraping API in the middle.** Extraction, embeddings/vision, and video transcription run locally; model access is BYOK.
 - **Chat surface.** `webrain chat --serve` renders tool calls as cards, supports follow-up chips, and keeps runtime sessions across restarts.
 
@@ -107,7 +107,7 @@ Paste this into Claude Code, Cursor, Copilot, Codex, DeepSeek Harness, or anothe
 Install webrain from https://docs.webrayn.dev/installation (or a release binary).
 Run `webrain install` once so a browser engine is available.
 Register `webrain mcp` as a stdio MCP server in my client configuration.
-Verify with `webrain doctor`, then call webrain_navigate and webrain_extract
+Verify with `webrain doctor`, then call navigate and extract
 on https://example.com. Report the doctor result and the first tool result,
 or tell me what I need to restart.
 ```
@@ -217,9 +217,9 @@ and every MCP tool has a command twin — see [Commands](#commands).
 
 ### Selecting elements
 
-The MCP tools drive elements by **index**, not by CSS selector: `webrain_navigate` /
-`webrain_observe` return the interactive elements (`a, button, input, select, textarea,
-[role=button]`) and `webrain_interact` takes that index — `{"action": "click", "index": 3}`.
+The MCP tools drive elements by **index**, not by CSS selector: `navigate` /
+`observe` return the interactive elements (`a, button, input, select, textarea,
+[role=button]`) and `interact` takes that index — `{"action": "click", "index": 3}`.
 The CLI uses the same 1-indexed refs:
 
 ```bash
@@ -260,7 +260,7 @@ webrain diff <a> <b> [--max N] [--json]           # what changed between two pag
 webrain chat "<prompt>" [--provider P] [--search] # one agent turn on your own model key
 ```
 
-The 19-tool MCP surface is discovered dynamically — `webrain_guide` lists
+The 19-tool MCP surface is discovered dynamically — `guide` lists
 it for the LLM (see [MCP Tools](#mcp-tools)) — and `webrain tool` runs any one of
 them from a shell, so an extraction or a network log needs no model and no key.
 
@@ -387,7 +387,7 @@ engines otherwise) and the closing cost line: [chat guide](docs/guides/chat.mdx)
 
 ## Browser Engines
 
-One CDP backend, four ways to reach a page. The engine is a per-task decision, not a global default — `webrain_batch` can mix them per request.
+One CDP backend, four ways to reach a page. The engine is a per-task decision, not a global default — `batch` can mix them per request.
 
 | | **real Chrome** | **obscura** | **lightpanda** | **fetch_http** |
 |---|---|---|---|---|
@@ -433,8 +433,8 @@ than as webrain features.
 **Key rules (see [Agent Decision Guide](#agent-decision-guide)):**
 
 - **Never** use obscura/lightpanda for Material/SPA interaction — they still lack the layout engine for complex Material UI widgets. Obscura v0.2.0+ **render builds** can screenshot and export PDFs (native Rust renderer). Lightpanda v1.0.6+ draws screenshots from its layout engine; older builds returned a text-only placeholder. Route interactive SPAs to real Chrome via `cdp_urls:["http://127.0.0.1:9222"]`.
-- **Parallelism differs per engine.** Chrome and obscura open N tabs on one connection, so `concurrency` is the lever. **Lightpanda 1.0.7+ also accepts multiple tabs on one connection** (older builds were single-target and errored `TargetAlreadyLoaded` on the 2nd `Target.createTarget`); `webrain_batch` probes the endpoint and reports the truth (`single_target:false, effective_concurrency:N`). On light pages parallel tabs are a real win (8 example.com pages: 1 tab 2.15 s vs 4 tabs 0.36 s). On heavy same-origin pages, tabs on one connection share that connection's browser context and contend: measured through the **DSH MCP/release path** on the 50 Akis pages, 4 CDP connections took 22.2 s and 6 took **21.6 s** — a marginal gain, because the workload is CPU/origin-bound. Use tabs for light pages and repeat the endpoint in `cdp_urls` with `per_backend_concurrency:1` for heavy pages; older Lightpanda builds are connection-only. Hosted `wss://` endpoints (e.g. Lightpanda Cloud) are accepted directly.
-- Read the `challenge` field after every `webrain_navigate`. If it's non-null, the page is gated — use real Chrome + a persistent profile + session (`webrain launch` / `webrain login`).
+- **Parallelism differs per engine.** Chrome and obscura open N tabs on one connection, so `concurrency` is the lever. **Lightpanda 1.0.7+ also accepts multiple tabs on one connection** (older builds were single-target and errored `TargetAlreadyLoaded` on the 2nd `Target.createTarget`); `batch` probes the endpoint and reports the truth (`single_target:false, effective_concurrency:N`). On light pages parallel tabs are a real win (8 example.com pages: 1 tab 2.15 s vs 4 tabs 0.36 s). On heavy same-origin pages, tabs on one connection share that connection's browser context and contend: measured through the **DSH MCP/release path** on the 50 Akis pages, 4 CDP connections took 22.2 s and 6 took **21.6 s** — a marginal gain, because the workload is CPU/origin-bound. Use tabs for light pages and repeat the endpoint in `cdp_urls` with `per_backend_concurrency:1` for heavy pages; older Lightpanda builds are connection-only. Hosted `wss://` endpoints (e.g. Lightpanda Cloud) are accepted directly.
+- Read the `challenge` field after every `navigate`. If it's non-null, the page is gated — use real Chrome + a persistent profile + session (`webrain launch` / `webrain login`).
 - Extract from container/card-level DOM, not bare `$` text nodes (Google Flights renders a spurious price grid).
 
 ## Security model — page content is untrusted
@@ -448,29 +448,29 @@ Scrapers are a **prompt-injection delivery channel**: whatever a page says ends 
 
 ## MCP Tools
 
-The surface is **intent-based** (firecrawl-style) — each tool has a `what` / `action` / `op` / `mode` selector, so the LLM picks a boundary, not a primitive. Every capability is preserved as a selector value, and all 19 tools are discovered dynamically (`webrain_guide` lists them for the LLM):
+The surface is **intent-based** (firecrawl-style) — each tool has a `what` / `action` / `op` / `mode` selector, so the LLM picks a boundary, not a primitive. Every capability is preserved as a selector value, and all 19 tools are discovered dynamically (`guide` lists them for the LLM):
 
 | Tool | What it does |
 |---|---|
-| `webrain_navigate` | Go to a URL — page state + `challenge` / `crippled` detection. The entry point. |
-| `webrain_observe` | Read the current page: `what` = state · a11y · semantic · html · images · console · flatten (Shadow DOM) · fit · clean · screenshot · pixel (burst: `frames` / `gap_ms` / `clip`) · page_info · annotate · media |
-| `webrain_network` | The page's own HTTP traffic: `op` = log (every request: method/type/status/mime/bytes/ms) · request (`id` → that response body, JSON parsed) · requests · clear |
-| `webrain_interact` | Drive the page: `action` = click · click_coords · type · press · scroll · nav · tab · select · hover · check · dialog · wait · upload · dismiss_overlays · add_init_script |
-| `webrain_extract` | Structured data: `mode` = schema (CSS) · regex · jsonld · table · autoschema · bm25 |
-| `webrain_scrape` | No-browser HTTP fetch of one URL (static only, no render) |
-| `webrain_batch` | One op across many URLs: `op` = fetch · markdown · extract · **scrape** (CSS schema, no browser) · **read** (markdown negotiation per URL) · interact · eval · screenshot · autoschema · assets, in parallel tabs or over the HTTP path (`proxy`, `cdp_urls` fan-out) |
-| `webrain_crawl` | Site traversal: `mode` = spider (BFS/DFS/best-first + autothrottle + checkpoint) · sitemap · scan · validate |
-| `webrain_search` | Web search (duckduckgo · google · bing · brave) |
-| `webrain_serp` | Structured JSON search: `position`/`title`/`url`/`domain`/`snippet` across duckduckgo · bing · yahoo · baidu · yandex · google · brave · auto (dedupe · paginate · region-pin · proxy · Brave API key · serpapi) |
-| `webrain_pdf` | PDF work: `op` = page · extract (→ markdown) · render (→ vision tiles) · images |
-| `webrain_download` | Files/media: `engine` = http (stream) · ytdlp (HLS/playlists) |
-| `webrain_watch` | Video → timestamped transcript + frames (no browser; `vision:true` → text captions) |
-| `webrain_session` | Browser/auth/session: `op` = open · close · list · cookies · setcookies · save_state · restore_state · profiles · login · close_launch |
-| `webrain_vision` | Screenshot-tile vision: `op` = index · retrieve · ask (local Qwen3-VL question answering over a viewport or clip region) |
+| `navigate` | Go to a URL — page state + `challenge` / `crippled` detection. The entry point. |
+| `observe` | Read the current page: `what` = state · a11y · semantic · html · images · console · flatten (Shadow DOM) · fit · clean · screenshot · pixel (burst: `frames` / `gap_ms` / `clip`) · page_info · annotate · media |
+| `network` | The page's own HTTP traffic: `op` = log (every request: method/type/status/mime/bytes/ms) · request (`id` → that response body, JSON parsed) · requests · clear |
+| `interact` | Drive the page: `action` = click · click_coords · type · press · scroll · nav · tab · select · hover · check · dialog · wait · upload · dismiss_overlays · add_init_script |
+| `extract` | Structured data: `mode` = schema (CSS) · regex · jsonld · table · autoschema · bm25 |
+| `scrape` | No-browser HTTP fetch of one URL (static only, no render) |
+| `batch` | One op across many URLs: `op` = fetch · markdown · extract · **scrape** (CSS schema, no browser) · **read** (markdown negotiation per URL) · interact · eval · screenshot · autoschema · assets, in parallel tabs or over the HTTP path (`proxy`, `cdp_urls` fan-out) |
+| `crawl` | Site traversal: `mode` = spider (BFS/DFS/best-first + autothrottle + checkpoint) · sitemap · scan · validate |
+| `search` | Web search (duckduckgo · google · bing · brave) |
+| `serp` | Structured JSON search: `position`/`title`/`url`/`domain`/`snippet` across duckduckgo · bing · yahoo · baidu · yandex · google · brave · auto (dedupe · paginate · region-pin · proxy · Brave API key · serpapi) |
+| `pdf` | PDF work: `op` = page · extract (→ markdown) · render (→ vision tiles) · images |
+| `download` | Files/media: `engine` = http (stream) · ytdlp (HLS/playlists) |
+| `watch` | Video → timestamped transcript + frames (no browser; `vision:true` → text captions) |
+| `session` | Browser/auth/session: `op` = open · close · list · cookies · setcookies · save_state · restore_state · profiles · login · close_launch |
+| `vision` | Screenshot-tile vision: `op` = index · retrieve · ask (local Qwen3-VL question answering over a viewport or clip region) |
 | `webrain_eval` | Arbitrary JS in the page (escape hatch) |
-| `webrain_eval_in_frame` | Run JS inside a cross-origin iframe (isolated world) — including out-of-process iframes; `pick:"largest"` chooses the challenge over its checkbox |
-| `webrain_stats` | Host health — load, memory, browser process count (is the page slow, or the machine?) |
-| `webrain_guide` | Agent decision guide (browser/challenge/extraction/delegation) |
+| `eval_in_frame` | Run JS inside a cross-origin iframe (isolated world) — including out-of-process iframes; `pick:"largest"` chooses the challenge over its checkbox |
+| `stats` | Host health — load, memory, browser process count (is the page slow, or the machine?) |
+| `guide` | Agent decision guide (browser/challenge/extraction/delegation) |
 
 Legacy one-action tool names still dispatch (backward compatible via `map_surface()`).
 
@@ -494,7 +494,7 @@ could even read them. Both failure modes are now tool features:
   in one call, with `viewport` clip coordinates converted to the capture API's document space
   (`+scrollY`).
 
-The same flow then solved a grid-pattern drag puzzle with `webrain_interact drag` → Verify and
+The same flow then solved a grid-pattern drag puzzle with `interact drag` → Verify and
 returned a **2,494-character `h-captcha-response` token**.
 
 > This is an **estimate, not a benchmark**: ~26 minutes → ~3–6 minutes is reconstructed from
@@ -506,7 +506,7 @@ returned a **2,494-character `h-captcha-response` token**.
 
 ## Watch videos (local AI, no browser)
 
-`webrain_watch` (MCP) / `webrain watch` (CLI) turns **any video** — URL or
+`watch` (MCP) / `webrain watch` (CLI) turns **any video** — URL or
 local file — into a timestamped transcript + frames, with **no browser**:
 
 ```bash
@@ -538,17 +538,17 @@ Numbers from real runs in this repo, not estimates. Rerun the PDF comparison wit
 | Vision on a page the text layer lost | page 7: **0 chars** in text, recovered the appendix heading + the Figure 2 caption in 16 s |
 | Domain link crawl, static docs site — HTTP-only, sitemap-seeded, 20 routes, 8 workers | **20 pages, 0 errors, 400 unique same-domain links in 2.1 s** (first 200 saved) |
 | Sitemap inventory, same site | **38 URLs** from 2 sitemaps in **~274 ms** |
-| **Same 40 docs pages vs Crawl4AI 0.9.6**, 6 lanes each, both markdown | `webrain_batch` over MCP HTTP **5.6-11.8 s** (median 11.3 s) vs Crawl4AI **18.0-28.9 s** (median 21.5 s), 40/40 both |
+| **Same 40 docs pages vs Crawl4AI 0.9.6**, 6 lanes each, both markdown | `batch` over MCP HTTP **5.6-11.8 s** (median 11.3 s) vs Crawl4AI **18.0-28.9 s** (median 21.5 s), 40/40 both |
 
 The link rows were measured on `https://scrapling.readthedocs.io/en/latest/`
-with `webrain_crawl {http_only:true, seed_from_sitemap:true, same_domain:true,
+with `crawl {http_only:true, seed_from_sitemap:true, same_domain:true,
 max_pages:20, concurrency:8}`. It follows links, so it is a lower bound on the
 site's link graph, not a claim of every URL; the sitemap row is the
 published-URL side.
 
 The Crawl4AI row is the same 40 URLs through both tools, both headless Chromium,
 both producing markdown (~2.7 MB), both given 6 lanes. webrain was called the way
-a client calls it, `webrain_batch` over the MCP HTTP transport (`webrain mcp
+a client calls it, `batch` over the MCP HTTP transport (`webrain mcp
 --http 9223`), and finished in 5.6-11.8 s; Crawl4AI 0.9.6 took 18.0-18.5 s pinned
 to 6 lanes and 21.5-28.9 s on its own default dispatcher (10 permits), 40/40
 either way. Crawl4AI's markdown step is not the cost (17.4 s with it switched
@@ -584,7 +584,7 @@ are theirs, not ours, and are kept that way in
 
 > ⚡ **50 pages → 10.5 s on a local stealth engine, 11.7 s on local Chrome, 36.9–37.6 s through the cloud — with a full structured payload (~10.5 KB per page).**
 >
-> These are measured end-to-end runs of `webrain_batch`, not synthetic micro-benchmarks.
+> These are measured end-to-end runs of `batch`, not synthetic micro-benchmarks.
 > The 50-page runs use the same recipe URLs; the local lightpanda rows use a **compact
 > JSON-LD read** rather than the 7-field full-extraction schema, so their payload and wall
 > time are not directly comparable to the Chrome/obscura rows. The difference in the others
@@ -725,7 +725,7 @@ The complete list, with defaults and the allow/deny rules, is in
 | `WEBRAIN_CHROME` / `WEBRAIN_LIGHTPANDA` / `WEBRAIN_OBSCURA` | Explicit engine binary paths — `engine not found` means one of these is wrong or nothing is installed | auto-discovered |
 | `WEBRAIN_PROFILES_DIR` | Persistent browser-profile root. Profiles are what keeps a login or a solved challenge across calls; pointing this somewhere new looks exactly like being logged out | `%APPDATA%\webrain\profiles` / `~/.local/share/webrain/profiles` |
 | `WEBRAIN_PROXIES` | Proxy rotation pool (comma/newline list) for the HTTP engines and the google/brave guest Chrome; a per-call `proxy` overrides it | unset |
-| `WEBRAIN_SKILLS_DIR` | Directory of operator `*.md` skills the agent reads through `webrain_guide(topic="skill:<name>")` | `<engine cache>/skills` (filled by `webrain install skills`) |
+| `WEBRAIN_SKILLS_DIR` | Directory of operator `*.md` skills the agent reads through `guide(topic="skill:<name>")` | `<engine cache>/skills` (filled by `webrain install skills`) |
 | `WEBRAIN_MCP_TOOLS` | Advertise only the named MCP tools (`serp,scrape`). The full schema set is ~8k tokens before your prompt — over Groq's free 7,000 tokens/minute cap, so trimming is what makes that tier run | all tools |
 | `BRAVE_API_KEY` | Enables the keyed Brave SERP provider — `--engine brave` then needs no browser | unset |
 | `GROQ_API_KEY` / `OPENAI_API_KEY` / `FIREWORKS_API_KEY` | Optional cloud STT and vision; the bundled local stack needs no keys | unset |
@@ -815,8 +815,8 @@ MCP server and the CLI run as different users or in a container.
 **How the agent reads one** — two topics on the guide tool:
 
 ```
-webrain_guide(topic="skills")          # index of installed skills
-webrain_guide(topic="skill:<name>")    # that skill's full text
+guide(topic="skills")          # index of installed skills
+guide(topic="skill:<name>")    # that skill's full text
 ```
 
 `webrain install skills` also prints a warning when an installed skill names a
@@ -865,13 +865,13 @@ webrain (single binary)
    ON by default, no forged UA / `Emulation.setAutomationOverride` — patchright
    parity) and waits out Cloudflare/captcha interstitials natively — so it can
    log into real sites.
-3. The MCP layer exposes every action as a tool. An LLM picks tools by intent; `webrain_guide` + the Agent Decision Guide encode the *which-browser / which-tool* decisions so the LLM never guesses.
+3. The MCP layer exposes every action as a tool. An LLM picks tools by intent; `guide` + the Agent Decision Guide encode the *which-browser / which-tool* decisions so the LLM never guesses.
 4. Extraction is generic — autoschema probes the DOM, JSON/regex/table extractors read container-level structure, spider/batch/sitemap crawl at scale, vision tiles give the model "eyes" for tables/charts.
 
 **Data flow (LLM → browser):**
 
 ```
-LLM prompt → tool call (webrain_navigate/extract/batch/…) → CdpBackend → CDP → engine (Chrome/lightpanda/obscura)
+LLM prompt → tool call (navigate/extract/batch/…) → CdpBackend → CDP → engine (Chrome/lightpanda/obscura)
         ← JSON result (PageState, extracted rows, stats) ←
 ```
 
@@ -952,7 +952,7 @@ docker buildx build --platform=linux/amd64,linux/arm64 -t ghcr.io/prokopis3/webr
 
 **Screenshots fail / blank on obscura or lightpanda** → obscura v0.2.0+ render builds support screenshots; a no-render build has no paint engine. On lightpanda the cut-over is v1.0.6: from there `captureScreenshot` draws from the layout engine, and older builds returned a text-only placeholder. Use real Chrome for anything that needs a full layout engine.
 
-**Empty a11y tree** → the page likely never rendered (consent/challenge page) or the control needs interaction. Check `webrain_navigate`'s `challenge`; try real Chrome; drop the `role` filter and use `filter` on the label.
+**Empty a11y tree** → the page likely never rendered (consent/challenge page) or the control needs interaction. Check `navigate`'s `challenge`; try real Chrome; drop the `role` filter and use `filter` on the label.
 
 **`lightpanda not found` / `obscura not found`** → install the binary (see [Browser Engines](#browser-engines)) or set `WEBRAIN_LIGHTPANDA` / `WEBRAIN_OBSCURA`.
 

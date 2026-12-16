@@ -67,20 +67,20 @@ profile (`patchReload: live`) picks the bundle up without a restart.
 - One enabled row titled **MCP client** (row id `webrain-mcp`,
   `serverName: webrain`). `@deepseek-ai/dsh-mcp-client` owns the row's title and
   generic artwork; the webrain icon belongs to the bundle card.
-- The tools `mcp__webrain__webrain_navigate`, `mcp__webrain__webrain_extract`,
-  `mcp__webrain__webrain_batch`, `mcp__webrain__webrain_observe`,
-  `mcp__webrain__webrain_guide`, and the rest of webrain's 19-tool surface. The
-  decision rules live in the `webrain_guide` tool, not in the prompt.
+- The tools `mcp__webrain__navigate`, `mcp__webrain__extract`,
+  `mcp__webrain__batch`, `mcp__webrain__observe`,
+  `mcp__webrain__guide`, and the rest of webrain's 19-tool surface. The
+  decision rules live in the `guide` tool, not in the prompt.
 
 ## Verify
 
 1. **Plugins** shows the *webrain browser tools* bundle and one enabled
    **MCP client** row.
-2. Ask the agent to call `mcp__webrain__webrain_guide`. It returns the
+2. Ask the agent to call `mcp__webrain__guide`. It returns the
    browser/challenge/extraction decision guide.
 3. Then a real task:
 
-   > Call `mcp__webrain__webrain_guide`, then open `https://example.com` and
+   > Call `mcp__webrain__guide`, then open `https://example.com` and
    > extract the heading.
 
 ## Configure
@@ -133,7 +133,7 @@ mcp-client instance`.
 | Install fails with `ERR_PNPM_ADDING_TO_ROOT` | the profile is a pnpm workspace root and pnpm refuses the add | add `ignore-workspace-root-check=true` to the profile's `.npmrc`, then retry |
 | Tool calls time out on heavy pages | the default call budget is below the page's cost | raise `toolCallTimeoutMs` on the `webrain-mcp` row |
 | Navigation fails with a missing browser/engine | `webrain install` never ran | run `webrain install`, then `webrain doctor` |
-| `webrain_navigate` returns a `challenge` | the page is gated | use real Chrome: `webrain launch <service> <profile> <url>` then `webrain login`, or point `CDP_URL` at that Chrome |
+| `navigate` returns a `challenge` | the page is gated | use real Chrome: `webrain launch <service> <profile> <url>` then `webrain login`, or point `CDP_URL` at that Chrome |
 
 ## Related
 

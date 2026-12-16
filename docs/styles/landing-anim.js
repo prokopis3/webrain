@@ -790,10 +790,10 @@
     prices: {
       prompt: 'scrape product prices from shop.example.com',
       lines: [
-        { k: 'cmd', t: 'webrain_navigate', out: '→ ok · 0 challenges' },
-        { k: 'cmd', t: 'webrain_observe · what=state', out: '→ 24 product cards detected' },
-        { k: 'cmd', t: 'webrain_extract · mode=autoschema', out: '→ schema: {title, price, url}' },
-        { k: 'cmd', t: 'webrain_extract · mode=schema', out: '→ 42 rows' }
+        { k: 'cmd', t: 'navigate', out: '→ ok · 0 challenges' },
+        { k: 'cmd', t: 'observe · what=state', out: '→ 24 product cards detected' },
+        { k: 'cmd', t: 'extract · mode=autoschema', out: '→ schema: {title, price, url}' },
+        { k: 'cmd', t: 'extract · mode=schema', out: '→ 42 rows' }
       ],
       card: {
         title: 'result.json · 42 items',
@@ -803,9 +803,9 @@
     auth: {
       prompt: 'extract prices from 12 auth pages behind Turnstile',
       lines: [
-        { k: 'cmd', t: 'webrain_session · op=login', out: '→ vault AES-256-GCM + TOTP ok' },
-        { k: 'cmd', t: 'webrain_navigate', out: '→ challenge: turnstile → cleared · native login' },
-        { k: 'cmd', t: 'webrain_batch · op=extract', out: '→ 12 urls · 214 items' }
+        { k: 'cmd', t: 'session · op=login', out: '→ vault AES-256-GCM + TOTP ok' },
+        { k: 'cmd', t: 'navigate', out: '→ challenge: turnstile → cleared · native login' },
+        { k: 'cmd', t: 'batch · op=extract', out: '→ 12 urls · 214 items' }
       ],
       card: {
         title: 'result.json · 214 items',
@@ -815,9 +815,9 @@
     batch: {
       prompt: 'collect specs from 40 public pages, no auth',
       lines: [
-        { k: 'cmd', t: 'webrain_batch · op=interact', out: '→ 40 tabs in parallel' },
+        { k: 'cmd', t: 'batch · op=interact', out: '→ 40 tabs in parallel' },
         { k: 'cmd', t: '… clicked specs tab · read rows per page', out: '→ 312 rows · 0 logins' },
-        { k: 'cmd', t: 'webrain_extract · mode=schema', out: '→ 312 rows' }
+        { k: 'cmd', t: 'extract · mode=schema', out: '→ 312 rows' }
       ],
       card: {
         title: 'result.json · 312 rows',
@@ -827,7 +827,7 @@
     watch: {
       prompt: 'summarize this video, fully offline',
       lines: [
-        { k: 'cmd', t: 'webrain_watch · source=https://youtu.be/…', out: '→ bundled ffmpeg + yt-dlp + whisper' },
+        { k: 'cmd', t: 'watch · source=https://youtu.be/…', out: '→ bundled ffmpeg + yt-dlp + whisper' },
         { k: 'cmd', t: '… transcript · 47 timestamped segments', out: '→ t=00:00 → 14:32' },
         { k: 'cmd', t: '… 12 frames · vision=local', out: '→ captions + visual summary' }
       ],
@@ -839,9 +839,9 @@
     serp: {
       prompt: 'search "tokio rust" on duckduckgo',
       lines: [
-        { k: 'cmd', t: 'webrain_serp · engine=duckduckgo · limit=5', out: '→ duckduckgo · plain HTTP · no browser' },
+        { k: 'cmd', t: 'serp · engine=duckduckgo · limit=5', out: '→ duckduckgo · plain HTTP · no browser' },
         { k: 'cmd', t: '… deduped', out: '→ 5 unique · 0.9s · request_id serp-…' },
-        { k: 'cmd', t: 'webrain_serp · engine=brave', out: '→ rendered in the connected CDP engine' }
+        { k: 'cmd', t: 'serp · engine=brave', out: '→ rendered in the connected CDP engine' }
       ],
       card: {
         title: 'result.json · 5 items',
@@ -851,9 +851,9 @@
     drone: {
       prompt: 'how do I build my own drone: parts, sources, code?',
       lines: [
-        { k: 'cmd', t: 'webrain_serp · "build FPV drone guide" · limit=10', out: '→ oscarliang · kretfpv · dronesgator' },
-        { k: 'cmd', t: 'webrain_serp · "open source drone firmware github"', out: '→ ArduPilot · Betaflight · INAV · PX4' },
-        { k: 'cmd', t: 'webrain_batch · op=fetch · 6 urls · concurrency=6', out: '→ 6 sources · one call' },
+        { k: 'cmd', t: 'serp · "build FPV drone guide" · limit=10', out: '→ oscarliang · kretfpv · dronesgator' },
+        { k: 'cmd', t: 'serp · "open source drone firmware github"', out: '→ ArduPilot · Betaflight · INAV · PX4' },
+        { k: 'cmd', t: 'batch · op=fetch · 6 urls · concurrency=6', out: '→ 6 sources · one call' },
         { k: 'cmd', t: '… synthesize across sources', out: '→ 12-part list · $500-650 · build order' }
       ],
       card: {

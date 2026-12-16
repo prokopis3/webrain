@@ -20,7 +20,7 @@ Highest-priority operational rules. Follow these before anything else.
    the runtime doesn't provide. Detect → classify → invoke supported capability →
    verify.
 8. **Challenge handling is native — no Python sidecar.** Never reintroduce an
-   external stealth sidecar. Use `webrain_session(op=login)` / `webrain launch` +
+   external stealth sidecar. Use `session(op=login)` / `webrain launch` +
    `webrain login` (vault + TOTP); interactive CAPTCHAs need a human in the
    headed browser.
 9. **Never report an unverified bypass.** A cleared challenge must be confirmed

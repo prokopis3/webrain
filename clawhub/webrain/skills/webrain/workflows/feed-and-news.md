@@ -7,11 +7,11 @@ blocked-`/rss/` pattern below).
 
 ## A. Discovery — find the REAL feed
 A site's `/rss/` path is often a WAF-blocked decoy. Find the real feed:
-1. `webrain_navigate(homepage)` — must load (see §D if blocked).
+1. `navigate(homepage)` — must load (see §D if blocked).
 2. `webrain_eval` on the loaded page:
    `JSON.stringify([...document.querySelectorAll('link[rel="alternate"]')].map(l=>({type:l.type,href:l.href})))`
    → keep entries whose `type` is rss/atom/xml.
-3. Confirm it's the only one: `webrain_crawl(mode=spider, seed_url=homepage,
+3. Confirm it's the only one: `crawl(mode=spider, seed_url=homepage,
    allow=["(?i)rss|feed|atom|\\.xml"], no_content=true, max_pages=8)`.
 4. The real feed often lives OFF-domain (FeedBurner/CDN) — that's why it is not
    blocked: on one news site, `/rss/` was an absent path that was ALSO
@@ -22,9 +22,9 @@ A site's `/rss/` path is often a WAF-blocked decoy. Find the real feed:
 ## B. Fetch a feed (choose path)
 | Feed type | Path |
 |---|---|
-| Plain XML, no auth | `webrain_download(engine=http, urls=[feed])` → file → parse locally |
-| Many feeds at once | `webrain_batch(op=fetch, urls=[...])` → raw XML in `text`. CSS selectors FAIL on namespaced XML DOM — do NOT use `op=extract` here |
-| Non-namespaced feeds (BBC/Guardian/NPR) | `webrain_batch(op=extract, base_selector="item", fields=[{name:"title",selector:"title",type:"text"},{name:"date",selector:"pubDate",type:"text"},{name:"link",selector:"link",type:"text"}])` → structured `data` |
+| Plain XML, no auth | `download(engine=http, urls=[feed])` → file → parse locally |
+| Many feeds at once | `batch(op=fetch, urls=[...])` → raw XML in `text`. CSS selectors FAIL on namespaced XML DOM — do NOT use `op=extract` here |
+| Non-namespaced feeds (BBC/Guardian/NPR) | `batch(op=extract, base_selector="item", fields=[{name:"title",selector:"title",type:"text"},{name:"date",selector:"pubDate",type:"text"},{name:"link",selector:"link",type:"text"}])` → structured `data` |
 | Namespaced feeds (Al Jazeera/MEE) | `op=extract` returns `[]` (selector doesn't match) → `op=fetch` + parse XML locally |
 
 `op=fetch|extract|interact|eval|screenshot|assets|network` need a CDP browser:
@@ -36,7 +36,7 @@ errors "CDP endpoint not reachable".
    > profile to automation rather than using your personal one, and close the
    > browser when the run ends — the profile keeps its login state. `op=scrape|read` are browserless — for a
 plain XML feed use `op=scrape, full=true` (raw XML in `text`; `op=pdf` is
-`webrain_pdf`).
+`pdf`).
 
 ## C. Parse locally (fast, no browser)
 ```powershell

@@ -10,12 +10,12 @@ flowchart TD
   B -- yes --> D[Reuse profile]
   C --> D
   D --> E[Launch real Chrome]
-  E --> F[Restore session<br/>webrain_session op=open cdp_url]
+  E --> F[Restore session<br/>session op=open cdp_url]
   F --> G[Navigate]
   G --> H[Inspect page state<br/>read challenge field]
   H --> I{Challenge or auth needed?}
   I -- no --> J[Extract]
-  I -- yes --> K[Invoke supported capability<br/>webrain_session op=login vault + TOTP<br/>or human acts headed]
+  I -- yes --> K[Invoke supported capability<br/>session op=login vault + TOTP<br/>or human acts headed]
   K --> L[Verify target content present]
   L --> M{Passed?}
   M -- yes --> J
@@ -27,9 +27,9 @@ flowchart TD
 ## Steps
 1. Identify the target (what, where, auth?).
 2. Determine whether a profile/session already exists for the service.
-3. Select a persistent profile (`webrain_session(op=profiles)` / CLI launch).
+3. Select a persistent profile (`session(op=profiles)` / CLI launch).
 4. Launch real Chrome on that profile.
-5. Restore/establish the session (`webrain_session(op=open, cdp_url=...)`).
+5. Restore/establish the session (`session(op=open, cdp_url=...)`).
 6. Navigate.
 7. Inspect page state — read `challenge`.
 8. Detect challenge/auth/block state.

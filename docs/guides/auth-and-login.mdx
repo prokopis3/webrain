@@ -71,7 +71,7 @@ webrain_restore_state(service, profile)   → import back (navigate to the site 
 2. Export: `webrain_cookies` (includes HttpOnly) or
    `webrain cookies --port 9222 --out file`.
 3. Import: `webrain_setcookies` on the session connection.
-4. `webrain_batch` **without** `cdp_urls` — set + batch must share one
+4. `batch` **without** `cdp_urls` — set + batch must share one
    connection (obscura isolates cookie contexts per CDP connection).
 
 <Warning>

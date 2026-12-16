@@ -26,7 +26,7 @@ Two rules on this page, because a benchmark without them is marketing:
 | memory pressure valve | workers halve when free RAM crosses **12%** | same page; a slow run reports `throttled_by_memory: true` instead of silently swapping |
 
 The tab figure is the one that matters for scale, because it is what the batch
-admission actually uses: a `webrain_batch` of 27 URLs on a 16 GB box is planned
+admission actually uses: a `batch` of 27 URLs on a 16 GB box is planned
 from that number, not from a fixed concurrency.
 
 ## Speed — numbers we measured, with the change that produced them
@@ -69,13 +69,13 @@ add is the part a claim cannot tell you: **when the small engine is the wrong
 tool.** Measured here, obscura v0.2.5 returns an unmounted shell on a data-driven
 SPA — its own stderr names a missing DOM API — so webrain routes Material/React
 pages to real Chrome and keeps obscura for the pages it can actually render. The
-engine choice is a routing decision, and `webrain_batch` takes `cdp_urls` so one
+engine choice is a routing decision, and `batch` takes `cdp_urls` so one
 run can use both.
 
 ## Reproduce it
 
 ```bash
-webrain_stats                                   # host health, memory, browser processes
+stats                                   # host health, memory, browser processes
 webrain serp "rust programming language" --limit 10
 webrain batch --urls urls.txt --concurrency 6   # reports tabs_allowed, mem_* and throttling
 webrain chat --serve                            # the page shows per-turn tokens and cost

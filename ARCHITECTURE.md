@@ -78,14 +78,14 @@ Svelte front end. The chat runtime is optional: static/musl builds can omit it.
 
 | Group | Tools |
 |---|---|
-| Guidance / state | `webrain_guide`, `webrain_stats` |
-| Navigate & read | `webrain_navigate`, `webrain_observe`, `webrain_network`, `webrain_eval`, `webrain_eval_in_frame` |
-| Interact | `webrain_interact` |
-| Extract (zero-LLM) | `webrain_extract`, `webrain_scrape`, `webrain_pdf`, `webrain_download` |
-| Scale out | `webrain_batch`, `webrain_crawl` |
-| Search | `webrain_search`, `webrain_serp` |
-| Media / vision | `webrain_vision`, `webrain_watch` |
-| State / identity | `webrain_session` |
+| Guidance / state | `guide`, `stats` |
+| Navigate & read | `navigate`, `observe`, `network`, `webrain_eval`, `eval_in_frame` |
+| Interact | `interact` |
+| Extract (zero-LLM) | `extract`, `scrape`, `pdf`, `download` |
+| Scale out | `batch`, `crawl` |
+| Search | `search`, `serp` |
+| Media / vision | `vision`, `watch` |
+| State / identity | `session` |
 
 `call_tool` is one dispatcher; `map_surface` folds legacy one-action names onto the
 consolidated arms, so old callers keep working without duplicated logic. A

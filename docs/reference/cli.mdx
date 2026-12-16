@@ -57,21 +57,21 @@ is the honest answer — `chat` is not an `install` subcommand (`copilot` and
 | `webrain watch <url\|file> [--detail transcript\|efficient\|balanced] [--max-frames N] [--resolution W] [--start S] [--end E] [--out-dir D] [--no-whisper] [--stt whisper\|gemini] [--vision]` | Transcript + frames for any video (no browser); `--vision` adds text captions (cloud key or local Qwen3-VL-2B) |
 | `webrain screenshot <url>` | Screenshot (single or full page) |
 | `webrain spider <url> [--depth N --pages N --respect-robots --json-urls --dfs --bestfirst --keywords k1,k2 --no-same-domain --discover-only]` | Crawl |
-| `webrain serp "query" [--engine duckduckgo\|bing\|google\|brave\|yahoo\|baidu\|yandex\|auto] [--engines a,b,c] [--limit N] [--page N] [--safe] [--region R] [--http] [--no-fallback] [--json] [--proxy URL] [--headless] [--fresh] [--pipe] [--hold]` | Structured SERP JSON (`position`/`title`/`url`/`domain`/`snippet`) — the CLI twin of `webrain_serp`. `duckduckgo`/`bing`/`yahoo`/`baidu`/`yandex`/`auto` are pure HTTP (yahoo keeps a cookie jar; a walled baidu/yandex is retried in a browser — attached, else a guest launch — before any fallback answers); `google` auto-launches a warm persistent-profile Chrome, `brave` uses the connected CDP engine. `--engines a,b,c` runs that set **at once** (HTTP engines on the pooled agent, browser engines in their own tabs) and fuses the answers with Reciprocal Rank Fusion, so a page several engines agree on ranks first; `auto` fuses the same way. `--http` never touches a browser at all (no render, no guest launch, even when `CDP_URL` is set) — the mode for `--engine bing --limit 50`, which otherwise pays a Chrome launch for the same rows. `--limit` clamps 1..=100, `--page` is 0-based. `--fresh` starts a brand-new profile (forces the consent modal), `--pipe` launches it with no open debugging port, `--hold` keeps the browser open after the search. `--stealth` is accepted for compat and is a no-op |
+| `webrain serp "query" [--engine duckduckgo\|bing\|google\|brave\|yahoo\|baidu\|yandex\|auto] [--engines a,b,c] [--limit N] [--page N] [--safe] [--region R] [--http] [--no-fallback] [--json] [--proxy URL] [--headless] [--fresh] [--pipe] [--hold]` | Structured SERP JSON (`position`/`title`/`url`/`domain`/`snippet`) — the CLI twin of `serp`. `duckduckgo`/`bing`/`yahoo`/`baidu`/`yandex`/`auto` are pure HTTP (yahoo keeps a cookie jar; a walled baidu/yandex is retried in a browser — attached, else a guest launch — before any fallback answers); `google` auto-launches a warm persistent-profile Chrome, `brave` uses the connected CDP engine. `--engines a,b,c` runs that set **at once** (HTTP engines on the pooled agent, browser engines in their own tabs) and fuses the answers with Reciprocal Rank Fusion, so a page several engines agree on ranks first; `auto` fuses the same way. `--http` never touches a browser at all (no render, no guest launch, even when `CDP_URL` is set) — the mode for `--engine bing --limit 50`, which otherwise pays a Chrome launch for the same rows. `--limit` clamps 1..=100, `--page` is 0-based. `--fresh` starts a brand-new profile (forces the consent modal), `--pipe` launches it with no open debugging port, `--hold` keeps the browser open after the search. `--stealth` is accepted for compat and is a no-op |
 | `webrain proxy-lanes [--engine chrome\|obscura\|lightpanda] [--start-port N] [--json]` | Read-only planner: one browser lane per `WEBRAIN_PROXIES` exit plus a ready `cdp_urls` batch payload. Browser egress is fixed at launch, so rotate lanes rather than HTTP requests |
 | `webrain click <i>` / `webrain type <i> <text>` / `webrain eval <js>` | Drive the `CDP_URL` backend |
-| `webrain tool [<name>] ['<json>'] [--url URL] [--raw]` | Run **any** of the 19 MCP tools from the shell — no model, no client. Bare `webrain tool` lists them; `--url` navigates first; `@file.json` passes args; base64 images in a reply are elided unless `--raw`. Exit 1 when the tool reports an error |
+| `webrain tool [<name>] ['<json>'] [--url URL] [--raw]` | Run **any** of the 19 MCP tools from the shell — no model, no client. Bare `webrain tool` lists the bare tool names; `webrain tool <name> --help` prints that tool's arguments (from its schema, required marked) and copyable examples; `--url` navigates first, or supplies a required `url`; `@file.json` passes args; base64 images in a reply are elided unless `--raw`. Exit **0** ok, **1** the tool reported an error, **2** a bad invocation (unknown tool, missing or malformed argument, no browser) |
 | `webrain read <url> [--outline] [--filter TEXT] [--max N] [--json] [--proxy URL] [--browser]` | A page as markdown. Plain HTTP by default: asks for `text/markdown` first, retries `<path>.md` / `<path>/index.md`, converts only as a last resort, and reports the nearest `llms.txt`. **`--browser` renders the page in the attached Chrome instead** and runs the same tail (`source: browser`), which is the answer for a host that answers 403 to every plain HTTP client — the error names the flag when that happens. `--outline` prints the heading tree, `--filter` one section. No model either way |
 | `webrain pdf <file.pdf \| url> [--json]` | A PDF's text as markdown, with a stderr line naming the pages the text layer cannot deliver. No browser, no model |
 | `webrain doctor` | Full install diagnosis — version, MCP server, CDP ports (9222/9224/9225), engine discovery, vault, `recommend` |
-| `webrain skills [list]` | What is installed, and where — the directory `webrain_guide(topic="skill:<name>")` reads |
+| `webrain skills [list]` | What is installed, and where — the directory `guide(topic="skill:<name>")` reads |
 | `webrain skills add <url\|path>` | Install **one** skill from any URL or file. The frontmatter `name:` is the identity (the file is stored under its slug), so a file without one is refused, as is anything over 64 KiB |
 | `webrain skills rm <name>` | Remove **every** copy of one skill — a leftover second copy would silently become the skill again. `remove` is the same action |
 
 ## Skills
 
 A skill is a plain `.md` file the agent reads through
-`webrain_guide(topic="skill:<name>")` — house rules, a login procedure, a
+`guide(topic="skill:<name>")` — house rules, a login procedure, a
 customer's conventions — without recompiling anything. There are two commands
 and they do different jobs:
 
@@ -100,7 +100,7 @@ side of all this is in [Tools](/reference/tools).
 
 `webrain click <i>` / `webrain type <i> <text>` / `webrain eval <js>` attach to
 the `CDP_URL` backend and operate on **element indices** — the same
-`elements[]` array that `webrain_observe` / `webrain_navigate` return over MCP:
+`elements[]` array that `observe` / `navigate` return over MCP:
 
 ```bash
 webrain launch <service> <profile> <url>   # real Chrome on a persistent profile
@@ -109,15 +109,101 @@ webrain type 5 "text"                      # type into element #5
 webrain eval 'document.querySelector("#email").value'
 ```
 
-Get the element list from the MCP side (`webrain_observe` `what=state` or
+Get the element list from the MCP side (`observe` `what=state` or
 `what=a11y` returns `elements[]` with these indices), or run
 `webrain fetch <url>` to load a page and see its element count. For CSS selectors
 there is no separate verb — `webrain tool` is the way in:
 
 ```bash
-webrain tool webrain_observe '{"what":"html","selector":"main"}' --url https://example.com
-webrain tool webrain_extract '{"mode":"schema","base_selector":"div.product","fields":[{"name":"title","selector":"h2"},{"name":"price","selector":".price"}]}' --url <url>
-webrain tool webrain_interact '{"action":"wait","selector":"div.product"}'
+webrain tool observe '{"what":"html","selector":"main"}' --url https://example.com
+webrain tool extract '{"mode":"schema","base_selector":"div.product","fields":[{"name":"title","selector":"h2"},{"name":"price","selector":".price"}]}' --url <url>
+webrain tool interact '{"action":"wait","selector":"div.product"}'
+```
+
+## `webrain tool` from a terminal
+
+`webrain tool` is the whole 19-tool MCP surface with no model and no MCP client:
+the tool's own JSON goes on the argv and its own JSON comes back. Tool names are
+the advertised names — no `webrain_` prefix (`webrain tool navigate`, not
+`webrain tool webrain_navigate`); the old prefixed spelling is still accepted as
+an alias.
+
+```bash
+webrain tool                          # the 19 names, one per line
+webrain tool navigate --help          # description, arguments, examples
+webrain tool navigate '{"url":"https://example.com"}'
+webrain tool scrape --url https://example.com    # 2nd form (see below)
+```
+
+### Per-tool help and examples
+
+`webrain tool <name> --help` (and `webrain help tool <name>`) prints the tool's
+full description, every argument from its `inputSchema` (type, `required`,
+allowed values, default) and a few copyable examples:
+
+```text
+webrain tool navigate — Navigate to a URL and return page state ...
+
+USAGE
+  webrain tool navigate '<json args>'
+  webrain tool navigate --url URL     navigate first, or supply a required `url`
+  webrain tool navigate @args.json    read the JSON arguments from a file
+  webrain tool navigate --raw         keep base64 images inline (default: byte size)
+  webrain tool navigate --help        this page
+
+ARGUMENTS
+  url  (string, required)
+  ...
+EXAMPLES
+  webrain tool navigate '{"url":"https://example.com"}'
+```
+
+### Arguments
+
+- **JSON on the argv** — one JSON object (or `@file.json` to read it from disk).
+- **`--url URL`** — navigates the attached browser first, then runs the tool on
+  the current page. When the tool's schema has a **required** `url` argument
+  (`navigate`, `scrape`, `search`, `serp`, `network`), `--url` fills it instead
+  and the tool does its own navigation: `webrain tool scrape --url https://x`.
+- **`--raw`** — keep base64 images inline (by default a screenshot or tile blob
+  is replaced with `"<N bytes of base64 - pass --raw to print it>"`).
+- **`session_id`** — declared by the page/browser tools (`navigate`, `observe`,
+  `network`, `interact`, `extract`, `crawl`, `vision`, `pdf`, `batch`, `search`,
+  `serp`, `eval`, `eval_in_frame`) to route the call to a `session(op=open)` pool.
+
+### Exit codes and why a call failed
+
+| Exit | Meaning | What you see |
+|---|---|---|
+| 0 | the tool answered | the JSON reply on stdout |
+| 1 | the tool reported an error | the JSON reply on stdout, plus a `hint:` line naming `webrain tool <name> --help` |
+| 2 | bad invocation, before any browser work | named message on stderr, e.g. `webrain tool navigate: missing required argument: url` then `run: webrain tool navigate --help`; `webrain tool: unknown tool 'foo'` then `run: webrain tool --help`; `args must be JSON (or @file.json): …`; `webrain tool navigate: no browser to talk to (…)` with the `CDP_URL` fix and the no-browser tool list |
+
+The `--help` page is the answer to every one of those messages: it names the
+missing argument, its type and an example invocation.
+
+### Browserless tools
+
+`guide`, `stats`, `scrape`, `search`, `serp` (HTTP engines), `pdf`
+(`op=extract|render|images`), `download`, `watch`, and `crawl` with
+`mode=sitemap` or `http_only:true` run with no browser at all. Everything else
+attaches to `CDP_URL` (default `http://127.0.0.1:9222`), so start Chrome with
+`--remote-debugging-port=9222` or run `webrain launch <service> <profile> <url>`.
+
+```bash
+# no browser needed
+webrain tool stats
+webrain tool scrape '{"url":"https://example.com"}'
+webrain tool serp '{"q":"rust async","limit":10,"engine":"auto","http":true}'
+webrain tool pdf '{"op":"extract","path":"doc.pdf"}'
+
+# needs CDP_URL
+webrain tool navigate '{"url":"https://example.com"}'
+webrain tool observe '{"what":"a11y","role":"link"}'
+webrain tool interact '{"action":"click","selector":"button.submit"}'
+webrain tool extract '{"mode":"table"}'
+webrain tool network '{"op":"log","url":"https://example.com","wait_ms":2000}'
+webrain tool batch '{"op":"extract","urls":["https://example.com/a","https://example.com/b"],"base_selector":".card","fields":[{"name":"title","selector":"h2"}]}'
 ```
 
 ## No key, no model
@@ -128,10 +214,10 @@ doing the work, on an argv.
 | Job | Command |
 |---|---|
 | Read one page (text + interactive elements) | `webrain fetch <url>` |
-| Structured rows from a page (CSS schema, tables, JSON-LD, autoschema) | `webrain tool webrain_extract '{"mode":"table"}' --url <url>` |
-| The JSON an app fetched, and the body of one response | `webrain tool webrain_network '{"op":"log","url":"<url>","wait_ms":3000}'` then `webrain tool webrain_network '{"op":"request","id":"<id>"}'` |
-| Every link, image and video on a page | `webrain tool webrain_observe '{"what":"assets"}' --url <url>` |
-| Page errors and uncaught exceptions | `webrain tool webrain_observe '{"what":"console"}'` |
+| Structured rows from a page (CSS schema, tables, JSON-LD, autoschema) | `webrain tool extract '{"mode":"table"}' --url <url>` |
+| The JSON an app fetched, and the body of one response | `webrain tool network '{"op":"log","url":"<url>","wait_ms":3000}'` then `webrain tool network '{"op":"request","id":"<id>"}'` |
+| Every link, image and video on a page | `webrain tool observe '{"what":"assets"}' --url <url>` |
+| Page errors and uncaught exceptions | `webrain tool observe '{"what":"console"}'` |
 | Crawl a site | `webrain spider <url> --depth 3 --pages 200` |
 | Search results as JSON | `webrain serp "query" --engine bing --limit 20 --http` |
 | A page as a screenshot | `webrain screenshot <url>` |
@@ -140,7 +226,7 @@ doing the work, on an argv.
 | A PDF as markdown | `webrain pdf <file-or-url>` |
 | What changed on a page | `webrain diff <a> <b>` (exit 1 on change — cron-friendly) |
 | A video's transcript + frames | `webrain watch <url-or-file>` |
-| Many URLs at once | `webrain tool webrain_batch '{"op":"extract","urls":[...],"schema":{...}}'` |
+| Many URLs at once | `webrain tool batch '{"op":"extract","urls":[...],"schema":{...}}'` |
 | Authenticated scraping | `webrain launch`, `webrain login`, `webrain cookies`, `webrain setcookies`, `webrain vault` |
 
 What still needs a model is judgement, not capability: choosing selectors, reading

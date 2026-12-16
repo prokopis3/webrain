@@ -11,7 +11,7 @@ DO NOT:
 - restore the obsolete stealth architecture
 - claim a bypass succeeded — verify the target content first
 - extract challenge/login/consent pages as target content
-- create sequential loops when `webrain_batch`/`webrain_crawl` exist
+- create sequential loops when `batch`/`crawl` exist
 - re-run a failing browser call more than once without changing state: name the
   symptom first (wedged engine? wrong engine? cookies on another connection?)
 - treat `setcookies` `readback: N` as proof the next call is authenticated - prove

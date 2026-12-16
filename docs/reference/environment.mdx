@@ -8,10 +8,10 @@ description: Every webrain environment variable — engine paths, browser cache 
 | Variable | Description | Default |
 |---|---|---|
 | `CDP_URL` | CDP endpoint to attach to | `http://127.0.0.1:9222` |
-| `WEBRAIN_PROXIES` | Proxy rotation pool — comma/newline-separated proxy URLs, round-robin in list order (first entry used first), with a walled exit resting 120 s before it is retried. Applied by **every HTTP fetch** (`webrain_serp`, `webrain_scrape`, `webrain_download`, `webrain_crawl` sitemap/validate, `webrain read`, `webrain_batch op=scrape\|read`) — per request, so a batch spreads across exits — and baked into the google/brave guest-Chrome launch. It is **not** a browser-lane pool: browser tools take their exit at launch or from a Chrome session context; use `cdp_urls` for one browser per proxy. Process-global — an explicit per-call `proxy` overrides it and never rotates | unset (no pool) |
+| `WEBRAIN_PROXIES` | Proxy rotation pool — comma/newline-separated proxy URLs, round-robin in list order (first entry used first), with a walled exit resting 120 s before it is retried. Applied by **every HTTP fetch** (`serp`, `scrape`, `download`, `crawl` sitemap/validate, `webrain read`, `batch op=scrape\|read`) — per request, so a batch spreads across exits — and baked into the google/brave guest-Chrome launch. It is **not** a browser-lane pool: browser tools take their exit at launch or from a Chrome session context; use `cdp_urls` for one browser per proxy. Process-global — an explicit per-call `proxy` overrides it and never rotates | unset (no pool) |
 | `WEBRAIN_HTTP_CACHE` | Set `0`/`off`/`false`/`no` to disable the HTTP revalidation cache (conditional GETs on repeat fetches) | on |
 | `WEBRAIN_HTTP_CACHE_DIR` | Dir holding the HTTP cache metadata file | platform cache dir (`%LOCALAPPDATA%\webrain`, `~/.cache/webrain`) |
-| `WEBRAIN_DOWNLOAD_MAX_BYTES` | Per-file size cap in bytes for the `webrain_download` http engine | `536870912` (512 MiB) |
+| `WEBRAIN_DOWNLOAD_MAX_BYTES` | Per-file size cap in bytes for the `download` http engine | `536870912` (512 MiB) |
 | `WEBRAIN_FETCH_TIMEOUT_SECS` | Per-read idle timeout (and first-byte timeout) for engine/package/model downloads, 5–600 s. There is **no whole-download deadline** — a legitimately slow chunk finishes; only a dead peer trips this. Raise it on a very slow link | `60` |
 | `WEBRAIN_DL_WORKERS` | Parallel Range chunks for model/engine downloads, 1–64. More workers help when the CDN throttles a single connection; fewer help on a tiny box | `16` |
 | `WEBRAIN_DL_CHUNK_MB` | MiB per download chunk, 1–256. Smaller chunks lose less progress when a download is killed; larger chunks do fewer requests | `32` |
@@ -28,7 +28,7 @@ description: Every webrain environment variable — engine paths, browser cache 
 | `WEBRAIN_OBSCURA_OBEY_ROBOTS` | Set `1` for `--obey-robots` on obscura's own navigation | off |
 | `WEBRAIN_OBSCURA_ARGS` | Extra whitespace-separated args appended to `obscura serve` — escape hatch for flags this build does not model (e.g. `--font-dir`, `--quiet`) | — |
 | `WEBRAIN_PROFILES_DIR` | Per-account browser profile root | `%APPDATA%\webrain\profiles` / XDG data dir, i.e. `~/.local/share/webrain/profiles` |
-| `WEBRAIN_MAX_TABS` | Cap on concurrent tabs an engine may open — lower it on a small box where a wide `webrain_batch` would thrash memory. Pinning it also **skips the admission refusal** below: an explicit number is a decision, not an estimate | engine default |
+| `WEBRAIN_MAX_TABS` | Cap on concurrent tabs an engine may open — lower it on a small box where a wide `batch` would thrash memory. Pinning it also **skips the admission refusal** below: an explicit number is a decision, not an estimate | engine default |
 | `WEBRAIN_RESPONSE_BUDGET` | Bytes of row text/data a batch reply may carry before later rows are returned truncated (`rows_truncated`, `bytes_returned`, `budget_bytes` in the reply's `stats`) | `8388608` (8 MiB) |
 | `WEBRAIN_VAULT_DIR` | Encrypted credential vault dir | `%APPDATA%\webrain` / `~/.config/webrain` |
 | `WEBRAIN_USER` / `WEBRAIN_PASS` | Login fallback credentials (env channel) | — |
@@ -37,10 +37,10 @@ description: Every webrain environment variable — engine paths, browser cache 
 | `ANTHROPIC_API_KEY` / `CLAUDE_API_KEY` | Vision `ask` chain, hop 3 (Claude). Either name works | — |
 | `GEMINI_API_KEY` / `GOOGLE_API_KEY` | Vision `ask` chain, hop 4 (Gemini). Either name works | — |
 | `DASHSCOPE_API_KEY` / `QWEN_API_KEY` | Vision `ask` chain, hop 6 (Qwen / DashScope). Either name works | — |
-| `SERPAPI_API_KEY` | serpapi.com paid SERP provider for **every engine it serves** (google, bing, duckduckgo, yahoo, baidu, yandex; not brave) — used by `webrain_serp` first when `limit > 10`, as the fallback otherwise, and to fill a deep `auto` request engine by engine (google first) when the free engines fall short. It sends the query in the engine's own parameter (yahoo `p`, yandex `text`, others `q`) | — |
+| `SERPAPI_API_KEY` | serpapi.com paid SERP provider for **every engine it serves** (google, bing, duckduckgo, yahoo, baidu, yandex; not brave) — used by `serp` first when `limit > 10`, as the fallback otherwise, and to fill a deep `auto` request engine by engine (google first) when the free engines fall short. It sends the query in the engine's own parameter (yahoo `p`, yandex `text`, others `q`) | — |
 | `BRAVE_API_KEY` | Brave Search API (`api.search.brave.com`, 20/page) — makes `engine=brave` work **without a browser**, and `auto` uses it for `limit > 20` before any browser render | — |
-| `CAPSOLVER_API_KEY` | Paid reCAPTCHA-v2 solver (api.capsolver.com) for `webrain_core::captcha`. When set, `solve_recaptcha2_auto` uses CapSolver; `WEBRAIN_2CAPTCHA_KEY` — or its alias `TWOCAPTCHA_API_KEY`, same vendor, other spelling — is the older one and is used only when CapSolver is unset. CapSolver is checked first because it is cheaper and faster per solve; with both configured the reply's `provider` says which ran. `2CAPTCHA_API_KEY` is **not** accepted: a name starting with a digit cannot be exported in a POSIX shell (`export 2CAPTCHA_API_KEY=…` is a syntax error), so it would only ever work on Windows. The key travels in the JSON body, never the URL. Reachable from both surfaces: `webrain_session {op:"captcha", sitekey, page_url}` (MCP) and `webrain captcha --sitekey … --url …` (CLI) — both return **the token only**, they do not read the sitekey off the page or inject it, so putting the token in the page is still the caller's `eval` (`skills/webrain/workflows/captcha-solve.md`). A key buys a token, not a solved challenge | — |
-| `WEBRAIN_SKILLS_DIR` | Directory of operator skill files readable via `webrain_guide(topic="skill:<name>")` — ship house rules to the agent without recompiling. Unset means `<engine cache>/skills`, which `webrain install skills` fills and `webrain skills add <url>` extends; an empty directory serves nothing | — (empty) |
+| `CAPSOLVER_API_KEY` | Paid reCAPTCHA-v2 solver (api.capsolver.com) for `webrain_core::captcha`. When set, `solve_recaptcha2_auto` uses CapSolver; `WEBRAIN_2CAPTCHA_KEY` — or its alias `TWOCAPTCHA_API_KEY`, same vendor, other spelling — is the older one and is used only when CapSolver is unset. CapSolver is checked first because it is cheaper and faster per solve; with both configured the reply's `provider` says which ran. `2CAPTCHA_API_KEY` is **not** accepted: a name starting with a digit cannot be exported in a POSIX shell (`export 2CAPTCHA_API_KEY=…` is a syntax error), so it would only ever work on Windows. The key travels in the JSON body, never the URL. Reachable from both surfaces: `session {op:"captcha", sitekey, page_url}` (MCP) and `webrain captcha --sitekey … --url …` (CLI) — both return **the token only**, they do not read the sitekey off the page or inject it, so putting the token in the page is still the caller's `eval` (`skills/webrain/workflows/captcha-solve.md`). A key buys a token, not a solved challenge | — |
+| `WEBRAIN_SKILLS_DIR` | Directory of operator skill files readable via `guide(topic="skill:<name>")` — ship house rules to the agent without recompiling. Unset means `<engine cache>/skills`, which `webrain install skills` fills and `webrain skills add <url>` extends; an empty directory serves nothing | — (empty) |
 | `WEBRAIN_MCP_TOOLS` | Advertise only these MCP tools — `serp,scrape`, with or without the `webrain_` prefix. The full set is ~8,080 tokens of schema before any prompt, which is over Groq's free 7,000 tokens/minute cap, so trimming the surface is what makes a small tier work at all. An unmatched list falls back to the full surface | all tools |
 | `WEBRAIN_NO_STEALTH` | Set `1` to skip the injected stealth JS + UA override (e.g. the `webrain serp` google flow). `serp` sets it **for itself** — if it leaks into the shell that starts `mcp`, the server boots with all stealth off and every later result is measured against a different identity | off |
 | `WEBRAIN_STEALTH_NOISE` | Set `0` to disable the canvas/audio/`Object.defineProperty` fingerprint-noise block. **This is the fix when a page renders but never mounts.** Verified on `ab.gr/storelocator` (real Chrome): the NOISE block made Next.js abort with `Cannot read properties of undefined (reading 'getInitialProps')`, and the same browser mounted cleanly with it off. Read at attach — restart the server, then open a **fresh tab**; injected scripts live for the tab's lifetime, so re-navigating the same tab keeps the old one and the change looks ignored | on |
@@ -51,7 +51,7 @@ description: Every webrain environment variable — engine paths, browser cache 
 | `WEBRAIN_VISION_MODEL` | Which installed local vision model to load (`qwen3-vl-2b`, `qwen3-vl-2b-q6k`, `lfm3-vl-2b-q4km`/`q5km`/`q6k`/`q8`, `lfm25-vl-3b-q4km`/`q5km`/`q6k`/`q8`, `qwen35-9b-q4km`/`q5km`/`q6k`/`q8`). Unset resolves to the default id, then to whatever is installed, so a single-model cache keeps working. `webrain install vision --help` lists the catalog | `qwen3-vl-2b` |
 | `WEBRAIN_LLAMA_SERVER` | Path to a different `llama-server` binary — drop in a CUDA/Vulkan build and GPU offload engages on its own | bundled CPU build |
 | `WEBRAIN_VISION_GPU` | `1` forces `-ngl 99` layer offload, `0` forces CPU. Otherwise offload is enabled only when a GPU backend library (`ggml-cuda`, `ggml-vulkan`, `ggml-metal`, `ggml-hip`, `ggml-sycl`) sits beside the binary — `-ngl` on a CPU-only build is silently ignored, so the machine's GPU is never trusted over the build's | auto |
-| `EMBED_URL` / `EMBED_MODEL` / `EMBED_API_KEY` | OpenAI-compatible `/v1/embeddings` endpoint + model + Bearer token for `webrain_vision` `op=index` / `retrieve` (any compatible server: OpenAI, Ollama, TEI, local vLLM) | `api.openai.com/v1/embeddings` + `text-embedding-3-small` |
+| `EMBED_URL` / `EMBED_MODEL` / `EMBED_API_KEY` | OpenAI-compatible `/v1/embeddings` endpoint + model + Bearer token for `vision` `op=index` / `retrieve` (any compatible server: OpenAI, Ollama, TEI, local vLLM) | `api.openai.com/v1/embeddings` + `text-embedding-3-small` |
 | `EMBED_FALLBACK_URL` / `EMBED_FALLBACK_MODEL` / `EMBED_FALLBACK_API_KEY` | Secondary embeddings endpoint tried automatically when the primary `EMBED_*` call fails | `http://127.0.0.1:8000/v1/embeddings` + `Qwen/Qwen3-VL-Embedding-2B` |
 | `WEBRAIN_HTTP_ADDR` | Bind address for `webrain mcp --http` | `127.0.0.1:<port>` (loopback only) |
 | `WEBRAIN_HTTP_TOKEN` | Bearer token for the HTTP transport, compared in constant time. Required on a non-loopback bind | unset (open on loopback) |
@@ -61,7 +61,7 @@ description: Every webrain environment variable — engine paths, browser cache 
 
 ## Vision `ask` chain
 
-`webrain_vision` `op=ask` (and `watch --vision`) tries every provider whose key
+`vision` `op=ask` (and `watch --vision`) tries every provider whose key
 is set, in this order, then the bundled local model. All cloud hops are the same
 OpenAI-compatible `POST /chat/completions` call with base64 `image_url` content,
 so **one key is enough** and an unset key merely drops its hop. A failing hop
@@ -94,7 +94,7 @@ Notes that cost real time to learn:
 
 ## Local AI (watch & vision)
 
-`webrain_watch` transcribes locally via bundled whisper-cli + a GGUF model, and
+`watch` transcribes locally via bundled whisper-cli + a GGUF model, and
 `vision:true` describes frames via a vision LLM — **local Qwen3-VL-2B** (bundled
 llama-server, `webrain install vision`) when no cloud key is set.
 
@@ -177,5 +177,5 @@ guess why a run was slow or short:
 
 A batch whose free memory cannot hold a single tab refuses with one named error per
 URL instead of starting and dying halfway. `mem_available_mb` / `mem_total_mb` in the
-same block are what the decision was made from, and `webrain_stats` adds
+same block are what the decision was made from, and `stats` adds
 `cdp_latency` (per CDP method) plus `mcp.calls` / `mcp.errors` / `mcp.retries`.

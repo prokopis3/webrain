@@ -343,7 +343,7 @@ pub fn install_one(target: &Path, src: &str) -> Result<PathBuf> {
     }
     let declared = frontmatter_name(&text).with_context(|| {
         format!(
-            "{src} has no frontmatter `name:` — webrain_guide looks skills up by it, \
+            "{src} has no frontmatter `name:` — guide looks skills up by it, \
              so this file would install and never be found"
         )
     })?;

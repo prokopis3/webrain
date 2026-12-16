@@ -47,14 +47,14 @@ using the `mcp_webrain-*` tools.
 `webrain-mcp` exposes browser/scraping tools over MCP. It is meant to be
 installed on any system and driven by **any LLM** (Copilot, Claude Code, Codex,
 Cursor, …). Follow `docs/guides/agent-decision-guide.mdx` — or just call the
-`webrain_guide` MCP tool — before browser tasks.
+`guide` MCP tool — before browser tasks.
 
 ### Browser selection (set `CDP_URL`)
 | Need | Browser |
 |---|---|
 | Material / interactive SPA (Google Flights, dropdowns, calendars) — **never obscura/lightpanda** | real Chrome via `cdp_urls:["http://127.0.0.1:9222"]` |
 | Protected / authenticated / Cloudflare / CAPTCHA / Turnstile challenges, real screenshots, rendering | **real Chrome + persistent profile + session** (`webrain launch` / `webrain login`) |
-| **`webrain_serp` google/brave, or an interactive CAPTCHA/Turnstile to solve** | **the ephemeral ("guest") Chrome** — `--incognito` since 2026-11-07; `--guest` cannot open a tab (`-32000 "Failed to open new tab - no browser is open"`, Chrome 151 + 156). A *purpose tool* with exactly two callers: `webrain_serp` and the CAPTCHA solve. Its profile (`serp/<profile>`, persisted unless `--fresh`) carries the clearance to the next call |
+| **`serp` google/brave, or an interactive CAPTCHA/Turnstile to solve** | **the ephemeral ("guest") Chrome** — `--incognito` since 2026-11-07; `--guest` cannot open a tab (`-32000 "Failed to open new tab - no browser is open"`, Chrome 151 + 156). A *purpose tool* with exactly two callers: `serp` and the CAPTCHA solve. Its profile (`serp/<profile>`, persisted unless `--fresh`) carries the clearance to the next call |
 | Fast scraping of non-challenged JS pages | obscura (docker, `--stealth`) — v0.2.7+ mounts data-driven SPAs natively (v0.2.6/0.2.7 fixed the HTML interface prototypes); v0.2.5 and older cannot. Batch = one tab per CDP **connection**, K≈4 (§ Obscura batch) |
 | **Moli** — a Rust headless browser you already run (`moli serve`) | `CDP_URL=http://127.0.0.1:<port>`; `--lazy` (or experimental `--realtime`) for pixels/coordinates/screenshots/PDF, `--resource` for images/media | DOM, text, a11y, parallel tabs and file inputs work on the default mock layout; **screenshots and PDF work in `--lazy` and in `--realtime`** — the explicit layout error belongs to the default `--mock` mode, not to the tool. External endpoint only — no `webrain install`/managed launch. `moli serve` defaults to Chrome's debug port 9222, so pass `-p`. |
 | Lightweight / minimal, want real a11y | lightpanda — real AX tree; v1.0.6+ paints screenshots from its layout engine, v1.0.7+ supports parallel tabs; older builds returned a text-only placeholder and were single-target |
@@ -125,7 +125,7 @@ agent-browser's `--engine chrome|lightpanda`, all engines speak CDP —
 `CdpBackend` connects to any of them.
 
 ### Challenge rule (read `challenge` on every navigate)
-`webrain_navigate` returns `challenge`. If non-null (`cloudflare_challenge` /
+`navigate` returns `challenge`. If non-null (`cloudflare_challenge` /
 `blocked` / `captcha`), the page is gated. The fix is real Chrome with a
 **persistent profile + session**: `webrain launch <service> <profile> <url>`
 then `webrain login <service> <profile>` (vault + TOTP), or re-attach an
@@ -133,7 +133,7 @@ already-authenticated Chrome by pointing `CDP_URL` at its port. obscura/
 lightpanda cannot pass interactive challenges. No Python sidecar — interactive
 CAPTCHAs need a human in the headed browser. One measured exception is a
 **draw-the-curve / path-trace gate** (Baidu `svcp_stk`): read the ribbon from one
-screenshot, then `webrain_interact action=drag_path points=[[x,y],…]` — ONE
+screenshot, then `interact action=drag_path points=[[x,y],…]` — ONE
 trusted press-and-paint stroke, never released mid-path. Separate strokes and
 JS-dispatched events are rejected by the widget (measured on real Chrome 158:
 valid `svcp_stk` after a 26-point stroke at `ms=200`). For a widget inside a
@@ -189,7 +189,7 @@ ATH→NYC on Chrome:
 1. Google consent gate: set cookies `SOCS` + `CONSENT` on `.google.com` via
    `webrain setcookies tmp/google_consent_cookies.json --port 9222` once, then
    every tab skips the dialog.
-2. `webrain_batch` op=interact, `cdp_urls:[...9222]`, one URL per date. The
+2. `batch` op=interact, `cdp_urls:[...9222]`, one URL per date. The
    interaction opens the Material dropdown (`div.VfPpkd-TkwUic` text "Round
    trip"), clicks `[role="option"]` "One way", waits for results, reads the
    result CARDS (`li.pIav2d`).
@@ -200,7 +200,7 @@ ATH→NYC on Chrome:
    ~1/s and long `await` promises can resolve as null. Prefer sync DOM work +
    one awaited `fetch`; avoid long polling loops.
 
-### a11y (`webrain_observe` with `what=a11y`)
+### a11y (`observe` with `what=a11y`)
 Material/Google widgets are often NOT `button`: dropdowns are `combobox`,
 menu items `option`, segmented controls `radio`/`tab`. If `role=X` returns [],
 drop the role filter and `filter` on the label text instead (`filter` matches
@@ -219,9 +219,9 @@ grocery search list, `concurrency: 6`: `visible` + 30 s = **159 s** (810 s of
   timeout — keep it short.
 
 ### Extraction
-Prefer `webrain_extract` (`mode=schema` with a schema discovered by
-`mode=autoschema` plus `webrain_eval`), `webrain_batch` for pagination 1..N,
-`webrain_crawl` (`mode=spider`) for whole sites. Never guess selectors from
+Prefer `extract` (`mode=schema` with a schema discovered by
+`mode=autoschema` plus `webrain_eval`), `batch` for pagination 1..N,
+`crawl` (`mode=spider`) for whole sites. Never guess selectors from
 memory — discover them.
 
 For a recurring monitor pass `if_changed:true` (scrape, or batch `op=scrape`) instead
@@ -230,10 +230,10 @@ of re-downloading; a static crawl uses `http_only`, mixed content uses
 
 ### Auth-gated pages: cross-browser cookie transfer
 Log in in **real Chrome** (Turnstile/Cloudflare auto-solve), export cookies
-(`webrain_session` with `op=cookies`, or the CLI `webrain cookies --port 9222 --out`),
+(`session` with `op=cookies`, or the CLI `webrain cookies --port 9222 --out`),
 point the MCP at the batch browser (`CDP_URL=...9224` obscura), then
-`webrain_session` with `op=setcookies` on the session connection, then
-`webrain_batch` **without** `cdp_urls` — obscura isolates
+`session` with `op=setcookies` on the session connection, then
+`batch` **without** `cdp_urls` — obscura isolates
 cookie jars per CDP connection, so set + batch must share one connection.
 Session cookies die on Chrome restart — export on the live authenticated
 browser. Full procedure: `skills/webrain/SKILL.md` → "Protected sites & sessions".
@@ -251,12 +251,12 @@ impersonation) started with a **UA matching the Chrome that minted the cookie**
 
 1. Headed Chrome solves the challenge (headless Chrome and obscura are both
    detected: `crippled: true` / "Just a moment…").
-2. `webrain_session{op:"cookies", session_id:"<chrome-session>"}` → export,
+2. `session{op:"cookies", session_id:"<chrome-session>"}` → export,
    keep only the target-domain cookies including `cf_clearance`.
-3. `webrain_session{op:"setcookies", cookies:[...]}` **without** `session_id`
-   — that writes the MCP's default connection (the one `webrain_batch` uses
+3. `session{op:"setcookies", cookies:[...]}` **without** `session_id`
+   — that writes the MCP's default connection (the one `batch` uses
    when `cdp_urls` is omitted).
-4. `webrain_batch` **without** `cdp_urls` (same connection). New connections do
+4. `batch` **without** `cdp_urls` (same connection). New connections do
    NOT inherit the clearance: duplicating the endpoint in `cdp_urls` gets
    challenged again, and a `--storage-dir` profile did not carry it across
    connections in testing. The cleared batch stays on one connection, but its

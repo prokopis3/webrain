@@ -24,18 +24,18 @@ from `webrain-core/src/backends/cdp.rs` — not from memory.
 | Capability | agent-browser | webrain | Verdict |
 |---|---|---|---|
 | Fetch a URL as markdown, no browser | `read` — `Accept: text/markdown`, `.md` retry, walks to the nearest `llms.txt`, `--outline`, `--filter` | `webrain read <url>` — `Accept: text/markdown` first, then `<path>.md` / `<path>/index.md`, then the page converted by the same `htmd` converter the batch path uses (`source` says which); nearest `llms.txt` reported, `--outline`, `--filter`, and the same verb reads the `llms.txt` itself | equivalent — measured on docs.sentry.io (`markdown`), docs.perplexity.ai (`html` + `llms.txt`), astro.build (`html`) |
-| See the requests a page made | `network requests`, `network request <id>`, `network har start/stop` | `webrain_network`: `op=log` buffers `requestWillBeSent` / `responseReceived` / `loadingFinished` (id, method, type, status, mime, bytes, ms, failed), `op=request` returns the body — base64-decoded, JSON re-parsed — and `op=har` exports HAR 1.2 (headers/cookies are our `-1`/`[]` unknowns, not invented) | **equivalent**, minus header capture |
+| See the requests a page made | `network requests`, `network request <id>`, `network har start/stop` | `network`: `op=log` buffers `requestWillBeSent` / `responseReceived` / `loadingFinished` (id, method, type, status, mime, bytes, ms, failed), `op=request` returns the body — base64-decoded, JSON re-parsed — and `op=har` exports HAR 1.2 (headers/cookies are our `-1`/`[]` unknowns, not invented) | **equivalent**, minus header capture |
 | Block resource types | `network route --abort --resource-type script` | `Network.setBlockedURLs` via `disable_resources` / `block_trackers` on navigate and batch | equivalent |
-| Save a page as PDF | `pdf <path>` (CLI) | `webrain pdf <file-or-url>` (CLI) and `webrain_pdf{op:page}` (MCP) | equivalent |
-| Download a file | `download <sel> <path>` (click triggers it) + `wait --download` | `webrain_download` takes a URL; no click→download, no `Page.setDownloadBehavior` | **gap** |
+| Save a page as PDF | `pdf <path>` (CLI) | `webrain pdf <file-or-url>` (CLI) and `pdf{op:page}` (MCP) | equivalent |
+| Download a file | `download <sel> <path>` (click triggers it) + `wait --download` | `download` takes a URL; no click→download, no `Page.setDownloadBehavior` | **gap** |
 | Emulate a viewport / device / location | `set viewport`, `set device`, `set geo`, `set media` | `Emulation.setTimezoneOverride` + `setLocaleOverride` only | **gap** |
 | Keep a background tab at full speed | `tab keep live` (opt-in, documented CPU cost) | `Emulation.setFocusEmulationEnabled` is set on **every** attach, unconditionally | we match it, without the opt-in |
 | Work inside an iframe | `frame <sel>` scopes later snapshots | `eval_in_frame` by `src` substring; no frame-scoped observe/extract | partially covered |
 | Diff two pages | `diff` (snapshot-level) | `webrain diff <a> <b>` — whitespace-normalised text, no browser, exit 1 on change | equivalent |
 | Repeat screenshots cheaply | `screenshot --if-changed`, `--threshold` | none — every capture returns an image | **gap** (token cost) |
-| Stay on one domain | `--allowed-domains` | none; `webrain_crawl` has same-domain for its own frontier | **gap** (safety) |
-| A11y tree with element refs | `snapshot` | `webrain_observe{what:a11y}` / `webrain_snapshot` | equivalent |
-| Batch many URLs | `batch` (sequential commands in one call) | `webrain_batch` — concurrency, one URL per tab, per-URL `cdp_urls` | ours is built for this |
+| Stay on one domain | `--allowed-domains` | none; `crawl` has same-domain for its own frontier | **gap** (safety) |
+| A11y tree with element refs | `snapshot` | `observe{what:a11y}` / `webrain_snapshot` | equivalent |
+| Batch many URLs | `batch` (sequential commands in one call) | `batch` — concurrency, one URL per tab, per-URL `cdp_urls` | ours is built for this |
 | Extraction | `get text/html/attr/count`, `eval` | JSON / regex / JSON-LD / table / autoschema / BM25 — **zero LLM** | ours does more |
 | Engines | chrome, lightpanda, obscura, plus any external CDP server | chrome, lightpanda, obscura, plus a no-browser HTTP tier | equivalent |
 | Auth | `auth save/login`, `state save/load` | vault (AES-256-GCM) + TOTP, `launch`, `login`, cookie export/import | ours handles challenges |
@@ -63,7 +63,7 @@ from `webrain-core/src/backends/cdp.rs` — not from memory.
 `open`/`goto`, `click`, `dblclick`, `fill`, `type`, `press`, `hover`, `focus`,
 `select`, `check`, `scroll`, `drag`, `upload`, `wait`, `is`, `find`,
 `scrollintoview`, `dialog`, `tab`, mouse and clipboard commands exist here as the
-`webrain_interact` / `webrain_observe` surface (by element index, not `@e1` refs),
+`interact` / `observe` surface (by element index, not `@e1` refs),
 which is the same job through one tool instead of fifteen commands. `trace`,
 `profiler`, `record`, `react`, `vitals`, `a11y` audits, `dashboard`, `stream` and
 `inspect` are browser testing and DevTools: deliberately absent.

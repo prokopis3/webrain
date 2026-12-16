@@ -10,7 +10,7 @@ and handles it with a persistent profile + real Chrome + session.
 
 ## Read `challenge` on every navigate
 
-After `webrain_navigate(url)`, check the `challenge` field in the response:
+After `navigate(url)`, check the `challenge` field in the response:
 
 - `challenge: null` → not a recognised gate → extract.
 - `challenge: cloudflare_challenge` → a Cloudflare interstitial/managed
@@ -23,8 +23,8 @@ After `webrain_navigate(url)`, check the `challenge` field in the response:
   Akamai "Pardon Our Interruption", Imperva incident ID, AWS "Request blocked",
   Google `/sorry` unusual-traffic.
 
-The browserless paths classify too: `webrain_scrape`, `webrain_read` (and batch
-`op=read`), and `webrain_crawl`'s `http_only`/`render_if_needed` paths report a
+The browserless paths classify too: `scrape`, `webrain_read` (and batch
+`op=read`), and `crawl`'s `http_only`/`render_if_needed` paths report a
 gate as `challenge: <kind>` instead of returning the block page as content. That
 is **detection, not bypass** — passing a gate still needs real Chrome + a
 persistent profile + a session (below).
@@ -40,14 +40,14 @@ persistent profile + a session (below).
 ## The native way (persistent profile + real Chrome + session)
 
 1. Start real Chrome on a persistent profile: `webrain launch <service> <profile>
-   <url>` or `webrain_session(op=login, service, profile, url)` — native vault +
+   <url>` or `session(op=login, service, profile, url)` — native vault +
    TOTP login that auto-waits challenges and claims Turnstile/reCAPTCHA/hCaptcha
    widgets. Do **not** reload-spam — that resets the proof.
 2. On a 2FA/approval gate, login returns `waiting_for_human:true` — the human
    acts in the headed browser, then call login again.
 3. Re-attach webrain to that Chrome: `CDP_URL=http://127.0.0.1:9222` (or
-   `webrain_session(op=open, cdp_url=...)`). Same profile → session/cookies shared.
-4. `webrain_navigate` the protected URL → `challenge: null`, authenticated →
+   `session(op=open, cdp_url=...)`). Same profile → session/cookies shared.
+4. `navigate` the protected URL → `challenge: null`, authenticated →
    extract normally.
 
 No Python sidecar. Interactive Turnstile/hCaptcha the native path can't claim
@@ -67,10 +67,10 @@ webrain setcookies tmp/google_consent_cookies.json --port 9222
 Log in once in **real Chrome** (Turnstile/Cloudflare auto-solve), export, and
 replay into the batch browser:
 
-1. `webrain_session(op=cookies)` / `webrain cookies --port 9222 --out` — export
+1. `session(op=cookies)` / `webrain cookies --port 9222 --out` — export
    from the live authenticated Chrome.
-2. `webrain_session(op=setcookies)` on the session connection.
-3. `webrain_batch` **without** `cdp_urls` — set + batch must share one
+2. `session(op=setcookies)` on the session connection.
+3. `batch` **without** `cdp_urls` — set + batch must share one
    connection, because obscura isolates cookie jars per CDP connection.
 
 <Note>

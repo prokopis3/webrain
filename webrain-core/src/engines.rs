@@ -5840,7 +5840,7 @@ pub fn http_fetch_capped_proxied(
     let text = http_body_text(resp, &content_type)?;
     if let Some(kind) = crate::browser::classify_http_gate(status, cf_mitigated.as_deref(), &text) {
         anyhow::bail!(
-            "challenge: {kind} (HTTP {status}) - an anti-bot gate, not content; retry with webrain_navigate on real Chrome + a persistent profile"
+            "challenge: {kind} (HTTP {status}) - an anti-bot gate, not content; retry with navigate on real Chrome + a persistent profile"
         );
     }
     if !(200..400).contains(&status) {
@@ -5891,7 +5891,7 @@ fn http_get_full(url: &str, proxy: Option<&str>) -> anyhow::Result<(u16, String,
 fn html_gate_error(status: u16, body: &str) -> Option<anyhow::Error> {
     if let Some(kind) = crate::browser::classify_http_gate(status, None, body) {
         return Some(anyhow::anyhow!(
-            "challenge: {kind} (HTTP {status}) - an anti-bot gate, not content; retry with webrain_navigate on real Chrome + a persistent profile"
+            "challenge: {kind} (HTTP {status}) - an anti-bot gate, not content; retry with navigate on real Chrome + a persistent profile"
         ));
     }
     (!(200..300).contains(&status)).then(|| anyhow::anyhow!("http status: {status}"))

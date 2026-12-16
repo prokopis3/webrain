@@ -12,14 +12,14 @@ working click and a silent no-op.
 | Situation | Browser | Why |
 |---|---|---|
 | **Interactive Material / heavy SPA** (Google Flights, calendars, Material dropdowns, segmented controls) | **real Chrome** (`cdp_urls:["http://127.0.0.1:9222"]`) | Material widgets open on `mousedown`/pointer hit-testing and read computed styles — only a real layout+paint engine works. **Never obscura or lightpanda.** |
-| **Cloudflare / Turnstile / CAPTCHA**, or need **real** rendering for interactive challenges | **real Chrome + persistent profile + session** (`webrain launch` / `webrain_session(op=login)`) | Only real Chrome passes interactive challenge JS; obscura/lightpanda V8 crash on it. |
-| JS pages **without** a challenge, high-concurrency batch scraping | **obscura** (docker, `--stealth`) | Fast, light, no Chrome overhead. Multi-tab `webrain_batch` runs parallel tabs. v0.2.0+ render builds screenshot + PDF; no interactive Material. |
-| Lightweight footprint, want a **real AX tree + semantic tree**, no rendering | **lightpanda** | Fastest, lightest, real a11y. Lightpanda 1.0.7+ accepts multiple tabs per connection; older builds are single-target and `webrain_batch` falls back to sequential single-tab reuse. |
+| **Cloudflare / Turnstile / CAPTCHA**, or need **real** rendering for interactive challenges | **real Chrome + persistent profile + session** (`webrain launch` / `session(op=login)`) | Only real Chrome passes interactive challenge JS; obscura/lightpanda V8 crash on it. |
+| JS pages **without** a challenge, high-concurrency batch scraping | **obscura** (docker, `--stealth`) | Fast, light, no Chrome overhead. Multi-tab `batch` runs parallel tabs. v0.2.0+ render builds screenshot + PDF; no interactive Material. |
+| Lightweight footprint, want a **real AX tree + semantic tree**, no rendering | **lightpanda** | Fastest, lightest, real a11y. Lightpanda 1.0.7+ accepts multiple tabs per connection; older builds are single-target and `batch` falls back to sequential single-tab reuse. |
 | JS pages on an engine you already run (external CDP) | **Moli** (`CDP_URL=http://127.0.0.1:<port>`) | Rust headless browser; DOM, text, a11y and file inputs on the default mock layout, `--lazy` or experimental `--realtime` for pixels/coordinates/screenshots/PDF, `--resource` for images/media. External endpoint only — no managed install or launch. |
-| Pure static HTML, no JS/auth | **no browser** → `webrain_scrape` | No browser process, no render, no JS: one HTTP GET. |
+| Pure static HTML, no JS/auth | **no browser** → `scrape` | No browser process, no render, no JS: one HTTP GET. |
 
 <Warning>
-  **Golden rule: don't guess the browser.** `webrain_navigate` returns a
+  **Golden rule: don't guess the browser.** `navigate` returns a
   `challenge` field — read it, then pick the browser for the next hop.
 </Warning>
 
@@ -29,7 +29,7 @@ working click and a silent no-op.
 |---|---|---|---|---|---|
 | Paint / layout engine | ✅ real | ⚠️ v0.2.0+ render builds (not full Chromium parity) | ⚠️ with `--lazy` or experimental `--realtime`; the default `--mock` has synthetic geometry and no paint | ⚠️ layout-only, from v1.0.5 | ❌ |
 | Real screenshots (`observe` what=screenshot/pixel) | ✅ | ✅ v0.2.0+ render builds (PNG/JPEG/WebP, full-page) | ✅ with `--lazy` or `--realtime`; the explicit layout error belongs to the default `--mock` mode | ⚠️ real PNG from v1.0.6 (`--png-mode reader` restores the old text dump) | ❌ |
-| PDF export (`webrain_pdf` op=page) | ✅ | ✅ v0.2.0+ render builds (raster-backed) | ✅ with `--lazy` or `--realtime` (verified on macOS and Windows; the probe does not test PDF) | ❌ | ❌ |
+| PDF export (`pdf` op=page) | ✅ | ✅ v0.2.0+ render builds (raster-backed) | ✅ with `--lazy` or `--realtime` (verified on macOS and Windows; the probe does not test PDF) | ❌ | ❌ |
 | Interactive Material / SPA (dropdowns, calendars, segmented controls) | ✅ | ❌ | ⚠️ data/bundle mounting works (1.1.29); interactive Material is not validated — use Chrome | ❌ | ❌ |
 | Cloudflare / Turnstile / CAPTCHA (native login, persistent profile) | ✅ | ❌ | ❌ not handled | ❌ | ❌ |
 | a11y tree (`observe` what=a11y) | ✅ | ⚠️ no `option` role | ✅ `Accessibility.getFullAXTree` | ✅ real AX tree | ❌ |
@@ -43,7 +43,7 @@ and rendering edge cases beyond Obscura v0.2.0's parity. Moli's data/bundle
 mounting works on 1.1.29, but interactive Material has not been validated there. Obscura **render
 builds** (default) now screenshot + PDF natively; no-render builds have no paint
 engine, and Lightpanda v1.0.6+ paints from its layout engine (older builds
-returned a text-only placeholder). `webrain_scrape` is a plain HTTP GET.
+returned a text-only placeholder). `scrape` is a plain HTTP GET.
 
 `caps()` (reported by `navigate` and batch replies) states each capability as
 `true`/`false`/`null`, where **`null` means "not proven on this connection"** —
@@ -56,7 +56,7 @@ version — a coarse `Lightpanda/1.0` is unknown, not 1.0.0 — and a Chrome-sha
 session** on real Chrome — see [Browser Profiles](/concepts/profiles) and
 [Browser Sessions](/concepts/sessions).
 
-**Fallbacks to expect:** `webrain_batch` probes `Target.createTarget`; a legacy
+**Fallbacks to expect:** `batch` probes `Target.createTarget`; a legacy
 single-target Lightpanda build runs URLs sequentially on one reused tab (same
 tool call, same schema — just no intra-call parallelism), while 1.0.7+ uses
 parallel tabs. Obscura's AX map has no `option`
@@ -176,7 +176,7 @@ rather than failing later in a workflow.
 - **obscura** opens N parallel tabs — `concurrency` is real overlap.
 - **lightpanda 1.0.7+** also opens N tabs on one connection; older builds hold
   ONE browser context and error `TargetAlreadyLoaded` on the 2nd tab, so
-  `webrain_batch` detects them and runs all URLs sequentially on one reused tab.
+  `batch` detects them and runs all URLs sequentially on one reused tab.
   Tabs on one connection share its browser context and contend on heavy pages:
   through DSH MCP, the WSL-native 50 Akis run took 22.2 s with 4 CDP
   connections and 21.6 s with 6; the extra lanes were only marginal for this

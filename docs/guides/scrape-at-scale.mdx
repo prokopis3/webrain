@@ -9,7 +9,7 @@ When one page isn't enough — pages 1..N, whole sites, media-heavy catalogs.
 
 ## Batch — pages 1..N / many URLs
 
-`webrain_batch` runs one schema over many URLs using concurrent tabs
+`batch` runs one schema over many URLs using concurrent tabs
 (crawl4ai `arun_many` + MemoryAdaptiveDispatcher style):
 
 ```json
@@ -36,7 +36,7 @@ per-proxy isolation in one call, no subagents. Optional `output` persists the
 full payload to disk (survives temp-file GC between turns).
 
 <Note>
-  `webrain_batch` requires a browser backend — if no browser is running it
+  `batch` requires a browser backend — if no browser is running it
   errors fast (5s timeout).
 </Note>
 
@@ -87,7 +87,7 @@ page work was ~1.8 s/URL. So before blaming `concurrency` or the site, compare
 
 <Warning>
   **The ephemeral ("guest") Chrome is a purpose tool, not a batch engine.** It
-  exists for `webrain_serp` (`engine=google|brave`) and for solving an interactive
+  exists for `serp` (`engine=google|brave`) and for solving an interactive
   CAPTCHA/Turnstile, and its profile (`serp/<profile>`, kept unless `--fresh`) is
   what carries the clearance to the next call. It is now launched with
   `--incognito` **because `--guest` cannot open a tab at all** — measured
@@ -101,7 +101,7 @@ page work was ~1.8 s/URL. So before blaming `concurrency` or the site, compare
 
 ## Crawl — whole sites
 
-`webrain_crawl` (mode: `spider`) crawls from a seed URL with BFS (or DFS /
+`crawl` (mode: `spider`) crawls from a seed URL with BFS (or DFS /
 BestFirst):
 
 ```json
@@ -143,21 +143,21 @@ Highlights:
 
 ## Sitemap — discover everything first
 
-`webrain_crawl` (mode: `sitemap`) follows robots.txt `Sitemap:` →
+`crawl` (mode: `sitemap`) follows robots.txt `Sitemap:` →
 sitemap_index → leaf sitemaps
 → every `<loc>`. Pure HTTP, no browser:
 
 ```text
-webrain_crawl(mode="sitemap", url="https://example.com")
+crawl(mode="sitemap", url="https://example.com")
 → { urls: [...], count, sources }
 ```
 
-Feed the URLs into `webrain_batch` for a full crawl.
+Feed the URLs into `batch` for a full crawl.
 
 ## Validation & filtering
 
-- `webrain_crawl` (mode: `validate`) — HEAD-then-GET check; 404/5xx are dead,
+- `crawl` (mode: `validate`) — HEAD-then-GET check; 404/5xx are dead,
   while 401/403/429 stay `alive:true` with their `status` (blocked or throttled
   is not gone), so a validate pass cannot delete real pages behind a rate limiter
-- `webrain_extract` (mode: `bm25`) — keep only top-k relevant items after
+- `extract` (mode: `bm25`) — keep only top-k relevant items after
   extraction

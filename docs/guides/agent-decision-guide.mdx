@@ -8,35 +8,35 @@ description: Which webrain MCP tool should your AI agent use? Decision table map
 webrain exposes **19 intent-based MCP tools**. This page is a decision table:
 given a task, which tool (and which `what` / `action` / `mode` / `op`
 selector) should your agent call? The same rules are served to the LLM at
-runtime by `webrain_guide`.
+runtime by `guide`.
 
 ## The 19 tools at a glance
 
 | Need | Tool | Selector |
 |---|---|---|
-| Move to a URL, read page state + challenge | `webrain_navigate` | — |
-| Read the page (a11y, semantic tree, HTML, images, screenshot, pixel) | `webrain_observe` | `what=…` |
-| Read the page's own XHR/fetch traffic, and the body of one response | `webrain_network` | `op=…` |
-| Click, type, press, scroll, select, hover, upload, dialogs, drag a path, frame geometry | `webrain_interact` | `action=…` |
-| Extract structured data (autoschema, schema, regex, table, JSON-LD, BM25) | `webrain_extract` | `mode=…` |
-| Fast no-browser HTTP fetch of static pages, conditional GET | `webrain_scrape` | `if_changed` |
-| Run many URLs (fetch/extract/interact/eval/screenshot; `if_changed` on scrape) | `webrain_batch` | `op=…` |
-| Crawl a site (spider, sitemap, scan, validate; `http_only`/`render_if_needed`/`dedupe_pages`) | `webrain_crawl` | `mode=…` |
-| Engine and connection stats (pool, tabs, memory budget) | `webrain_stats` | — |
-| Search the web (DDG/Google/Bing/Brave) | `webrain_search` | — |
-| Typed SERP JSON (position/title/url/domain/snippet), parallel engine set + RRF | `webrain_serp` | `engine=…` / `engines=[...]` |
-| PDF page / extract / render / images | `webrain_pdf` | `op=…` |
-| Download files (HTTP / yt-dlp), media | `webrain_download` | `engine=…` |
-| Transcribe + describe a video (no browser) | `webrain_watch` | — |
-| Sessions, cookies, profiles, login (vault + TOTP) | `webrain_session` | `op=…` |
-| Vision: index / retrieve / ask (screenshot → vision answer; captcha OCR) | `webrain_vision` | `op=…` |
-| Run arbitrary JavaScript in the page (or in a cross-origin iframe via `webrain_eval_in_frame`) | `webrain_eval` | — |
-| Run JS inside a specific cross-origin iframe (isolated world, reCAPTCHA/Turnstile frames) | `webrain_eval_in_frame` | `url_contains` + `js` |
-| Get this guide from the LLM at runtime | `webrain_guide` | — |
+| Move to a URL, read page state + challenge | `navigate` | — |
+| Read the page (a11y, semantic tree, HTML, images, screenshot, pixel) | `observe` | `what=…` |
+| Read the page's own XHR/fetch traffic, and the body of one response | `network` | `op=…` |
+| Click, type, press, scroll, select, hover, upload, dialogs, drag a path, frame geometry | `interact` | `action=…` |
+| Extract structured data (autoschema, schema, regex, table, JSON-LD, BM25) | `extract` | `mode=…` |
+| Fast no-browser HTTP fetch of static pages, conditional GET | `scrape` | `if_changed` |
+| Run many URLs (fetch/extract/interact/eval/screenshot; `if_changed` on scrape) | `batch` | `op=…` |
+| Crawl a site (spider, sitemap, scan, validate; `http_only`/`render_if_needed`/`dedupe_pages`) | `crawl` | `mode=…` |
+| Engine and connection stats (pool, tabs, memory budget) | `stats` | — |
+| Search the web (DDG/Google/Bing/Brave) | `search` | — |
+| Typed SERP JSON (position/title/url/domain/snippet), parallel engine set + RRF | `serp` | `engine=…` / `engines=[...]` |
+| PDF page / extract / render / images | `pdf` | `op=…` |
+| Download files (HTTP / yt-dlp), media | `download` | `engine=…` |
+| Transcribe + describe a video (no browser) | `watch` | — |
+| Sessions, cookies, profiles, login (vault + TOTP) | `session` | `op=…` |
+| Vision: index / retrieve / ask (screenshot → vision answer; captcha OCR) | `vision` | `op=…` |
+| Run arbitrary JavaScript in the page (or in a cross-origin iframe via `eval_in_frame`) | `webrain_eval` | — |
+| Run JS inside a specific cross-origin iframe (isolated world, reCAPTCHA/Turnstile frames) | `eval_in_frame` | `url_contains` + `js` |
+| Get this guide from the LLM at runtime | `guide` | — |
 
 ## Decision tree
 
-**I need to reach a page** → `webrain_navigate`. Read the returned `challenge`
+**I need to reach a page** → `navigate`. Read the returned `challenge`
 field — if non-null, the page is gated (see [Challenges](/concepts/challenges)).
 The same reply carries `caps()`: engine identity plus tri-state `layout`,
 `screenshots`, `pdf`, `a11y`, `trusted_input` and `geo_emulation` flags. `null`
@@ -62,51 +62,51 @@ same tab keeps the old shim and the change looks ignored. Verified cause on
 canvas/audio/`canPlayType`, which made Next.js abort with
 `Cannot read properties of undefined (reading 'getInitialProps')`.
 
-**I need to see what's on the page** → `webrain_observe`:
+**I need to see what's on the page** → `observe`:
 
 - `what=state` / `a11y` / `semantic` — DOM structure for reasoning
 - `what=html` / `images` — raw content
 - `what=screenshot` — visual, or `what=pixel` to inspect coordinates
 
-**I need to click / type / scroll** → `webrain_interact` (`action=click`,
+**I need to click / type / scroll** → `interact` (`action=click`,
 `type`, `press`, `scroll`, `select`, `hover`, `check`, `upload`, `wait`,
 `dismiss_overlays`, …). Draw-the-curve gates need `action=drag_path` with
 `points:[[x,y],…]` — one trusted press-paint stroke; `action=frame_box` returns a
 closed-shadow/OOPIF iframe's page-space box for ordinary `click_coords`.
 
-**I need data from the page** → `webrain_extract`:
+**I need data from the page** → `extract`:
 
 - `mode=autoschema` — no selectors; probes the DOM and proposes a schema
 - `mode=schema` — extract with your JSON schema
 - `mode=regex` / `table` / `jsonld` / `bm25` — targeted modes
 
-**Static HTML, no JS?** → `webrain_scrape` (one HTTP GET: no browser process, no render, no JS).
+**Static HTML, no JS?** → `scrape` (one HTTP GET: no browser process, no render, no JS).
 
-**Monitoring a page or a list?** → `webrain_scrape {if_changed:true}` (or
-`webrain_batch {op:"scrape", if_changed:true}`). An unchanged page is a 304 /
+**Monitoring a page or a list?** → `scrape {if_changed:true}` (or
+`batch {op:"scrape", if_changed:true}`). An unchanged page is a 304 /
 `changed:false` with no body; a changed one returns the content and extraction
 from the same GET, so a timer never pays for a body it already has.
 
-**One URL → many pages** → `webrain_crawl` (`mode=spider`, `sitemap`, `scan`).
+**One URL → many pages** → `crawl` (`mode=spider`, `sitemap`, `scan`).
 `seed_from_sitemap` starts the frontier from the site's own sitemap instead of
 guessing links; `http_only` keeps a static site browserless, `render_if_needed`
 renders only JS shells, and `dedupe_pages` drops paginated near-duplicates. The
 crawler's full argument table is below.
 
-**A fixed list of URLs** → `webrain_batch` (`op=fetch | extract | interact |
+**A fixed list of URLs** → `batch` (`op=fetch | extract | interact |
 eval | screenshot`, optional `cdp_urls` fan-out).
 
-**Logged-in / gated content** → `webrain_session` (`op=open` → login →
+**Logged-in / gated content** → `session` (`op=open` → login →
 `op=cookies` / `setcookies`, profile save/restore). For protected / Cloudflare /
 Turnstile sites see [Protected Websites](/agent/protected-sites) and
 [Session Strategy](/agent/session-strategy).
 
-**A PDF, a video, a file** → `webrain_pdf` / `webrain_watch` / `webrain_download`.
+**A PDF, a video, a file** → `pdf` / `watch` / `download`.
 
-**Search the web / structured results** → `webrain_search` (navigate to the
-results page) or `webrain_serp` (typed JSON: position/title/url/domain/snippet).
+**Search the web / structured results** → `search` (navigate to the
+results page) or `serp` (typed JSON: position/title/url/domain/snippet).
 
-**Screenshots or visual QA at scale** → `webrain_vision` (`op=index` /
+**Screenshots or visual QA at scale** → `vision` (`op=index` /
 `retrieve`).
 
 ## Crawl knobs
@@ -138,20 +138,20 @@ Read the reply's `stats` before re-running. `challenged`, `retries` and the
 
 | Task | Tool | Notes |
 |---|---|---|
-| "Go to example.com" | `webrain_navigate` | check `challenge` |
-| "What's on this page?" | `webrain_observe` | `what=a11y` for reasoning |
-| "Click 'Sign in' and type the email" | `webrain_interact` | `action=click`, `action=type` |
-| "Extract prices as JSON" | `webrain_extract` | `mode=autoschema` first |
-| "Crawl the whole docs site" | `webrain_crawl` | `mode=spider` |
-| "Scrape these 50 URLs" | `webrain_batch` | `op=extract` |
-| "Read the PDF" | `webrain_pdf` | `op=extract` |
-| "Get a transcript + frames of this video" | `webrain_watch` | no browser |
-| "Get the top search results as JSON" | `webrain_serp` | `engine=duckduckgo` |
-| "Log in and keep the session" | `webrain_session` | vault + TOTP |
-| "Tell me when this page changes" | `webrain_scrape` | `if_changed:true`; batch `op=scrape` for a list |
-| "Draw the curve / press and hold" | `webrain_interact` | `action=drag_path` / `action=hold` |
-| "Crawl a static site cheaply" | `webrain_crawl` | `http_only`, `render_if_needed`, `dedupe_pages` |
-| "Search several engines at once" | `webrain_serp` | `engines:[...]`, RRF-fused |
+| "Go to example.com" | `navigate` | check `challenge` |
+| "What's on this page?" | `observe` | `what=a11y` for reasoning |
+| "Click 'Sign in' and type the email" | `interact` | `action=click`, `action=type` |
+| "Extract prices as JSON" | `extract` | `mode=autoschema` first |
+| "Crawl the whole docs site" | `crawl` | `mode=spider` |
+| "Scrape these 50 URLs" | `batch` | `op=extract` |
+| "Read the PDF" | `pdf` | `op=extract` |
+| "Get a transcript + frames of this video" | `watch` | no browser |
+| "Get the top search results as JSON" | `serp` | `engine=duckduckgo` |
+| "Log in and keep the session" | `session` | vault + TOTP |
+| "Tell me when this page changes" | `scrape` | `if_changed:true`; batch `op=scrape` for a list |
+| "Draw the curve / press and hold" | `interact` | `action=drag_path` / `action=hold` |
+| "Crawl a static site cheaply" | `crawl` | `http_only`, `render_if_needed`, `dedupe_pages` |
+| "Search several engines at once" | `serp` | `engines:[...]`, RRF-fused |
 
 ## Related
 
