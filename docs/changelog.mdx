@@ -12,6 +12,10 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Added
 
+- **bench**: `bench/harness/run.mjs` — 20 local fixture tasks × 3 arms (19 MCP
+  tools / `webrain_exec` / CLI + `webrain-harness`) with raw JSON in
+  `docs/benchmarks/`. Local 3-rep means: 40 502 → 2 503 → 6 750 tokens; 60/60,
+  59/60 (one transient fetch error), 60/60 solved.
 - **mcp**: opt-in `webrain_exec` (`WEBRAIN_MCP_MODE=exec`) — one tool schema
   running `{steps:[{op,args}]}` sequentially on one routed session, per-step
   errors, 64-step cap, response-budget markers.

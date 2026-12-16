@@ -131,7 +131,11 @@ launching a new profile. For a cross-engine handoff, use
 `webrain cookies --port 9222 --out cookies.json` and the session recipe in
 `webrain_guide`/the `webrain` skill; remember the receiving connection must be
 the one that navigates. If an interactive challenge appears, a human must solve
-it in the headed browser; do not loop fresh profiles.
+it in the headed browser; do not loop fresh profiles. Some sites serve a
+tablet/app interstitial first: accept the cookie banner, click its Log in
+button, then re-run `webrain login`; a reCAPTCHA/2FA gate still needs a human
+(or the native challenge capability) in that browser. Do not submit credentials
+to a page that is not the real login form.
 
 ## Verify, report, keep
 

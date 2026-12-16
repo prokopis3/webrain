@@ -1,10 +1,12 @@
 # ADR-008: an agent-harness path for the 19-tool surface
 
 - **Status:** Accepted (2026-12-16). Steps 1–4 are implemented on draft PR #191
-  (not merged); step 5 is deferred; step 6 measurement is pending.
+  (not merged); step 5 is deferred; step 6's local benchmark is recorded in
+  `docs/benchmarks/` (see [Step 6 local run](#step-6-local-run-2026-12-16)).
 - **Revision:** 2026-12-16 — accepted and implementation started (steps 1–4);
-  2026-12-11 — the four open questions are resolved in
-  [Resolved questions](#resolved-questions-2026-12-11); step 5 is deferred.
+  local step-6 benchmark run recorded; 2026-12-11 — the four open questions are
+  resolved in [Resolved questions](#resolved-questions-2026-12-11); step 5 is
+  deferred.
 - **Project:** webrain
 - **Date:** 2026-12-11
 - **Related:** ADR-002 (intent tool surface and central dispatch), ADR-003
@@ -230,6 +232,29 @@ PR check touches a third-party site. The full 20-task run is manual/nightly, gat
 by `WEBRAIN_LIVE_BENCH=1`, restricted to an allowlist of public pages, robots-
 respecting and rate-limited, with no login, PII or CAPTCHA. Publish the raw JSON
 under `docs/benchmarks/` and link it from the PR (Q4).
+
+### Step 6 local run (2026-12-16)
+
+Implemented the local runner (`bench/harness/run.mjs`, 20 deterministic local
+fixture tasks) and ran it with `deepseek-chat`:
+
+- **Full 20 tasks × 3 arms × 3 reps** (`docs/benchmarks/harness-local-3rep.json`):
+  19-tool arm **60/60**, `webrain_exec` **59/60** (one transient DeepSeek
+  `fetch failed` before an answer), CLI + skill **60/60**. Mean total tokens:
+  **40 502 / 2 503 / 6 750** — `webrain_exec` is **−93.8 %** and CLI + skill
+  **−83.3 %** against the 19-tool baseline. Mean tool calls: 1.9 / 1.4 / 1.7;
+  mean wall: 4.4 / 2.8 / 6.5 s.
+- **Hermetic 5-task CI subset × 3 reps** (`docs/benchmarks/harness-local-ci-3rep.json`):
+  **15/15 each arm**; mean total tokens **27 673 / 1 900 / 4 808**; mean tool
+  calls 1 / 1 / 1; mean wall 3.3 / 1.8 / 3.1 s.
+- **Finding fixed during the run:** the first `webrain_exec` run had the model
+  guessing op names/args (`extract` without `mode`) and looping; the schema now
+  lists its available ops and examples. That one change moved the 20-task arm-B
+  result from 15/20 to 59/60 (the remaining miss is a network error).
+- The gating decision still stands: adopt the opt-in exec mode; do not build step
+  5. The benchmark's remaining limitation is that the 20 non-CI tasks are served
+  by local fixtures rather than live sites, so this is a composition/token
+  experiment, not a live-web accuracy claim.
 
 ## Success metrics
 
