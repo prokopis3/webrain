@@ -49,6 +49,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   extraction returned 20 books from `books.toscrape.com`; the JS recipe returned
   10 quotes from `quotes.toscrape.com/js` via a helper file. Install with
   `webrain install skills`; read via `webrain_guide(topic="skill:webrain-harness")`.
+  It also documents the Medium-style Cloudflare workaround: a plain-HTTP read can
+  be blocked, while real headed Chrome on a clean persistent profile with
+  `WEBRAIN_STEALTH_NOISE=0` reads the page via `webrain read --browser`.
 
 ### Fixed
 

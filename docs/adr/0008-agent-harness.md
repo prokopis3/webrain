@@ -261,9 +261,11 @@ fixture tasks) and ran it with `deepseek-chat`:
 
 ### Harness-layer check: R.O.O.T.S. (2026-12-16)
 
-Cross-check against "Agentic Harness Engineering (01)" (Medium, blocked to a
-plain HTTP read; read through its daily.dev syndication), which frames a harness
-as **O**rchestration, **T**ools, **R**AG, **S**kills, **O**bservability:
+Cross-check against "Agentic Harness Engineering (01)" (Medium; plain HTTP read was
+Cloudflare-blocked, but the full article was read with `webrain read <url>
+--browser` against real Chrome, a new persistent profile and
+`WEBRAIN_STEALTH_NOISE=0`), which frames a harness as **O**rchestration,
+**T**ools, **R**AG, **S**kills, **O**bservability:
 
 | Layer | webrain / this PR | Gap |
 |---|---|---|
