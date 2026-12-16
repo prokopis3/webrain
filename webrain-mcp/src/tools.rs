@@ -409,6 +409,10 @@ ENVIRONMENT — read at PROCESS START, a tool call cannot change them
   - WEBRAIN_MCP_TOOLS — advertise only the named tools (`serp,scrape`). The
     full schema set is ~8k tokens before the prompt; on a small-per-minute tier
     that alone is a rejection, so trimming is the fix, not a workaround.
+  - WEBRAIN_MCP_MODE — `exec` exposes one tool, `webrain_exec`
+    ({steps:[{op,args}]}), instead of the 19-tool menu. Default keeps the 19.
+  - WEBRAIN_CDP — `1` exposes the opt-in `webrain_cdp` raw CDP escape hatch
+    (allowlisted domains, Browser/process methods denied, secrets redacted).
   - WEBRAIN_BROWSERS_DIR / WEBRAIN_CHROME / WEBRAIN_LIGHTPANDA / WEBRAIN_OBSCURA
     — engine discovery. "engine not found" means one of these is wrong or
     nothing is installed (`webrain install --engine obscura|lightpanda`).
@@ -898,6 +902,61 @@ const SESSION_ROUTED_TOOLS: [&str; 12] = [
 ];
 
 pub fn list_tools() -> Vec<Value> {
+    if exec_mode() {
+        return vec![exec_tool()];
+    }
+    classic_tools()
+}
+
+fn exec_mode() -> bool {
+    mode_is_exec(std::env::var("WEBRAIN_MCP_MODE").ok().as_deref())
+}
+
+fn mode_is_exec(mode: Option<&str>) -> bool {
+    mode.is_some_and(|m| m.trim().eq_ignore_ascii_case("exec"))
+}
+
+/// The opt-in one-tool surface (`WEBRAIN_MCP_MODE=exec`). One schema carries a
+/// sequence of normal tool calls; the dispatcher, session routing and response
+/// budget stay those of the 19-tool surface.
+fn exec_tool() -> Value {
+    json!({
+        "name": "webrain_exec",
+        "description": "Run a sequential program of webrain tool steps in one call (opt-in mode: WEBRAIN_MCP_MODE=exec). Each step is {\"op\":\"<tool name>\",\"args\":{...}}; op may omit the webrain_ prefix. Available ops: guide, stats, navigate, observe, eval, eval_in_frame, interact, extract (mode required), scrape, batch, crawl, search, serp, pdf, download, watch, session, vision, network. The whole program runs on the call's routed session (top-level session_id or Mcp-Session-Id); a session_id inside a step is rejected, as are nested exec and session open/close/list. Returns {results:[{op, ok, result|error}], stopped_at?}; stop_on_error defaults true. Example: {\"steps\":[{\"op\":\"navigate\",\"args\":{\"url\":\"https://...\"}},{\"op\":\"eval\",\"args\":{\"js\":\"document.title\"}}]}. For a static page one step: {\"steps\":[{\"op\":\"scrape\",\"args\":{\"url\":\"https://...\"}}]}.",
+        "inputSchema": {"type": "object", "properties": {
+            "steps": {"type": "array", "minItems": 1, "items": {"type": "object", "properties": {
+                "op": {"type": "string", "description": "Tool name, with or without the webrain_ prefix (e.g. navigate, webrain_extract)."},
+                "args": {"type": "object", "description": "That tool's normal arguments object."}
+            }, "required": ["op"]}},
+            "stop_on_error": {"type": "boolean", "default": true, "description": "Stop after the first failed step (default true)."},
+            "session_id": {"type": "string", "description": "Route the whole program to a browser opened with webrain_session{op:'open', session_id, cdp_url}. Omit to use the connection's browser."}
+        }, "required": ["steps"]}
+    })
+}
+
+fn cdp_enabled() -> bool {
+    cdp_enabled_from(std::env::var("WEBRAIN_CDP").ok().as_deref())
+}
+
+fn cdp_enabled_from(value: Option<&str>) -> bool {
+    value.is_some_and(|v| v.trim() == "1")
+}
+
+/// Opt-in raw CDP escape hatch (ADR-008 step 4). Hidden unless `WEBRAIN_CDP=1`
+/// and refused by the dispatcher when the flag is off.
+fn cdp_tool() -> Value {
+    json!({
+        "name": "webrain_cdp",
+        "description": "Opt-in raw CDP escape hatch (WEBRAIN_CDP=1): call ONE Chrome DevTools Protocol method on the current session backend. Only allowlisted domains (Page, DOM, Runtime, Network, Emulation, Input, Accessibility, CSS, Log, Target, Fetch, Storage, Performance, Overlay) are accepted; Browser/process-level and explicit close/crash methods are denied. Secrets in replies are redacted and calls are audit-logged; treat this as shell-equivalent.",
+        "inputSchema": {"type": "object", "properties": {
+            "method": {"type": "string", "description": "CDP method, e.g. Page.navigate or Network.setBlockedURLs."},
+            "params": {"type": "object", "description": "Method parameters (CDP params object); omitted means {}."},
+            "session_id": {"type": "string", "description": "Route this call to a browser opened with webrain_session{op:'open', session_id, cdp_url}. Omit to use the connection's browser."}
+        }, "required": ["method"]}
+    })
+}
+
+fn classic_tools() -> Vec<Value> {
     let mut tools = vec![
         json!({
             "name": "webrain_guide",
@@ -1261,6 +1320,9 @@ pub fn list_tools() -> Vec<Value> {
             });
         }
     }
+    if cdp_enabled() {
+        tools.push(cdp_tool());
+    }
     keep_tools(tools)
 }
 
@@ -1303,6 +1365,164 @@ fn keep_tools_for(tools: Vec<Value>, want: &str) -> Vec<Value> {
     // A typo must not silently leave the agent with no tools at all: an
     // unmatched list falls back to the full surface, which still works.
     if kept.is_empty() { tools } else { kept }
+}
+
+#[cfg(test)]
+mod exec_tests {
+    use super::*;
+
+    #[test]
+    fn exec_mode_is_opt_in_and_one_schema() {
+        assert!(mode_is_exec(Some("exec")));
+        assert!(mode_is_exec(Some(" EXEC ")));
+        assert!(!mode_is_exec(Some("classic")));
+        assert!(!mode_is_exec(None));
+        let tool = exec_tool();
+        assert_eq!(tool["name"], "webrain_exec");
+        assert!(tool["inputSchema"]["properties"]["session_id"].is_object());
+        assert!(tool["inputSchema"]["properties"]["steps"].is_object());
+        assert!(classic_tools().iter().all(|t| t["name"] != "webrain_exec"));
+    }
+
+    #[tokio::test]
+    async fn exec_runs_steps_in_order_and_returns_each_result() {
+        let out = call_exec(
+            None,
+            &json!({"steps": [
+                {"op": "guide", "args": {"topic": "index"}},
+                {"op": "webrain_guide", "args": {"topic": "index"}}
+            ]}),
+        )
+        .await;
+        assert_eq!(out["status"], "ok", "{out}");
+        let results = out["results"].as_array().unwrap();
+        assert_eq!(results.len(), 2);
+        assert!(results.iter().all(|r| r["ok"] == true), "{out}");
+        assert_eq!(results[0]["op"], "webrain_guide");
+    }
+
+    #[tokio::test]
+    async fn exec_rejects_session_id_inside_a_step() {
+        let out = call_exec(
+            None,
+            &json!({"steps": [{"op": "guide", "args": {"session_id": "other"}}]}),
+        )
+        .await;
+        assert_eq!(out["status"], "error");
+        assert!(
+            out["results"][0]["error"]
+                .as_str()
+                .unwrap()
+                .contains("session_id")
+        );
+    }
+
+    #[tokio::test]
+    async fn exec_rejects_nested_exec_and_session_management() {
+        let out = call_exec(
+            None,
+            &json!({"steps": [
+                {"op": "exec", "args": {"steps": []}},
+                {"op": "session", "args": {"op": "open", "session_id": "x"}}
+            ], "stop_on_error": false}),
+        )
+        .await;
+        assert_eq!(out["status"], "error");
+        let results = out["results"].as_array().unwrap();
+        assert_eq!(results.len(), 2);
+        assert!(results.iter().all(|r| r["ok"] == false), "{out}");
+        assert!(
+            results
+                .iter()
+                .all(|r| r["error"].as_str().unwrap().contains("not allowed"))
+        );
+    }
+
+    #[tokio::test]
+    async fn exec_stops_on_error_by_default_and_can_continue() {
+        let args = json!({"steps": [
+            {"op": "nope"},
+            {"op": "guide", "args": {"topic": "index"}}
+        ]});
+        let stop = call_exec(None, &args).await;
+        assert_eq!(stop["status"], "error");
+        assert_eq!(stop["stopped_at"], 0);
+        assert_eq!(stop["results"].as_array().unwrap().len(), 1);
+
+        let mut cont_args = args.clone();
+        cont_args["stop_on_error"] = json!(false);
+        let cont = call_exec(None, &cont_args).await;
+        assert_eq!(cont["status"], "error");
+        assert_eq!(cont["results"].as_array().unwrap().len(), 2);
+        assert_eq!(cont["results"][1]["ok"], true);
+    }
+
+    #[tokio::test]
+    async fn exec_rejects_empty_steps_and_oversized_programs() {
+        let empty = call_exec(None, &json!({"steps": []})).await;
+        assert_eq!(empty["status"], "error");
+        let steps: Vec<Value> = (0..=MAX_EXEC_STEPS)
+            .map(|_| json!({"op": "guide", "args": {"topic": "index"}}))
+            .collect();
+        let big = call_exec(None, &json!({"steps": steps})).await;
+        assert_eq!(big["status"], "error");
+        assert!(big["message"].as_str().unwrap().contains("at most"));
+    }
+}
+
+#[cfg(test)]
+mod cdp_tests {
+    use super::*;
+
+    #[test]
+    fn cdp_flag_and_method_policy() {
+        assert!(!cdp_enabled_from(None));
+        assert!(cdp_enabled_from(Some("1")));
+        assert!(cdp_enabled_from(Some(" 1 ")));
+        assert!(!cdp_enabled_from(Some("true")));
+        for allowed in [
+            "Page.navigate",
+            "DOM.getDocument",
+            "Runtime.evaluate",
+            "Network.setBlockedURLs",
+            "Target.attachToTarget",
+            "Fetch.enable",
+            "Emulation.setTimezoneOverride",
+        ] {
+            assert!(cdp_method_allowed(allowed), "{allowed} should be allowed");
+        }
+        for denied in [
+            "Browser.close",
+            "Browser.crash",
+            "Browser.restart",
+            "Target.closeTarget",
+            "Target.disposeBrowserContext",
+            "SystemInfo.getProcessInfo",
+            "ServiceWorker.stopAllWorkers",
+            "Page",
+            "Unknown.method",
+        ] {
+            assert!(!cdp_method_allowed(denied), "{denied} should be denied");
+        }
+        let tool = cdp_tool();
+        assert_eq!(tool["name"], "webrain_cdp");
+        assert!(tool["inputSchema"]["properties"]["session_id"].is_object());
+    }
+
+    #[test]
+    fn cdp_redacts_cookie_and_auth_shaped_replies() {
+        let mut value = json!({
+            "cookies": [{"name": "sid", "value": "secret", "domain": "example.test", "path": "/"}],
+            "headers": {"Authorization": "Bearer secret", "set-cookie": "sid=secret"},
+            "safe": {"value": "visible"}
+        });
+        redact_cdp_reply(&mut value);
+        assert_eq!(value["cookies"][0]["value"], "<redacted>");
+        assert_eq!(value["cookies"][0]["name"], "sid");
+        assert_eq!(value["headers"]["Authorization"], "<redacted>");
+        assert_eq!(value["headers"]["set-cookie"], "<redacted>");
+        assert_eq!(value["safe"]["value"], "visible");
+    }
 }
 
 #[cfg(test)]
@@ -2101,6 +2321,25 @@ struct ConnectFailure {
     error: String,
 }
 
+/// True when an exec step needs a CDP backend (anything other than the
+/// browserless guide/stats tools). Used only by the offline CLI path to decide
+/// whether it must connect before calling `call_exec`.
+fn exec_needs_browser(args: &Value) -> bool {
+    args.get("steps")
+        .and_then(|v| v.as_array())
+        .is_some_and(|steps| {
+            steps.iter().any(|step| {
+                let op = step.get("op").and_then(|v| v.as_str()).unwrap_or("").trim();
+                let n = if op.starts_with("webrain_") {
+                    op.to_string()
+                } else {
+                    format!("webrain_{op}")
+                };
+                !matches!(n.as_str(), "webrain_guide" | "webrain_stats")
+            })
+        })
+}
+
 /// Browserless tool entry point for callers that do not have a CDP backend yet
 /// (`webrain tool`). Folds the `webrain_pdf` surface to its browserless sub-ops,
 /// then serves them through the same `pdf_surface` used by `call_tool`, so the
@@ -2120,6 +2359,20 @@ pub async fn browserless_tool(name: &str, args: &Value) -> Option<Value> {
             out["cdp_latency"] = webrain_core::backends::cdp::cdp_latency();
             out
         });
+    }
+    if name == "webrain_exec" {
+        if !exec_mode() {
+            return Some(json!({
+                "status": "error",
+                "message": "webrain_exec is disabled; set WEBRAIN_MCP_MODE=exec"
+            }));
+        }
+        // Let the CLI connect a browser for step programs that need one;
+        // only an all-browserless program can run without CDP.
+        if exec_needs_browser(args) {
+            return None;
+        }
+        return Some(call_exec(None, args).await);
     }
     // Explicit image paths are already captured pixels: no page and no CDP
     // backend needed. This is the benchmark/PDF-page visual path.
@@ -2355,14 +2608,115 @@ pub async fn call_tool(backend: &CdpBackend, name: &str, args: &Value) -> Value 
     reply
 }
 
-async fn call_tool_inner(backend: &CdpBackend, name: &str, args: &Value) -> Value {
-    let err = |e: anyhow::Error| json!({"status": "error", "message": e.to_string()});
+/// Domains the raw CDP tool may touch. Unknown/experimental domains are denied
+/// by default; the explicit deny list wins even inside an allowed domain.
+const CDP_ALLOWED_DOMAINS: &[&str] = &[
+    "Page",
+    "DOM",
+    "Runtime",
+    "Network",
+    "Emulation",
+    "Input",
+    "Accessibility",
+    "CSS",
+    "Log",
+    "Target",
+    "Fetch",
+    "Storage",
+    "Performance",
+    "Overlay",
+];
 
+const CDP_DENIED_METHODS: &[&str] = &[
+    "Browser.close",
+    "Browser.crash",
+    "Browser.restart",
+    "Target.closeTarget",
+    "Target.disposeBrowserContext",
+    "ServiceWorker.stopAllWorkers",
+    "SystemInfo.getProcessInfo",
+];
+
+fn cdp_method_allowed(method: &str) -> bool {
+    let method = method.trim();
+    let Some((domain, _)) = method.split_once('.') else {
+        return false;
+    };
+    if method.is_empty() || method.contains(char::is_whitespace) {
+        return false;
+    }
+    if CDP_DENIED_METHODS
+        .iter()
+        .any(|m| m.eq_ignore_ascii_case(method))
+    {
+        return false;
+    }
+    CDP_ALLOWED_DOMAINS
+        .iter()
+        .any(|d| d.eq_ignore_ascii_case(domain))
+}
+
+/// Keep raw CDP replies from dumping cookies/credentials into the conversation.
+/// Walking the JSON is deliberate: redaction must not depend on one CDP shape.
+fn redact_cdp_reply(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            let cookie_shaped = map.contains_key("name")
+                && (map.contains_key("domain") || map.contains_key("path"));
+            for (key, child) in map.iter_mut() {
+                let lower = key.to_ascii_lowercase();
+                if matches!(
+                    lower.as_str(),
+                    "authorization"
+                        | "proxy-authorization"
+                        | "set-cookie"
+                        | "cookie"
+                        | "password"
+                        | "token"
+                        | "secret"
+                ) || (lower == "value" && cookie_shaped)
+                {
+                    *child = json!("<redacted>");
+                } else {
+                    redact_cdp_reply(child);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                redact_cdp_reply(item);
+            }
+        }
+        _ => {}
+    }
+}
+
+async fn call_tool_inner(backend: &CdpBackend, name: &str, args: &Value) -> Value {
     // Consolidated 17-tool surface → legacy executor. Legacy tool names pass
     // through (their own arms still match) — old agents keep working.
     let mapped = map_surface(name, args);
     let name: &str = mapped.as_ref().map(|(n, _)| *n).unwrap_or(name);
     let args: &Value = mapped.as_ref().map(|(_, a)| a).unwrap_or(args);
+
+    if name == "webrain_exec" {
+        if !exec_mode() {
+            return json!({"status": "error", "message": "webrain_exec is disabled; set WEBRAIN_MCP_MODE=exec"});
+        }
+        return call_exec(Some(backend), args).await;
+    }
+    call_step(Some(backend), name, args).await
+}
+
+/// One already-mapped tool call. `None` backend is the offline `webrain tool
+/// webrain_exec` path, where only browserless steps can run.
+async fn call_step(backend: Option<&CdpBackend>, name: &str, args: &Value) -> Value {
+    let err = |e: anyhow::Error| json!({"status": "error", "message": e.to_string()});
+    let need_backend = |name: &str| {
+        json!({
+            "status": "error",
+            "message": format!("{name} requires a browser; no CDP backend is attached")
+        })
+    };
 
     // Browserless `webrain_pdf` sub-ops: serve them before the family dispatch
     // (the MCP path intercepts the same names in `lib::handle_tools_call`).
@@ -2384,6 +2738,49 @@ async fn call_tool_inner(backend: &CdpBackend, name: &str, args: &Value) -> Valu
                 out
             }
         }
+        "webrain_exec" => json!({"status": "error", "message": "webrain_exec cannot be nested"}),
+        "webrain_cdp" => {
+            if !cdp_enabled() {
+                return json!({"status": "error", "message": "webrain_cdp is disabled; set WEBRAIN_CDP=1"});
+            }
+            let Some(backend) = backend else {
+                return need_backend(name);
+            };
+            let method = args
+                .get("method")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim();
+            if method.is_empty() {
+                return json!({"status": "error", "message": "webrain_cdp: method required"});
+            }
+            if !cdp_method_allowed(method) {
+                tracing::warn!(method, "webrain_cdp method denied");
+                return json!({
+                    "status": "error",
+                    "message": format!("webrain_cdp: method not allowed: {method}")
+                });
+            }
+            let params = match args.get("params") {
+                None | Some(Value::Null) => json!({}),
+                Some(v) if v.is_object() => v.clone(),
+                Some(_) => {
+                    return json!({"status": "error", "message": "webrain_cdp: params must be an object"});
+                }
+            };
+            tracing::info!(method, "webrain_cdp call");
+            match backend.cdp_command(method, params).await {
+                Ok(mut result) => {
+                    redact_cdp_reply(&mut result);
+                    tracing::info!(method, outcome = "ok", "webrain_cdp result");
+                    json!({"status": "ok", "method": method, "result": result})
+                }
+                Err(e) => {
+                    tracing::warn!(method, outcome = "error", "webrain_cdp result");
+                    json!({"status": "error", "message": e.to_string()})
+                }
+            }
+        }
         "webrain_add_init_script" => {
             let js = match js_arg(args, "js") {
                 Ok(js) => js,
@@ -2392,24 +2789,199 @@ async fn call_tool_inner(backend: &CdpBackend, name: &str, args: &Value) -> Valu
             if js.is_empty() {
                 return json!({"status": "error", "message": "js required"});
             }
+            let Some(backend) = backend else {
+                return need_backend(name);
+            };
             match backend.add_init_script(&js).await {
                 Ok(_) => json!({"status": "ok"}),
                 Err(e) => err(e),
             }
         }
-        other => match family_of(other) {
-            Some("page") => call_page(backend, name, args).await,
-            Some("session") => call_session(backend, name, args).await,
-            Some("crawl") => call_crawl(Some(backend), name, args).await,
-            Some("extract") => call_extract(backend, name, args).await,
-            Some("interact") => call_interact(backend, name, args).await,
-            Some("read") => call_read(backend, name, args).await,
-            Some("batch") => call_batch(backend, name, args).await,
-            Some("media") => call_media(backend, name, args).await,
-            Some("toolbox") => call_toolbox(backend, name, args).await,
-            _ => json!({"error": format!("Unknown tool: {name}")}),
-        },
+        other => {
+            let Some(family) = family_of(other) else {
+                return json!({"error": format!("Unknown tool: {name}")});
+            };
+            let Some(backend) = backend else {
+                return need_backend(name);
+            };
+            match family {
+                "page" => call_page(backend, name, args).await,
+                "session" => call_session(backend, name, args).await,
+                "crawl" => call_crawl(Some(backend), name, args).await,
+                "extract" => call_extract(backend, name, args).await,
+                "interact" => call_interact(backend, name, args).await,
+                "read" => call_read(backend, name, args).await,
+                "batch" => call_batch(backend, name, args).await,
+                "media" => call_media(backend, name, args).await,
+                "toolbox" => call_toolbox(backend, name, args).await,
+                _ => json!({"error": format!("Unknown tool: {name}")}),
+            }
+        }
     }
+}
+
+/// Bound on one program: a step is a model round-trip's worth of work; past
+/// this a program belongs in the shell/CLI (`webrain-harness` skill).
+const MAX_EXEC_STEPS: usize = 64;
+
+fn exec_failure(op: &str, message: &str) -> Value {
+    json!({"op": op, "ok": false, "error": message})
+}
+
+/// `webrain_exec`: run normal tool steps sequentially on one routed session.
+/// This is composition, not a new capability: each step goes through the same
+/// `call_step` dispatcher as the classic surface.
+async fn call_exec(backend: Option<&CdpBackend>, args: &Value) -> Value {
+    let Some(steps) = args.get("steps").and_then(|v| v.as_array()) else {
+        return json!({"status": "error", "message": "webrain_exec: steps must be an array of {op,args}"});
+    };
+    if steps.is_empty() {
+        return json!({"status": "error", "message": "webrain_exec: steps must not be empty"});
+    }
+    if steps.len() > MAX_EXEC_STEPS {
+        return json!({
+            "status": "error",
+            "message": format!("webrain_exec: at most {MAX_EXEC_STEPS} steps per call")
+        });
+    }
+    let stop_on_error = args
+        .get("stop_on_error")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    let mut results = Vec::with_capacity(steps.len());
+    let mut failed = false;
+    let mut stopped_at = None;
+    for (i, step) in steps.iter().enumerate() {
+        let op = step.get("op").and_then(|v| v.as_str()).unwrap_or("").trim();
+        if op.is_empty() {
+            results.push(exec_failure("", "step op is required"));
+            failed = true;
+            if stop_on_error {
+                stopped_at = Some(i);
+                break;
+            }
+            continue;
+        }
+        let step_args = match step.get("args") {
+            None | Some(Value::Null) => json!({}),
+            Some(v) if v.is_object() => v.clone(),
+            Some(_) => {
+                results.push(exec_failure(op, "step args must be an object"));
+                failed = true;
+                if stop_on_error {
+                    stopped_at = Some(i);
+                    break;
+                }
+                continue;
+            }
+        };
+        if step_args.get("session_id").is_some() {
+            results.push(exec_failure(
+                op,
+                "session_id inside a step is not allowed; put it on webrain_exec",
+            ));
+            failed = true;
+            if stop_on_error {
+                stopped_at = Some(i);
+                break;
+            }
+            continue;
+        }
+        let normalized = if op.starts_with("webrain_") {
+            op.to_string()
+        } else {
+            format!("webrain_{op}")
+        };
+        let (mapped_name, mapped_args) = match map_surface(&normalized, &step_args) {
+            Some((n, a)) => (n.to_string(), a),
+            None => (normalized, step_args),
+        };
+        // One routed session for the whole program (ADR-008 Q1), and no
+        // recursion into this tool.
+        if mapped_name == "webrain_exec"
+            || matches!(
+                mapped_name.as_str(),
+                "webrain_open_session" | "webrain_close_session" | "webrain_list_sessions"
+            )
+        {
+            results.push(exec_failure(
+                op,
+                "nested webrain_exec and session open/close/list are not allowed inside webrain_exec",
+            ));
+            failed = true;
+            if stop_on_error {
+                stopped_at = Some(i);
+                break;
+            }
+            continue;
+        }
+        let result = call_step(backend, &mapped_name, &mapped_args).await;
+        let ok = result.get("status").and_then(|v| v.as_str()) != Some("error")
+            && result.get("error").is_none();
+        if ok {
+            results.push(json!({"op": mapped_name, "ok": true, "result": result}));
+        } else {
+            let message = result
+                .get("message")
+                .and_then(|v| v.as_str())
+                .or_else(|| result.get("error").and_then(|v| v.as_str()))
+                .unwrap_or("step failed");
+            results.push(json!({
+                "op": mapped_name,
+                "ok": false,
+                "error": message,
+                "result": result
+            }));
+            failed = true;
+            if stop_on_error {
+                stopped_at = Some(i);
+                break;
+            }
+        }
+    }
+    let mut out = json!({"results": results});
+    if failed {
+        out["status"] = json!("error");
+        out["message"] = json!(match stopped_at {
+            Some(i) => format!("webrain_exec: step {i} failed"),
+            None => "webrain_exec: one or more steps failed".to_string(),
+        });
+    } else {
+        out["status"] = json!("ok");
+    }
+    if let Some(i) = stopped_at {
+        out["stopped_at"] = json!(i);
+    }
+    let (bytes, truncated) = apply_exec_budget(&mut out);
+    out["bytes_returned"] = json!(bytes);
+    if truncated > 0 {
+        out["truncated_steps"] = json!(truncated);
+    }
+    out["budget_bytes"] = json!(response_budget());
+    out
+}
+
+/// Bound `webrain_exec` replies by replacing oversized per-step results with a
+/// named marker; the step still ran and its `ok`/`error` survive.
+fn apply_exec_budget(payload: &mut Value) -> (usize, usize) {
+    let budget = response_budget();
+    let Some(rows) = payload.get_mut("results").and_then(|v| v.as_array_mut()) else {
+        return (0, 0);
+    };
+    let (mut bytes, mut truncated) = (0usize, 0usize);
+    for row in rows.iter_mut() {
+        let Some(result) = row.get("result") else {
+            continue;
+        };
+        let len = result.to_string().len();
+        if bytes + len > budget {
+            row["result"] = json!({"truncated": true, "bytes": len});
+            truncated += 1;
+        } else {
+            bytes += len;
+        }
+    }
+    (bytes, truncated)
 }
 
 /// Which family function owns a tool name.
@@ -5617,6 +6189,8 @@ mod surface_tests {
             "webrain_guide",
             "webrain_add_init_script",
             "webrain_stats",
+            "webrain_exec",
+            "webrain_cdp",
             "webrain_observe",
             "webrain_interact",
             "webrain_extract",

@@ -5,6 +5,62 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Harness benchmark runner and local results (ADR-008 step 6).**
+  `bench/harness/run.mjs` (Node, no deps) serves 20 local fixture tasks across
+  static extraction, pagination, JS rendering, shadow DOM/iframe and
+  consent/challenge walls, and runs them through three arms: 19 MCP tools,
+  `webrain_exec`, and CLI + `webrain-harness`. Raw JSON is in
+  `docs/benchmarks/`. Local 20-task × 3-arm × 3-rep run: **all 60/60 for the
+  19-tool and CLI arms**; `webrain_exec` was **59/60** on the first pass (one
+  DeepSeek `fetch failed` before a final answer) and **60/60** after raising
+  the harness transport retries from 3 to 5 (rerun in
+  `docs/benchmarks/harness-local-3rep-arm-b.json`). Mean total tokens: **40 502
+  (19 tools) vs 2 625 (`webrain_exec`, −93.5 %) vs 6 750 (CLI + skill,
+  −83.3 %)**; mean tool calls 1.9 / 1.5 / 1.7; mean wall 4.4 / 3.4 / 6.5 s.
+  Hermetic 5-task CI subset × 3 reps: 15/15 each arm, mean tokens 27 673 /
+  1 900 / 4 808. The `webrain_exec` schema now lists its available ops and an
+  example (the first run showed the model guessing op names without them).
+- **`webrain_exec` opt-in mode (`WEBRAIN_MCP_MODE=exec`, ADR-008 step 3).** One
+  tool schema, `{steps:[{op,args}], stop_on_error?}`, runs normal webrain tool
+  calls sequentially through the existing dispatcher on one routed session
+  (top-level `session_id`/`Mcp-Session-Id`; per-step `session_id`, nested exec,
+  and session open/close/list are rejected). Per-step results/errors are kept,
+  `stop_on_error` defaults to true, programs are capped at 64 steps, and oversized
+  step results are replaced with a `truncated` marker under the response budget.
+- **`webrain_cdp` opt-in raw CDP escape hatch (`WEBRAIN_CDP=1`, ADR-008 step 4).**
+  `{method, params}` on the routed session; allowlisted domains only (`Page`,
+  `DOM`, `Runtime`, `Network`, `Emulation`, `Input`, `Accessibility`, `CSS`,
+  `Log`, `Target`, `Fetch`, `Storage`, `Performance`, `Overlay`), explicit
+  deny list wins (`Browser.close/crash/restart`, `Target.closeTarget`,
+  `Target.disposeBrowserContext`, `SystemInfo.getProcessInfo`,
+  `ServiceWorker.stopAllWorkers`), cookie/auth-shaped reply fields are redacted,
+  and calls are audit-logged. Hidden and refused unless the flag is set.
+- **Bundled `webrain-harness` skill** (ADR-008 step 2). A CLI-first, code-first
+  companion to the 19-tool surface: write small helpers under `./helpers`, run
+  them with `webrain tool` (`webrain_eval '{"js":"@helpers/x.js"}'`, `webrain_batch
+  op=eval`), and loop in the shell instead of loading tool schemas into the
+  prompt. Ships three recipes — static extraction with `webrain_scrape`, a
+  JS-rendered page with a saved helper, and an authenticated persistent profile
+  with `webrain launch`/`webrain login`. Verified from a clean shell: static
+  extraction returned 20 books from `books.toscrape.com`; the JS recipe returned
+  10 quotes from `quotes.toscrape.com/js` via a helper file. Install with
+  `webrain install skills`; read via `webrain_guide(topic="skill:webrain-harness")`.
+  It also documents the Medium-style Cloudflare workaround: a plain-HTTP read can
+  be blocked, while real headed Chrome on a clean persistent profile with
+  `WEBRAIN_STEALTH_NOISE=0` reads the page via `webrain read --browser`.
+
+### Fixed
+
+- **Chat system prompt named two non-existent tools** (ADR-008 step 1). It told
+  every model to use `webrain_http` and `webrain_autoschema`, which no build
+  exposes, instead of `webrain_scrape` and `webrain_extract` (`mode=autoschema`).
+  A test now scans the prompt's backticked `webrain_*` names against
+  `webrain_mcp::tool_names()` so the prompt cannot drift again.
+
 ## [0.24.0] - 2026-12-13
 
 This minor puts the engine boundary under a reproducible check: Moli joins Chrome,

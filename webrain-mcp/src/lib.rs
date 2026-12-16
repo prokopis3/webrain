@@ -129,6 +129,10 @@ const STATEFUL_TOOLS: &[&str] = &[
     "webrain_profiles",
     "webrain_launch",
     "webrain_login",
+    // Composed/raw escape hatches can reach any state executor inside one call;
+    // a shared instance must refuse them rather than inspect their steps.
+    "webrain_exec",
+    "webrain_cdp",
     // The state executors spelled directly. Going through the umbrella is
     // covered above, but a raw MCP client (or `webrain tool`) can name the
     // folded executor, and `save_state`/`restore_state` have no arm in

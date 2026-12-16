@@ -8,6 +8,27 @@ description: Version history for webrain — the 19-tool MCP surface, watch/vide
 All notable changes, in reverse chronological order. The full version lives in
 [`CHANGELOG.md`](https://github.com/prokopis3/webrain/blob/main/CHANGELOG.md).
 
+## Unreleased
+
+### Added
+
+- **bench**: `bench/harness/run.mjs` — 20 local fixture tasks × 3 arms (19 MCP
+  tools / `webrain_exec` / CLI + `webrain-harness`) with raw JSON in
+  `docs/benchmarks/`. Local 3-rep means: 40 502 → 2 625 → 6 750 tokens; 60/60
+  solved on every arm after the arm-B rerun (orig 59/60, one transient fetch
+  error; retries raised from 3 to 5).
+- **mcp**: opt-in `webrain_exec` (`WEBRAIN_MCP_MODE=exec`) — one tool schema
+  running `{steps:[{op,args}]}` sequentially on one routed session, per-step
+  errors, 64-step cap, response-budget markers.
+- **mcp**: opt-in `webrain_cdp` (`WEBRAIN_CDP=1`) — one raw CDP method call,
+  allowlisted domains, explicit deny list, cookie/auth reply redaction, audit log.
+- **skill**: new bundled `webrain-harness` skill — CLI-first helpers and recipes for
+  static extraction, JS-rendered pages, and authenticated sessions; install with
+  `webrain install skills`, read with `webrain_guide(topic="skill:webrain-harness")`.
+- **cli**: chat system prompt now names only tools this build exposes; a test
+  scans its backticked `webrain_*` names against `tool_names()` (fixes phantom
+  `webrain_http` / `webrain_autoschema`).
+
 ## v0.24.0 - 2026-12-13
 
 Engine support became a measured contract: Moli joins as an externally started

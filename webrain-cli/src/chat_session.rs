@@ -71,13 +71,13 @@ fn system_prompt() -> String {
          questions by driving a real browser through one tool server, `webrain`, \
          which exposes: {}.\n\n\
          How to work:\n\
-         - Static HTML: `webrain_http` (no browser). Rendered/JS pages: `webrain_navigate`.\n\
+         - Static HTML: `webrain_scrape` (no browser). Rendered/JS pages: `webrain_navigate`.\n\
          - Current facts: `web_search` then `web_fetch` on the urls it returns — on a\n\
          DeepSeek session both call DeepSeek's own Search and Fetch APIs, elsewhere they\n\
          use webrain's engines. Cite the url you read anything from.\n\
          - After every navigate, read the `challenge` field. A non-null challenge means \
          the page is gated, not loaded: say so instead of extracting it as content.\n\
-         - Discover selectors with `webrain_observe`/`webrain_autoschema`; never guess them.\n\
+         - Discover selectors with `webrain_observe`/`webrain_extract` (`mode=autoschema`); never guess them.\n\
          - Report only what a tool actually returned, and name the URL you read it from. \
          If a tool failed, say what failed. Never invent page content or prices.\n\
          - You also have local tools on this machine — {local} — rooted at the \
@@ -1095,6 +1095,32 @@ fn usage_json(t: Totals) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A prompt that names a tool this build does not expose sends the model
+    /// after a phantom; `webrain_http` and `webrain_autoschema` did exactly that.
+    #[test]
+    fn prompt_names_only_real_webrain_tools() {
+        let prompt = system_prompt();
+        let known: std::collections::HashSet<String> =
+            webrain_mcp::tool_names().into_iter().collect();
+        let mut unknown = Vec::new();
+        for part in prompt.split('`') {
+            let Some(rest) = part.strip_prefix("webrain_") else {
+                continue;
+            };
+            if rest == "*" {
+                continue;
+            }
+            let tool = format!("webrain_{rest}");
+            if !known.contains(&tool) {
+                unknown.push(tool);
+            }
+        }
+        assert!(
+            unknown.is_empty(),
+            "prompt names tools not in this build: {unknown:?}"
+        );
+    }
 
     #[test]
     fn an_allowlist_ignores_the_commas_and_blanks_people_type() {
