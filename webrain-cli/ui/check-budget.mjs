@@ -14,11 +14,12 @@ import { strict as assert } from "node:assert";
 // Ceilings are the measured size at the time of writing plus ~5%: enough room for
 // a feature, not enough for a second framework.
 const BUDGET = [
-  // 88 since the page reaches the runtime namespaces it previously had no reader
-  // for (schedules, workspace files, autopilot objective, the read-only probes);
-  // it was 84 with the rail paging, 82 with the draggable composer, 81 with the
-  // history-search dialog and 80 before that.
-  ["../assets/chat.js", 88, "the app bundle"],
+  // 92 since the Automation tasks panel gained its history tab and edit swap, the
+  // `/changes` diff and `/mcp` token rows, the approvals reset, task cancel and
+  // the extra `/runtime` probes; it was 88 when the page first reached those
+  // runtime namespaces, 84 with the rail paging, 82 with the draggable composer,
+  // 81 with the history-search dialog and 80 before that.
+  ["../assets/chat.js", 92, "the app bundle"],
   ["../assets/chat.css", 15, "the stylesheet"],
   ["../assets/chunk-markdown.js", 29, "marked + DOMPurify, deferred"],
 ];

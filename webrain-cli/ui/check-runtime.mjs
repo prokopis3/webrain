@@ -30,6 +30,7 @@ for (const route of [
   '("GET", "/objective")',
   '("GET", "/runtime")',
   '("POST", "/runtime")',
+  '("POST", "/tasks")',
 ]) {
   assert.ok(srv.includes(route), `chat_server is missing ${route}`);
 }
@@ -108,6 +109,16 @@ assert.ok(/return activity\(f\.type, d\);\r?\n\s*\/\/ The tool server/.test(src)
 // An MCP server's OAuth ask is a sign-in action, not a dead-end note.
 assert.ok(srv.includes('("POST", "/mcp/oauth")'), "chat_server is missing the mcp oauth route");
 assert.ok(srv.includes("mcp().oauth().login("), "the mcp oauth route starts no login");
+
+// Approvals: the runtime allow-all posture, a reset of its session approvals and
+// a row on `/agents` that cancels a sub-agent.
+assert.ok(srv.includes("get_allow_all("), "GET /approvals asks no allow-all state");
+assert.ok(srv.includes("reset_session_approvals("), "POST /approvals has no reset branch");
+assert.ok(srv.includes("TasksCancelRequest"), "POST /tasks cancels nothing");
+assert.ok(src.includes("async function resetApprovals()"), "no reset action in the approvals panel");
+assert.ok(src.includes("allowAll = j.allowAll"), "the allow-all posture is not read");
+assert.ok(src.includes('act: "task-cancel"'), "an agents row has no cancel action");
+assert.ok(src.includes('r.act === "task-cancel"'), "task-cancel is not dispatched");
 assert.ok(src.includes('act: "mcp-oauth"'), "the oauth card has no action");
 assert.ok(src.includes('r.act === "mcp-oauth"'), "mcp-oauth is not dispatched");
 

@@ -60,15 +60,15 @@ use copilot_sdk::rpc::{
     McpConfigRemoveRequest, McpDisableRequest, McpEnableRequest, McpListToolsRequest,
     McpOauthLoginRequest, McpPromptsGetRequest, McpPromptsListRequest, McpResourcesListRequest,
     McpResourcesReadRequest, McpStartServerRequest, MetadataContextHeaviestMessagesRequest,
-    MetadataContextInfoRequest, ModeSetRequest, NameSetRequest, PermissionsSetModeRequest,
-    PlanUpdateRequest, QueueRemoveAtRequest, QueueSendNowRequest, QueueUpdateTextRequest,
-    RegisterEventInterestParams, ReleaseEventInterestParams, RemoteEnableRequest,
-    RemoteSessionMode, ScheduleStopRequest, SessionManagementMessageRequest,
-    SessionVisibilityStatus, SkillsDisableRequest, SkillsEnableRequest,
-    SlashCommandInvocationResult, TasksSendMessageRequest, ToolsExecuteRequest,
-    ToolsGetBuiltinDescriptorsRequest, UIEphemeralQueryRequest, UIHandlePendingElicitationRequest,
-    UIHandlePendingSamplingRequest, VisibilitySetRequest, WorkspaceDiffMode, WorkspacesDiffRequest,
-    WorkspacesReadFileRequest,
+    MetadataContextInfoRequest, ModeSetRequest, NameSetRequest,
+    PermissionsResetSessionApprovalsRequest, PermissionsSetModeRequest, PlanUpdateRequest,
+    QueueRemoveAtRequest, QueueSendNowRequest, QueueUpdateTextRequest, RegisterEventInterestParams,
+    ReleaseEventInterestParams, RemoteEnableRequest, RemoteSessionMode, ScheduleStopRequest,
+    SessionManagementMessageRequest, SessionVisibilityStatus, SkillsDisableRequest,
+    SkillsEnableRequest, SlashCommandInvocationResult, TasksCancelRequest, TasksSendMessageRequest,
+    ToolsExecuteRequest, ToolsGetBuiltinDescriptorsRequest, UIEphemeralQueryRequest,
+    UIHandlePendingElicitationRequest, UIHandlePendingSamplingRequest, VisibilitySetRequest,
+    WorkspaceDiffMode, WorkspacesDiffRequest, WorkspacesReadFileRequest,
 };
 use copilot_sdk::session_events::{
     ElicitationRequestedData, PermissionMode, SamplingRequestedData, SessionMode,
@@ -3495,6 +3495,23 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
             };
             respond(&mut stream, 200, "application/json", &body.to_string()).await
         }
+        // Cancel one sub-agent. `GET /tasks` could list them and nothing could
+        // stop one: a task the model started kept running.
+        ("POST", "/tasks") => {
+            let v = serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null);
+            let id = v["id"].as_str().unwrap_or_default().to_string();
+            if id.is_empty() {
+                return respond(&mut stream, 400, "application/json", r#"{"error":"id"}"#).await;
+            }
+            let live = state.live.read().await.clone();
+            let mut req = TasksCancelRequest::default();
+            req.id = id.clone();
+            let out = match live.session.rpc().tasks().cancel(req).await {
+                Ok(r) => json!({ "id": id, "cancelled": r.cancelled }),
+                Err(e) => json!({ "id": id, "cancelled": false, "error": e.to_string() }),
+            };
+            respond(&mut stream, 200, "application/json", &out.to_string()).await
+        }
         // The other kind of long-running work: OS processes this session started
         // through its own `terminal` tool and left running. `/tasks` is the
         // runtime's sub-agents; these are ours, and they are what a dev server or
@@ -3619,11 +3636,44 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
         // written only by an explicit "always allow".
         ("GET", "/approvals") => {
             let keys = state.permission.gate.approved.lock().await.clone();
-            let body = json!({ "approved": keys }).to_string();
+            // The runtime's own allow-all posture, which is not the page's list:
+            // `--yes`, an auto-approval policy or a runtime escalation all set it.
+            let allow = state
+                .live
+                .read()
+                .await
+                .session
+                .rpc()
+                .permissions()
+                .get_allow_all()
+                .await
+                .ok()
+                .and_then(|r| serde_json::to_value(&r).ok());
+            let body = json!({ "approved": keys, "allowAll": allow }).to_string();
             respond(&mut stream, 200, "application/json", &body).await
         }
         ("POST", "/approvals") => {
             let v = serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null);
+            // `{reset:true}`: drop the runtime's session approvals (the "always
+            // allow" answers it recorded for this session) — the runtime has no
+            // other way for a host to undo them short of a new session.
+            if v["reset"].as_bool() == Some(true) {
+                let live = state.live.read().await.clone();
+                // The runtime's default (`includeLocation` unset) clears the
+                // location-scoped approvals and exact session paths too.
+                let req = PermissionsResetSessionApprovalsRequest::default();
+                let out = match live
+                    .session
+                    .rpc()
+                    .permissions()
+                    .reset_session_approvals(req)
+                    .await
+                {
+                    Ok(r) => json!({ "reset": r.success }),
+                    Err(e) => json!({ "reset": false, "error": e.to_string() }),
+                };
+                return respond(&mut stream, 200, "application/json", &out.to_string()).await;
+            }
             let key = v["key"].as_str().unwrap_or_default().trim().to_string();
             if key.is_empty() || key.len() > 200 {
                 return respond(&mut stream, 400, "application/json", r#"{"error":"key"}"#).await;

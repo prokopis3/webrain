@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **chat: the approvals panel shows the runtime's allow-all posture and can reset its session approvals; a
+  sub-agent can be cancelled.** `GET /approvals` now also returns `allowAll` (`session.permissions.getAllowAll`:
+  active, autoApproval, runtimeOverride — what `--yes`, an auto-approval policy or a runtime escalation set, a
+  different thing from the page's own `server:tool` list) and `POST /approvals {"reset":true}` calls
+  `session.permissions.resetSessionApprovals`; the Approvals settings tab shows the posture and a `reset session
+  approvals` button. `POST /tasks {"id":"…"}` cancels one sub-agent (`session.tasks.cancel`) — `/tasks` could
+  list them and nothing could stop one — and `/agents` is now a pick list whose row cancels the task
+  (`tasks · cancelled / not cancelled` in the note). Measured live: `GET /approvals` →
+  `allowAll {"active":false,"autoApproval":false,"baseline":{"paths":false,"tools":false,"urls":false},"runtimeOverride":false}`,
+  `POST {"reset":true}` → `{"reset":true}`, `POST /tasks {"id":"nope-1"}` → `{"cancelled":false}` and `{}` → 400.
 - **chat: `/changes` reads what the session changed on disk.** `GET /changes` calls `session.workspaces.diff`
   (which the server had never asked for) in `mode=session` (the cumulative diff of files the agent edited),
   `branch` or `unstaged`, and returns the runtime's own result — changed paths, per-file diff text, fallback and

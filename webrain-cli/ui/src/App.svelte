@@ -1212,6 +1212,23 @@
     if (r.act === "change-show") {
       push({ kind: "note", text: `changes: ${r.path}\n${String(r.diff || "").slice(0, 4000)}` });
     }
+    if (r.act === "task-cancel") {
+      fetch("/tasks", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id: r.id }),
+      })
+        .then((x) => x.json())
+        .then((j) =>
+          push({
+            kind: "note",
+            text: j.cancelled
+              ? `task ${r.id} cancelled`
+              : `task ${r.id}: ${j.error || "not cancelled"}`,
+          }),
+        )
+        .catch(() => push({ kind: "note", text: "tasks: the server is not reachable" }));
+    }
     if (r.act === "runtime-probe") {
       fetch(`/runtime?what=${encodeURIComponent(r.what)}`)
         .then((x) => x.json())
@@ -3419,19 +3436,24 @@
         }
       } else if (o.name === "agents") {
         // Experimental and untyped on the wire: print what is there rather than
-        // pretending to know a shape the SDK does not document.
+        // pretending to know a shape the SDK does not document. A row cancels it.
         try {
           const j = await (await fetch("/tasks")).json();
           const rows = j.tasks || [];
+          if (!rows.length) {
+            return push({
+              kind: "note",
+              text: j.error ? `agents: ${j.error}` : "agents: none running",
+            });
+          }
           push({
-            kind: "note",
-            text: rows.length
-              ? rows
-                  .map((t) => [t.id, t.type || t.kind, t.status].filter(Boolean).join(" · "))
-                  .join("\n")
-              : j.error
-                ? `agents: ${j.error}`
-                : "agents: none running",
+            kind: "pick",
+            title: `agents · ${rows.length} tasks — pick one to cancel it`,
+            rows: rows.map((t) => ({
+              label: [t.id, t.type || t.kind, t.status].filter(Boolean).join(" · "),
+              act: "task-cancel",
+              id: String(t.id),
+            })),
           });
         } catch {
           push({ kind: "note", text: "agents: the server is not reachable" });
@@ -5360,6 +5382,9 @@
   // is about this session's tools, so a second tab must not be asked again and a
   // reload must not forget. This copy is only what the panel draws.
   let autoTools = $state(readJson("allow", []));
+  // The runtime's own allow-all posture (`--yes`, an auto-approval policy or a
+  // runtime escalation) — a different thing from the list above.
+  let allowAll = $state(null);
 
   async function loadApprovals() {
     try {
@@ -5367,8 +5392,26 @@
       if (Array.isArray(j.approved)) {
         autoTools = j.approved;
       }
+      allowAll = j.allowAll || null;
     } catch {
       /* the panel keeps the last list it had rather than emptying itself */
+    }
+  }
+
+  async function resetApprovals() {
+    try {
+      const j = await (
+        await fetch("/approvals", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ reset: true }),
+        })
+      ).json();
+      if (j.reset) toast("session approvals reset");
+      else toast(`/approvals: ${j.error || "reset failed"}`, "err");
+      await loadApprovals();
+    } catch {
+      toast("/approvals: the server is not reachable", "err");
     }
   }
 
@@ -7637,6 +7680,21 @@
                 {/each}
               </ul>
             {/if}
+            {#if allowAll}
+              <small>
+                runtime allow-all:
+                {[
+                  allowAll.active ? "active" : "off",
+                  allowAll.autoApproval ? "auto" : "",
+                  allowAll.runtimeOverride ? "runtime override" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </small>
+            {/if}
+            <button class="mact" onclick={resetApprovals} title="ask the runtime to forget this session's approvals">
+              reset session approvals
+            </button>
           </div>
         {:else if setTab === "chat"}
           <div class="form">
