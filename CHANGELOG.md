@@ -5,6 +5,29 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Bundled `webrain-harness` skill** (ADR-008 step 2). A CLI-first, code-first
+  companion to the 19-tool surface: write small helpers under `./helpers`, run
+  them with `webrain tool` (`webrain_eval '{"js":"@helpers/x.js"}'`, `webrain_batch
+  op=eval`), and loop in the shell instead of loading tool schemas into the
+  prompt. Ships three recipes — static extraction with `webrain_scrape`, a
+  JS-rendered page with a saved helper, and an authenticated persistent profile
+  with `webrain launch`/`webrain login`. Verified from a clean shell: static
+  extraction returned 20 books from `books.toscrape.com`; the JS recipe returned
+  10 quotes from `quotes.toscrape.com/js` via a helper file. Install with
+  `webrain install skills`; read via `webrain_guide(topic="skill:webrain-harness")`.
+
+### Fixed
+
+- **Chat system prompt named two non-existent tools** (ADR-008 step 1). It told
+  every model to use `webrain_http` and `webrain_autoschema`, which no build
+  exposes, instead of `webrain_scrape` and `webrain_extract` (`mode=autoschema`).
+  A test now scans the prompt's backticked `webrain_*` names against
+  `webrain_mcp::tool_names()` so the prompt cannot drift again.
+
 ## [0.24.0] - 2026-12-13
 
 This minor puts the engine boundary under a reproducible check: Moli joins Chrome,

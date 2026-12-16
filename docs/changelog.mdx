@@ -8,6 +8,17 @@ description: Version history for webrain — the 19-tool MCP surface, watch/vide
 All notable changes, in reverse chronological order. The full version lives in
 [`CHANGELOG.md`](https://github.com/prokopis3/webrain/blob/main/CHANGELOG.md).
 
+## Unreleased
+
+### Added
+
+- **skill**: new bundled `webrain-harness` skill — CLI-first helpers and recipes for
+  static extraction, JS-rendered pages, and authenticated sessions; install with
+  `webrain install skills`, read with `webrain_guide(topic="skill:webrain-harness")`.
+- **cli**: chat system prompt now names only tools this build exposes; a test
+  scans its backticked `webrain_*` names against `tool_names()` (fixes phantom
+  `webrain_http` / `webrain_autoschema`).
+
 ## v0.24.0 - 2026-12-13
 
 Engine support became a measured contract: Moli joins as an externally started
