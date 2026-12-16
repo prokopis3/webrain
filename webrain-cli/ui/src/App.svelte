@@ -3484,16 +3484,24 @@
           if (j.error && !(j.servers || []).length) {
             push({ kind: "note", text: `mcp: ${j.error}` });
           } else {
+            // What each server's tool definitions cost the context window.
+            const tok = Object.fromEntries(
+              ((j.tokens && j.tokens.servers) || []).map((t) => [t.serverName, t.totalTokens]),
+            );
             push({
               kind: "list",
               title: `mcp · ${(j.tools || []).length} tools`,
               route: "/mcp",
               key: "server",
-              rows: (j.servers || []).map((s) => ({
-                name: typeof s === "string" ? s : s.name,
-                on: s.status === "connected",
-                note: typeof s === "string" ? "" : s.status,
-              })),
+              rows: (j.servers || []).map((s) => {
+                const name = typeof s === "string" ? s : s.name;
+                const status = typeof s === "string" ? "" : s.status;
+                return {
+                  name,
+                  on: s.status === "connected",
+                  note: tok[name] ? `${status} · ${tok[name]} tok` : status,
+                };
+              }),
             });
           }
         } catch {

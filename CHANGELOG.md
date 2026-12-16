@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **chat: `/mcp` shows what each MCP server's tools cost the context window.** `GET /mcp` now also calls
+  `session.mcp.getToolTokenBreakdown` (an experimental namespace method) and returns it as `tokens`; the `/mcp`
+  command appends `· N tok` to each server's status row, so a 200-token server and a 40 000-token one no longer
+  look alike. A refusal is `null` rather than an error, since the SDK marks the type experimental. Measured
+  live: `filesystem` 3 088 tok across 16 tools, `webrain` 11 595 tok across 19 tools (webrain_serp 1 101,
+  webrain_interact 1 143, webrain_navigate 369).
 - **chat: the Automation tasks panel has an `armed` / `history` tab pair and an in-place edit.** The SDK's
   schedule registry exposes only what is armed right now (no enabled/paused/ended state to filter on), so the
   past is read from the runtime's own event log: `GET /schedules?history=1` asks

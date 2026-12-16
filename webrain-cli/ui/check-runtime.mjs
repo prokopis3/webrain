@@ -74,6 +74,11 @@ assert.ok(src.includes('`replace #${schedEditing}`'), "the form does not say it 
 assert.ok(src.includes("openSchedules();"), "/schedules does not open the panel");
 assert.ok(src.includes("ICON.clock"), "no dock button for automation tasks");
 
+// The token cost of an MCP server's tool definitions: asked by the server,
+// shown beside the server's status in `/mcp`.
+assert.ok(srv.includes("get_tool_token_breakdown("), "GET /mcp asks no token breakdown");
+assert.ok(src.includes("t.serverName"), "/mcp ignores the token breakdown");
+
 // The pick rows route through `runPick`, like rewind already did.
 assert.ok(src.includes('act: "workspace-open"'), "a workspace row has no action");
 assert.ok(src.includes('r.act === "workspace-open"'), "workspace-open is not dispatched");

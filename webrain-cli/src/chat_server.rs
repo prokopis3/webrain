@@ -2722,19 +2722,31 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
             let live = state.live.read().await.clone();
             let body = match live.session.rpc().mcp().list().await {
                 Ok(r) => {
-                    let tools = live
-                        .session
-                        .rpc()
-                        .mcp()
+                    let mcp = live.session.rpc().mcp();
+                    let tools = mcp
                         .list_tools(McpListToolsRequest {
                             server_name: "webrain".to_string(),
                         })
                         .await;
+                    // What each server's tool definitions cost the context window
+                    // (`servers[].totalTokens`). Nothing could tell a 200-token
+                    // server from a 40 000-token one before. Experimental on the
+                    // SDK side, so a refusal is `null`, not an error.
+                    let tokens = mcp
+                        .get_tool_token_breakdown()
+                        .await
+                        .ok()
+                        .map(|b| serde_json::to_value(&b).unwrap_or(Value::Null));
                     match tools {
-                        Ok(t) => json!({ "servers": r.servers, "tools": t.tools }),
-                        Err(e) => {
-                            json!({ "servers": r.servers, "tools": [], "error": e.to_string() })
+                        Ok(t) => {
+                            json!({ "servers": r.servers, "tools": t.tools, "tokens": tokens })
                         }
+                        Err(e) => json!({
+                            "servers": r.servers,
+                            "tools": [],
+                            "error": e.to_string(),
+                            "tokens": tokens,
+                        }),
                     }
                 }
                 Err(e) => json!({ "servers": [], "error": e.to_string() }),
