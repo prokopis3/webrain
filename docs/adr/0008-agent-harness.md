@@ -238,23 +238,49 @@ under `docs/benchmarks/` and link it from the PR (Q4).
 Implemented the local runner (`bench/harness/run.mjs`, 20 deterministic local
 fixture tasks) and ran it with `deepseek-chat`:
 
-- **Full 20 tasks × 3 arms × 3 reps** (`docs/benchmarks/harness-local-3rep.json`):
-  19-tool arm **60/60**, `webrain_exec` **59/60** (one transient DeepSeek
-  `fetch failed` before an answer), CLI + skill **60/60**. Mean total tokens:
-  **40 502 / 2 503 / 6 750** — `webrain_exec` is **−93.8 %** and CLI + skill
-  **−83.3 %** against the 19-tool baseline. Mean tool calls: 1.9 / 1.4 / 1.7;
-  mean wall: 4.4 / 2.8 / 6.5 s.
+- **Full 20 tasks × 3 arms × 3 reps** (`docs/benchmarks/harness-local-3rep.json`;
+  arm-B rerun in `docs/benchmarks/harness-local-3rep-arm-b.json`): 19-tool arm
+  **60/60**, `webrain_exec` **60/60** (first pass 59/60: one transient DeepSeek
+  `fetch failed`; raising the harness retries from 3 to 5 and rerunning the
+  unchanged arm passed all 60, including `paged-three` rep 2), CLI + skill
+  **60/60**. Mean total tokens: **40 502 / 2 625 / 6 750** — `webrain_exec` is
+  **−93.5 %** and CLI + skill **−83.3 %** against the 19-tool baseline. Mean
+  tool calls: 1.9 / 1.5 / 1.7; mean wall: 4.4 / 3.4 / 6.5 s.
 - **Hermetic 5-task CI subset × 3 reps** (`docs/benchmarks/harness-local-ci-3rep.json`):
   **15/15 each arm**; mean total tokens **27 673 / 1 900 / 4 808**; mean tool
   calls 1 / 1 / 1; mean wall 3.3 / 1.8 / 3.1 s.
 - **Finding fixed during the run:** the first `webrain_exec` run had the model
   guessing op names/args (`extract` without `mode`) and looping; the schema now
   lists its available ops and examples. That one change moved the 20-task arm-B
-  result from 15/20 to 59/60 (the remaining miss is a network error).
+  result from 15/20 to 59/60; the rerun with transport retries raised from 3 to
+  5 closed the remaining transient network failure to 60/60.
 - The gating decision still stands: adopt the opt-in exec mode; do not build step
   5. The benchmark's remaining limitation is that the 20 non-CI tasks are served
   by local fixtures rather than live sites, so this is a composition/token
   experiment, not a live-web accuracy claim.
+
+### Harness-layer check: R.O.O.T.S. (2026-12-16)
+
+Cross-check against "Agentic Harness Engineering (01)" (Medium, blocked to a
+plain HTTP read; read through its daily.dev syndication), which frames a harness
+as **O**rchestration, **T**ools, **R**AG, **S**kills, **O**bservability:
+
+| Layer | webrain / this PR | Gap |
+|---|---|---|
+| Orchestration | `webrain chat` (Copilot SDK) has sessions, history, approvals, permission modes, plan/rewind; `webrain_exec` is a sequential step program | No in-repo agent loop, durable workflow state, human-approval pause or checkpoint recovery for the harness; step 5 deferred |
+| Tools | 19 MCP tools + `webrain_exec` + `webrain_cdp`; measured here | No persistent editable helpers; raw CDP and exec are opt-in and host-consented, not sandboxed |
+| RAG | `webrain_search`/`_serp`/`_crawl`/`_extract` retrieve web content; vision tiles have an `EMBED_*` cosine index | No general corpus index/retrieval/memory layer over collected pages or documents |
+| Skills | Bundled `webrain-harness` plus 23 skills; progressive `webrain_guide` disclosure | Doctrine only; no executable helper scripts/capability (step 5), and the first benchmark exposed missing op guidance |
+| Observability | `webrain_stats`, `_network`, chat `/events`/`/ledger`/`/context`, CDP audit line, benchmark raw JSON | No unified per-run trace/recording (tool args/results, timings, screenshots/HAR), no trace IDs, no dashboard/alerting; ADR lists trace/recording as missing/non-goal |
+
+Additional gaps from the article's discussion: **permissions/sandboxing** are
+host-owned for `webrain_exec`/`webrain_cdp` (chat has approvals and a cwd
+fence, but the steps are not sandboxed); **context management** (compaction,
+what is dropped) is implemented in chat but not measured by this benchmark; and
+the 5-task hermetic CI subset is only a local `--ci-only` flag — it is not yet
+wired into `.github/workflows`, and the full run lacks committed HTML/HAR
+snapshots with provenance and a live `WEBRAIN_LIVE_BENCH=1` runner. These are
+follow-ups, not blockers for the step-6 token/composition decision.
 
 ## Success metrics
 

@@ -212,7 +212,8 @@ async function deepseek(messages, tools) {
     stream: false,
   });
   let lastError;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  const attempts = Number(process.env.BENCH_ATTEMPTS || 5);
+  for (let attempt = 0; attempt < attempts; attempt++) {
     try {
       const r = await fetch(`${BASE}/chat/completions`, {
         method: 'POST',
@@ -230,8 +231,10 @@ async function deepseek(messages, tools) {
       return await r.json();
     } catch (e) {
       lastError = e;
-      if (attempt === 2) throw e;
-      await sleep(1000 * (attempt + 1));
+      if (attempt === attempts - 1) {
+        throw new Error(`fetch failed after ${attempts} attempts: ${e.cause?.code || e.cause?.message || e.message}`);
+      }
+      await sleep(1500 * (attempt + 1));
     }
   }
   throw lastError;

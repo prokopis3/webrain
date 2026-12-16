@@ -15,13 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   consent/challenge walls, and runs them through three arms: 19 MCP tools,
   `webrain_exec`, and CLI + `webrain-harness`. Raw JSON is in
   `docs/benchmarks/`. Local 20-task × 3-arm × 3-rep run: **all 60/60 for the
-  19-tool and CLI arms**; `webrain_exec` solved **59/60** (one DeepSeek
-  `fetch failed` before a final answer). Mean total tokens: **40 502 (19 tools)
-  vs 2 503 (`webrain_exec`, −93.8 %) vs 6 750 (CLI + skill, −83.3 %)**; mean
-  tool calls 1.9 / 1.4 / 1.7; mean wall 4.4 / 2.8 / 6.5 s. Hermetic 5-task CI
-  subset × 3 reps: 15/15 each arm, mean tokens 27 673 / 1 900 / 4 808. The
-  `webrain_exec` schema now lists its available ops and an example (the first
-  run showed the model guessing op names without them).
+  19-tool and CLI arms**; `webrain_exec` was **59/60** on the first pass (one
+  DeepSeek `fetch failed` before a final answer) and **60/60** after raising
+  the harness transport retries from 3 to 5 (rerun in
+  `docs/benchmarks/harness-local-3rep-arm-b.json`). Mean total tokens: **40 502
+  (19 tools) vs 2 625 (`webrain_exec`, −93.5 %) vs 6 750 (CLI + skill,
+  −83.3 %)**; mean tool calls 1.9 / 1.5 / 1.7; mean wall 4.4 / 3.4 / 6.5 s.
+  Hermetic 5-task CI subset × 3 reps: 15/15 each arm, mean tokens 27 673 /
+  1 900 / 4 808. The `webrain_exec` schema now lists its available ops and an
+  example (the first run showed the model guessing op names without them).
 - **`webrain_exec` opt-in mode (`WEBRAIN_MCP_MODE=exec`, ADR-008 step 3).** One
   tool schema, `{steps:[{op,args}], stop_on_error?}`, runs normal webrain tool
   calls sequentially through the existing dispatcher on one routed session

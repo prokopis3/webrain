@@ -26,7 +26,8 @@ same model:
 Each task's success is the expected value appearing in the final answer; tool
 calls, model calls, prompt/completion tokens and wall time are recorded per run.
 The raw JSON is under `docs/benchmarks/` (`harness-local-3rep.json` for the local
-20 × 3 × 3 run, `harness-local-1rep.json` for the single-rep smoke).
+20 × 3 × 3 run, `harness-local-3rep-arm-b.json` for the arm-B rerun after the
+retry increase, and `harness-local-1rep.json` for the single-rep smoke).
 
 ## Run
 
@@ -58,13 +59,16 @@ stops both MCP servers itself and never writes the API key to disk.
 | Arm | Solved | Mean total tokens | Mean tool calls | Mean wall |
 |---|---:|---:|---:|---:|
 | a — 19 MCP tools | 60/60 | 40 502 | 1.9 | 4.4 s |
-| b — `webrain_exec` | 59/60¹ | 2 503 | 1.4 | 2.8 s |
+| b — `webrain_exec` | 60/60¹ | 2 625 | 1.5 | 3.4 s |
 | c — CLI + skill | 60/60 | 6 750 | 1.7 | 6.5 s |
 
-¹ one DeepSeek `fetch failed` before a final answer; the run itself was not a
-task failure. The first run before the `webrain_exec` schema listed its ops had
-the model guessing `extract` without a mode and looping; that schema guidance
-was the only change between runs.
+¹ The original arm-B run was 59/60: one DeepSeek `fetch failed` before a final
+answer, not a task failure. Raising the benchmark's transport retries from 3 to
+5 (`BENCH_ATTEMPTS`) and rerunning the unchanged arm gave **60/60**, including
+the previously failed `paged-three` rep 2 (`docs/benchmarks/harness-local-3rep-arm-b.json`).
+The first run before the `webrain_exec` schema listed its ops had the model
+guessing `extract` without a mode and looping; that schema guidance was the only
+product change between runs.
 
 Hermetic 5-task CI subset (`docs/benchmarks/harness-local-ci-3rep.json`, 15 runs
 per arm): 15/15 each; mean total tokens **27 673 / 1 900 / 4 808**; mean tool
