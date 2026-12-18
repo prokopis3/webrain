@@ -13,7 +13,7 @@ mode: custom
   <div className="wrap">
     <div className="hero">
       <div>
-        <span className="eyebrow"><i className="eyebrow-dot" aria-hidden="true" />Open-source Rust MCP server<a className="eyebrow-ver" href="/changelog">v0.24.0</a></span>
+        <span className="eyebrow"><i className="eyebrow-dot" aria-hidden="true" />Open-source Rust MCP server<a className="eyebrow-ver" href="/changelog">v0.24.3</a></span>
         <h1><em>Real-browser</em> control for agentic software.</h1>
         <p className="lede">webrain exposes a real browser over MCP. Your agent — Claude Code, Cursor, Copilot, Codex, or your own loop — gets navigation, reading, interaction, schema-typed extraction, and crawling, with persistent profiles, selectable engines, and fully local execution. No hosted API between the agent and the page.</p>
         <div className="cta-row">
@@ -919,14 +919,14 @@ webrain tool navigate url=https://example.com
       </div>
       <div className="news">
         <a className="news-item" href="/changelog">
-          <span className="news-tag">v0.24.0</span>
-          <div><b>Moli measured on one fixture</b><p>Moli joins as an externally started CDP endpoint; <code>engine-conformance</code> runs any endpoint through the same local page, and <code>caps()</code> reports only the capabilities that endpoint has proven.</p></div>
-          <span className="news-date">13 Dec 2026</span>
+          <span className="news-tag">v0.24.3</span>
+          <div><b>Hold the pointer, look, then release</b><p><code>pointer_down</code> → <code>pointer_move</code> → <code>pointer_up</code> keeps the left button held across tool calls, so an agent can steer a slider or canvas drag with screenshots and evaluations in between; the captcha skill uses the holder for its slider path.</p></div>
+          <span className="news-date">18 Dec 2026</span>
         </a>
         <a className="news-item" href="/changelog">
-          <span className="news-tag">v0.24.0</span>
-          <div><b>Search fuses, crawl stops paying for static pages</b><p><code>engines:[...]</code> runs in parallel and RRF-fuses the answers; <code>render_if_needed</code> and <code>dedupe_pages</code> cut crawl cost, and <code>if_changed</code> turns recurring checks into conditional GETs.</p></div>
-          <span className="news-date">13 Dec 2026</span>
+          <span className="news-tag">v0.24.3</span>
+          <div><b>Google rows resolve; tool names go bare</b><p>Opaque <code>/goto</code> cards and metadata-only cites resolve in scratch tabs — pages 0/1/2 each returned 9/9 organic rows and <code>--limit 20</code> returned 20 real URLs. MCP tool names are bare with per-tool <code>--help</code> and copyable examples.</p></div>
+          <span className="news-date">18 Dec 2026</span>
         </a>
         <a className="news-item" href="/comparisons/performance">
           <span className="news-tag">measured</span>
