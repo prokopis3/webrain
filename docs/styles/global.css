@@ -440,7 +440,7 @@
 @keyframes wr-pulse { 0%, 100% { opacity: 0.25; } 50% { opacity: 0.95; } }
 .wr-page .wr-spider { position: absolute; left: 0; top: 0; width: 24px; height: 24px; color: #c3f76a;
   filter: drop-shadow(0 0 6px rgba(195,247,106,0.85));
-  offset-path: path("M 118 176 L 166 120 L 222 148 L 208 204 L 156 226 L 104 198 Z");
+  offset-path: path("M 220 -60 L 270 -150 L 360 -200 L 440 -120 L 430 -20 L 330 10 L 250 -10 Z");
   offset-rotate: auto; animation: wr-hunt 18s linear infinite; }
 .wr-page .wr-spider svg { display: block; width: 100%; height: 100%; }
 .wr-page .wr-spider svg rect { fill: #eaffb0; }
@@ -504,14 +504,30 @@
   filter: drop-shadow(0 0 3px rgba(163,199,106,0.35));
   offset-path: none; animation: none; }
 .wr-page .wr-spider svg rect { fill: #b9d88e; }
-.wr-page .wr-spider-1 { width: 15px; height: 15px; offset-path: path("M 118 176 L 166 120 L 222 148 L 208 204 L 156 226 L 104 198 Z"); animation: wr-hunt 26s linear infinite; animation-delay: -3s; }
-.wr-page .wr-spider-2 { width: 13px; height: 13px; opacity: 0.7; offset-path: path("M 60 140 L 130 100 L 200 140 L 190 220 L 120 260 L 40 220 Z"); animation: wr-hunt 34s linear infinite; animation-delay: -14s; }
-.wr-page .wr-spider-3 { width: 17px; height: 17px; offset-path: path("M 30 300 L 100 250 L 180 290 L 170 370 L 90 400 L 20 360 Z"); animation: wr-hunt 30s linear infinite; animation-delay: -8s; }
-.wr-page .wr-spider-4 { width: 14px; height: 14px; opacity: 0.75; offset-path: path("M 140 60 L 215 80 L 235 160 L 175 190 L 110 150 Z"); animation: wr-hunt 28s linear infinite; animation-delay: -20s; }
-.wr-page .wr-spider-5 { width: 12px; height: 12px; opacity: 0.65; offset-path: path("M 10 120 L 80 70 L 160 90 L 150 170 L 70 190 L 10 160 Z"); animation: wr-hunt 32s linear infinite; animation-delay: -5s; }
-.wr-page .wr-spider-6 { width: 18px; height: 18px; offset-path: path("M 70 380 L 150 350 L 220 390 L 200 450 L 120 470 L 50 430 Z"); animation: wr-hunt 36s linear infinite; animation-delay: -26s; }
-.wr-page .wr-spider-7 { width: 14px; height: 14px; opacity: 0.8; offset-path: path("M 200 240 L 240 300 L 210 360 L 150 330 L 170 270 Z"); animation: wr-hunt 24s linear infinite; animation-delay: -11s; }
-.wr-page .wr-spider-8 { width: 12px; height: 12px; opacity: 0.65; offset-path: path("M 90 220 L 140 190 L 200 230 L 180 290 L 120 300 L 80 260 Z"); animation: wr-hunt 22s linear infinite; animation-delay: -17s; }
+.wr-page .wr-spider-1 { width: 15px; height: 15px; offset-path: path("M 220 -60 L 270 -150 L 360 -200 L 440 -120 L 430 -20 L 330 10 L 250 -10 Z"); animation: wr-hunt 26s linear infinite; animation-delay: -3s; }
+.wr-page .wr-spider-2 { width: 13px; height: 13px; opacity: 0.7; offset-path: path("M 300 -200 L 400 -230 L 480 -150 L 470 -40 L 380 0 L 290 -60 Z"); animation: wr-hunt 34s linear infinite; animation-delay: -14s; }
+.wr-page .wr-spider-3 { width: 17px; height: 17px; offset-path: path("M 150 -120 L 230 -190 L 320 -210 L 300 -110 L 220 -60 Z"); animation: wr-hunt 30s linear infinite; animation-delay: -8s; }
+.wr-page .wr-spider-4 { width: 14px; height: 14px; opacity: 0.75; offset-path: path("M 420 20 L 500 -60 L 560 -20 L 555 60 L 490 90 L 430 60 Z"); animation: wr-hunt 28s linear infinite; animation-delay: -20s; }
+.wr-page .wr-spider-5 { width: 12px; height: 12px; opacity: 0.65; offset-path: path("M 470 40 L 540 20 L 590 90 L 580 170 L 520 200 L 480 130 Z"); animation: wr-hunt 32s linear infinite; animation-delay: -5s; }
+.wr-page .wr-spider-6 { width: 18px; height: 18px; offset-path: path("M 470 180 L 555 180 L 590 260 L 560 340 L 490 330 L 460 260 Z"); animation: wr-hunt 36s linear infinite; animation-delay: -26s; }
+.wr-page .wr-spider-7 { width: 14px; height: 14px; opacity: 0.8; offset-path: path("M 200 -160 L 300 -190 L 380 -150 L 350 -70 L 250 -50 L 190 -100 Z"); animation: wr-hunt 24s linear infinite; animation-delay: -11s; }
+.wr-page .wr-spider-8 { width: 12px; height: 12px; opacity: 0.65; offset-path: path("M 430 -180 L 520 -190 L 590 -110 L 570 -40 L 480 -30 L 420 -90 Z"); animation: wr-hunt 22s linear infinite; animation-delay: -17s; }
 @media (prefers-reduced-motion: reduce) {
   .wr-page .wr-spider { animation: none; }
+}
+/* ── earth moved to the right, in front of the web image ── */
+.wr-page .wr-hero { position: relative; }
+.wr-page .wr-hero-art { z-index: 0; opacity: 0.9; }
+.wr-page .wr-hero-visual { position: relative; z-index: 1; }
+.wr-page .wr-hero-visual .wr-earth { position: absolute; top: -20px; left: 0; width: 560px; height: 560px; z-index: 0; opacity: 0.95;
+  -webkit-mask-image: none; mask-image: none; }
+.wr-page .wr-hero-visual .wr-earth-disc { left: 110px; top: -330px; }
+.wr-page .wr-hero-visual .wr-orbit { z-index: 1; opacity: 0.6; }
+.wr-page .wr-hero-visual .wr-term { z-index: 2; }
+.wr-page .wr-hero-visual .wr-term-cap { position: relative; z-index: 2; }
+@media (max-width: 1024px) {
+  .wr-page .wr-hero-visual .wr-earth { transform: scale(0.84); transform-origin: top left; }
+}
+@media (max-width: 640px) {
+  .wr-page .wr-hero-visual .wr-earth { transform: scale(0.68); transform-origin: top left; opacity: 0.8; }
 }
