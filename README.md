@@ -2,10 +2,10 @@
   <img src="assets/webrain-logo-rounded.png" width="132" alt="webrain" />
 </p>
 
-<h3 align="center">Real-browser control for agentic software.</h3>
+<h3 align="center">A local browser your agent can keep.</h3>
 
 <p align="center">
-  <strong>WebRain gives any AI agent a real browser</strong> — navigation, page reading, trusted interaction,
+  <strong>WebRain gives any AI agent a browser it can keep</strong> — navigation, page reading, trusted interaction,
   schema-typed extraction and crawling — as one static Rust binary over MCP, running locally on a Chrome
   you control, with persistent sessions and no hosted API.
 </p>
