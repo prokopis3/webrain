@@ -5,7 +5,15 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.24.3] - 2026-12-18
+
+This patch closes the gaps exposed after 0.24.0: Google result cards with
+opaque `/goto` links and metadata-only cites now resolve every organic row in
+its own scratch tab, MCP tool names are bare with per-tool `--help` and
+copyable examples, and `interact` gains a trusted cross-call pointer holder
+(`pointer_down` / `pointer_move` / `pointer_up`) for manual mid-drag steering.
+The `/captcha-solve` skill and the reference docs are synced with the new
+surface.
 
 ### Added
 
@@ -6923,7 +6931,8 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
 - **core**: regex `url` pattern unterminated-char-literal build error.
 - **core**: open-tab double-load (tab opened blank, then navigated once).
 
-[Unreleased]: https://github.com/prokopis3/webrain/compare/v0.24.0...HEAD
+[Unreleased]: https://github.com/prokopis3/webrain/compare/v0.24.3...HEAD
+[0.24.3]: https://github.com/prokopis3/webrain/compare/v0.24.0...v0.24.3
 [0.24.0]: https://github.com/prokopis3/webrain/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/prokopis3/webrain/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/prokopis3/webrain/compare/v0.21.0...v0.22.0

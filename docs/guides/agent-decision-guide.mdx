@@ -24,13 +24,13 @@ runtime by `guide`.
 | Crawl a site (spider, sitemap, scan, validate; `http_only`/`render_if_needed`/`dedupe_pages`) | `crawl` | `mode=…` |
 | Engine and connection stats (pool, tabs, memory budget) | `stats` | — |
 | Search the web (DDG/Google/Bing/Brave) | `search` | — |
-| Typed SERP JSON (position/title/url/domain/snippet), parallel engine set + RRF | `serp` | `engine=…` / `engines=[...]` |
+| Typed SERP JSON (position/title/url/domain/snippet), parallel engine set + RRF; Google `/goto` rows resolve in scratch tabs | `serp` | `engine=…` / `engines=[...]` |
 | PDF page / extract / render / images | `pdf` | `op=…` |
 | Download files (HTTP / yt-dlp), media | `download` | `engine=…` |
 | Transcribe + describe a video (no browser) | `watch` | — |
 | Sessions, cookies, profiles, login (vault + TOTP) | `session` | `op=…` |
 | Vision: index / retrieve / ask (screenshot → vision answer; captcha OCR) | `vision` | `op=…` |
-| Run arbitrary JavaScript in the page (or in a cross-origin iframe via `eval_in_frame`) | `webrain_eval` | — |
+| Run arbitrary JavaScript in the page (or in a cross-origin iframe via `eval_in_frame`) | `eval` | — |
 | Run JS inside a specific cross-origin iframe (isolated world, reCAPTCHA/Turnstile frames) | `eval_in_frame` | `url_contains` + `js` |
 | Get this guide from the LLM at runtime | `guide` | — |
 
