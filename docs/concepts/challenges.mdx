@@ -23,7 +23,7 @@ After `navigate(url)`, check the `challenge` field in the response:
   Akamai "Pardon Our Interruption", Imperva incident ID, AWS "Request blocked",
   Google `/sorry` unusual-traffic.
 
-The browserless paths classify too: `scrape`, `webrain_read` (and batch
+The browserless paths classify too: `scrape`, `read` (and batch
 `op=read`), and `crawl`'s `http_only`/`render_if_needed` paths report a
 gate as `challenge: <kind>` instead of returning the block page as content. That
 is **detection, not bypass** — passing a gate still needs real Chrome + a
@@ -68,7 +68,7 @@ need a human in the headed browser (2FA/approval gates return
 | 2FA / approval | `waiting_for_human:true`; TOTP autofill if seeded | human-in-the-loop |
 | Hard WAF / IP block | classified as `blocked` and reported | detect-only |
 
-**A plain `webrain_navigate` never clears a challenge.** The wait loop runs only
+**A plain `navigate` never clears a challenge.** The wait loop runs only
 from `login`/`launch`; `navigate` classifies and returns. The per-capability code
 citations are on [Capabilities](/concepts/capabilities).
 
@@ -97,13 +97,13 @@ driver before it could even read them. Both failure modes are now tool features:
   On the re-run the widget DOM came back in **one call** (735 nodes) instead of a
   hand-written WebSocket driver.
 - **Motion puzzles had no time series.** "Click the place where the dots are
-  coming from" is unanswerable from a single screenshot. `webrain_observe`
+  coming from" is unanswerable from a single screenshot. `observe`
   `what=pixel` takes `frames` + `gap_ms` and `clip`/`clip_space` and writes
   `frame_NN_tile_000.png` — three frames at 420 ms in one call
   (`webrain-mcp/src/tools.rs:964-967`).
 
 The same flow then solved a grid-pattern drag puzzle with
-`webrain_interact` `drag` → Verify and returned a **2,494-character
+`interact` `drag` → Verify and returned a **2,494-character
 `h-captcha-response` token**.
 
 > This is an **estimate, not a benchmark**: ~26 minutes → ~3–6 minutes is

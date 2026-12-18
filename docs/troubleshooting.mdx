@@ -43,9 +43,9 @@ ports (9222/9224/9225), and vault. Exit **0** healthy,
 | Batch row says `Failed to open a new tab` / `total` < URLs sent | Fixed in 0.17.0 — upgrade. That browser refused `Target.createTarget` over the whole batch; older builds reported no usable row at all |
 | Google Flights / Material controls don't open | Real Chrome only, never obscura/lightpanda or an external CDP engine such as Moli |
 | Wrong prices on Google Flights | Read from result **cards** (`li.pIav2d`), never bare `$` text nodes (spurious price grid) |
-| Auth lost after batch | `webrain_setcookies` then `batch` WITHOUT `cdp_urls` (obscura isolates per-connection cookie jars) |
+| Auth lost after batch | `session(op=setcookies)` then `batch` WITHOUT `cdp_urls` (obscura isolates per-connection cookie jars) |
 | Session cookies gone | They die on Chrome restart — export on the live authenticated browser |
-| `webrain_eval` returns null on obscura | Obscura doesn't reliably await async JS — use `batch(op=interact)` for async work |
+| `eval` returns null on obscura | Obscura doesn't reliably await async JS — use `batch(op=interact)` for async work |
 | `batch` errors fast (5s) | No browser backend running — start one or pass `cdp_urls` |
 | LLM getting huge HTML blobs | Stop calling `observe` what=html — use what=state/clean/eval/extractors |
 | `scoop install webrain` → *Hash check failed!* | The download is fine; the bucket entry was mistyped (v0.14.0's x86_64 hash). `scoop update; scoop cache rm webrain; scoop install webrain --force`. From v0.14.5 the release workflow derives the hash with `sha256sum` from the artifact it just built |
@@ -57,7 +57,7 @@ ports (9222/9224/9225), and vault. Exit **0** healthy,
 
 - Logs go to **stderr**; MCP speaks JSON on **stdout** — never redirect stderr
   into the stream.
-- `webrain_eval` doesn't reliably await async JS on obscura (returns null) —
+- `eval` doesn't reliably await async JS on obscura (returns null) —
   use `batch(op=interact, ...)` for async work.
 - `scrape` needs NO browser (pure HTTP for static
   pages).

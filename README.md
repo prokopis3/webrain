@@ -17,6 +17,13 @@
   <img alt="Platforms" src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-blue?style=flat-square" />
 </p>
 
+<p align="center">
+  <a href="#install">Install</a> · <a href="#one-real-run-input--output">Real run</a> ·
+  <a href="#what-you-get">What you get</a> · <a href="#challenge-and-anti-bot-handling">Challenges</a> ·
+  <a href="#numbers-from-real-runs">Numbers</a> · <a href="#architecture-in-three-lines">Architecture</a> ·
+  <a href="#documentation">Docs</a>
+</p>
+
 ![A recorded webrain run: navigate on Hacker News, then extract returning 30 typed rows](docs/images/demo-run.gif)
 
 <sub>One recorded run, 2026-12-11, Chrome 158 on a laptop: `webrain tool navigate` then
@@ -48,11 +55,12 @@ irm https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.ps1
 webrain install          # downloads Chrome for Testing once
 webrain doctor           # proves the install end to end
 claude mcp add webrain -- webrain mcp            # stdio; --http 9223 also supported
-npx -y @webrain/cli mcp  # Node 18+ wrapper, same verified binary (next release; docs: /installation-npx)
 ```
 
 More paths — Homebrew, Scoop, `cargo install`, manual binary, from source — are in
-[installation](https://docs.webrayn.dev/installation).
+[installation](https://docs.webrayn.dev/installation). Node 18+ users will get the same
+SHA-256-verified binary through the `@webrain/cli` npx wrapper — **not published yet**;
+status and usage are in [installation-npx](https://docs.webrayn.dev/installation-npx).
 
 ## One real run, input → output
 
@@ -129,7 +137,7 @@ Measured on the rig in the repo — dates, commands and caveats live in
 
 | Workload | WebRain |
 |---|---|
-| Product scrape, live store | 407 products, ~17 tool calls, ~46K tokens (2026-11-26) |
+| Product scrape, live store | 407 products, ~17 tool calls, ~46K tokens (undated run) |
 | PDF text layer, 9-page paper | 5.2 s, 48 KB markdown, 10 table rows |
 | HTTP-only crawl, sitemap-seeded | 20 pages, 400 unique links, 2.1 s |
 | 40 docs pages vs Crawl4AI 0.9.6 | median 11.3 s vs 21.5 s (1.9× median; both 40/40) |

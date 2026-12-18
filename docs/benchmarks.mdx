@@ -101,7 +101,7 @@ one is a rubric score across 200 agent tasks, the other is page throughput.
 (retrieved 2026-12-11); no run date was kept. The two WSL-native Lightpanda rows
 are the exception — they were measured **2026-12-07**.
 
-These are measured end-to-end runs of `webrain_batch`. The 50-page runs use the
+These are measured end-to-end runs of `batch`. The 50-page runs use the
 same recipe URLs; the local Lightpanda rows use a **compact JSON-LD read** rather
 than the 7-field full-extraction schema, so their payload and wall time are not
 directly comparable to the Chrome/obscura rows.
@@ -230,7 +230,7 @@ single runs on one machine; treat them as existence proofs, not guarantees.
 | Vision on a page the text layer lost | page 7: **0 chars** in text, recovered the appendix heading and the Figure 2 caption in 16 s |
 | Domain link crawl, static docs site — HTTP-only, sitemap-seeded, 20 routes, 8 workers | **20 pages, 0 errors, 400 unique same-domain links in 2.1 s** |
 | Sitemap inventory, same site | **38 URLs** from 2 sitemaps in **~274 ms** |
-| Same 40 docs pages vs Crawl4AI 0.9.6, 6 lanes each, both markdown | `webrain_batch` over MCP HTTP **5.6–11.8 s** (median 11.3 s) vs Crawl4AI **18.0–28.9 s** (median 21.5 s), 40/40 both |
+| Same 40 docs pages vs Crawl4AI 0.9.6, 6 lanes each, both markdown | `batch` over MCP HTTP **5.6–11.8 s** (median 11.3 s) vs Crawl4AI **18.0–28.9 s** (median 21.5 s), 40/40 both |
 
 The Crawl4AI row has the method, repeats and caveats on
 [vs Crawl4AI](/comparisons/crawl4ai); treat that page as the source for the
@@ -245,7 +245,7 @@ replaying the identical pages.
 ```bash
 # 1. One local engine with 6 lanes (the obscura row).
 #    `webrain tool` calls the MCP dispatcher in-process - no server needed.
-webrain tool webrain_batch '{
+webrain tool batch '{
   "op": "markdown",
   "urls": ["https://example.com/recipe/1"],
   "concurrency": 6,
@@ -257,7 +257,7 @@ webrain tool webrain_batch '{
 }' --raw
 
 # 2. Cloud lanes: one connection per lane, one tab each.
-webrain tool webrain_batch '{
+webrain tool batch '{
   "op": "markdown",
   "urls": ["https://example.com/recipe/1"],
   "cdp_urls": ["wss://your-cloud-cdp-endpoint", "wss://your-cloud-cdp-endpoint"],
@@ -267,7 +267,7 @@ webrain tool webrain_batch '{
 }' --raw
 
 # 3. Read the run's own accounting, not just the wall time.
-webrain tool webrain_stats '{}'
+webrain tool stats '{}'
 ```
 
 The original 50-page run measured full extraction (obscura/Chrome) and a compact
