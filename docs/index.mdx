@@ -42,6 +42,12 @@ mode: custom
           Star on GitHub
         </a>
       </div>
+      <div className="wr-trust" aria-label="At a glance">
+        <span><i>✓</i> MIT licensed</span>
+        <span><i>✓</i> No signup</span>
+        <span><i>✓</i> No API key</span>
+        <span><i>✓</i> Runs locally</span>
+      </div>
 
       <div className="wr-install">
         <div className="wr-tabs" role="tablist" aria-label="Install method">
@@ -523,23 +529,63 @@ mode: custom
       <span className="wr-kicker">Where it fits</span>
       <h2>Honest about what it is — and what it isn't.</h2>
     </div>
-    <div className="wr-fit">
-      <div className="wr-fit-card wr-fit-yes">
-        <span className="wr-fit-tag">Reach for webrain</span>
-        <b>An agent needs a browser it can keep</b>
-        <p>Local execution, persistent logins, typed extraction at scale, and several engines behind one MCP surface — from Claude, Cursor, Copilot, Codex or your own loop.</p>
-      </div>
-      <div className="wr-fit-card">
-        <span className="wr-fit-tag">Reach for Playwright</span>
-        <b>You're writing tests or a hand-authored scraper</b>
-        <p>When the logic lives in code you own and runs in CI, a test framework is the right tool. webrain is built for an agent choosing tools at runtime.</p>
-      </div>
-      <div className="wr-fit-card">
-        <span className="wr-fit-tag">Reach for a hosted API</span>
-        <b>You can't run a browser on the machine</b>
-        <p>webrain runs the browser locally and keeps profiles, cookies and the vault on your disk. If nothing can run locally, a managed fetch service is the fit.</p>
-      </div>
+    <div className="wr-compare-wrap">
+      <table className="wr-compare">
+        <thead>
+          <tr>
+            <th scope="col">Dimension</th>
+            <th scope="col" className="wr-col-us">webrain</th>
+            <th scope="col">Hosted scraping API <span>e.g. Firecrawl</span></th>
+            <th scope="col">Browser automation framework <span>e.g. Playwright</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Where it runs</th>
+            <td className="wr-col-us">On your machine, as one static Rust binary</td>
+            <td>Vendor cloud, or a self-hosted stack you operate</td>
+            <td>Your machine or CI</td>
+          </tr>
+          <tr>
+            <th scope="row">State &amp; logins</th>
+            <td className="wr-col-us">Built in: persistent profiles, encrypted vault, TOTP; session cookies stay local</td>
+            <td>Varies by plan; managed sessions and cookies where offered</td>
+            <td>You build storage and re-authentication</td>
+          </tr>
+          <tr>
+            <th scope="row">Engines</th>
+            <td className="wr-col-us">Real Chrome, Obscura, Lightpanda or any CDP endpoint — picked per task</td>
+            <td>Server-managed: you choose output, not engine</td>
+            <td>The bundled browser(s); you choose per script</td>
+          </tr>
+          <tr>
+            <th scope="row">Interface</th>
+            <td className="wr-col-us">19 intent tools over MCP (stdio or HTTP) for any client</td>
+            <td>REST / SDK, with MCP where offered</td>
+            <td>Library APIs; MCP via a wrapper</td>
+          </tr>
+          <tr>
+            <th scope="row">Extraction</th>
+            <td className="wr-col-us">Typed schema, table, JSON-LD, BM25, autoschema — zero LLM tokens</td>
+            <td>Clean Markdown / JSON from the service</td>
+            <td>Raw DOM / a11y tree; selectors and logic are yours</td>
+          </tr>
+          <tr>
+            <th scope="row">Cost model</th>
+            <td className="wr-col-us">MIT; no hosted API; 0 per-page fees; pay only for your own model</td>
+            <td>Subscription credits, or the infra and maintenance of self-hosting</td>
+            <td>Free open source; you run and scale the infrastructure</td>
+          </tr>
+          <tr>
+            <th scope="row">Best for</th>
+            <td className="wr-col-us">Agents that browse, log in, act and extract locally</td>
+            <td>Bulk, fire-and-forget crawling at managed scale</td>
+            <td>Hand-authored tests and scrapers that live in code</td>
+          </tr>
+        </tbody>
+      </table>
     </div>
+    <p className="wr-compare-note">Category comparison, not a feature audit — hosted APIs and frameworks differ by vendor and plan. If nothing can run locally, a managed API is the right fit.</p>
   </section>
 
   <section className="wr-wrap wr-section">
@@ -574,6 +620,18 @@ mode: custom
       <div className="wr-faq-card">
         <h3>What tools does the MCP server expose?</h3>
         <p>19 intent-based tools with bare names — <code>navigate</code>, <code>observe</code>, <code>interact</code>, <code>extract</code>, <code>batch</code>, <code>crawl</code>, <code>serp</code>, <code>session</code> and more. Run <code>webrain tool</code> to list them and <code>webrain tool &lt;name&gt; --help</code> for arguments and examples.</p>
+      </div>
+      <div className="wr-faq-card">
+        <h3>Is webrain an open-source Firecrawl alternative?</h3>
+        <p>They are different shapes. Firecrawl is a hosted or self-hosted scraping API for bulk crawl and extract; webrain is a local MCP browser runtime under MIT. Choose webrain when your agent needs a persistent, logged-in browser, real Chrome interaction, selectable engines and no per-page fees — choose a hosted scraping API when you want managed, fire-and-forget crawling at scale.</p>
+      </div>
+      <div className="wr-faq-card">
+        <h3>How is webrain different from Playwright or Puppeteer?</h3>
+        <p>Playwright and Puppeteer are libraries you write code against. webrain exposes 19 intent-based tools to any MCP client, keeps profiles, vault and sessions, picks an engine per task and returns typed JSON — so an agent can act without you writing and maintaining a scraper.</p>
+      </div>
+      <div className="wr-faq-card">
+        <h3>Does webrain charge per page or need an API key?</h3>
+        <p>No. webrain is MIT-licensed and runs locally with no hosted API and zero per-page fees. <code>webrain chat</code> uses your own model key (BYOK); the MCP tools need no account and no API key.</p>
       </div>
     </div>
   </section>

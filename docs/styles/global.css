@@ -600,3 +600,23 @@
 }
 .wr-page pre.wr-tjson { text-align: left; }
 .wr-page .wr-run .wr-tjson { tab-size: 2; }
+
+/* ── competitor-grade pass: hero trust, comparison table ── */
+.wr-page .wr-trust { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 14px; font-family: var(--wr-mono); font-size: 11px; color: var(--wr-muted); }
+.wr-page .wr-trust span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.wr-page .wr-trust i { font-style: normal; color: var(--wr-lime); }
+.wr-page .wr-compare-wrap { border: 1px solid var(--wr-border); border-radius: 16px; overflow-x: auto; background: rgba(255,255,255,0.022); }
+.wr-page table.wr-compare { width: 100%; border-collapse: collapse; min-width: 860px; font-size: 13px; }
+.wr-page .wr-compare th, .wr-page .wr-compare td { text-align: left; padding: 13px 16px; border-bottom: 1px solid rgba(255,255,255,0.06); vertical-align: top; line-height: 1.5; color: var(--wr-muted); }
+.wr-page .wr-compare thead th { font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--wr-dim); font-weight: 600; background: rgba(255,255,255,0.025); }
+.wr-page .wr-compare thead th span { display: block; text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 10.5px; opacity: 0.72; margin-top: 2px; }
+.wr-page .wr-compare tbody th { color: #e9eefb; font-weight: 500; white-space: nowrap; font-size: 12.5px; }
+.wr-page .wr-compare td.wr-col-us, .wr-page .wr-compare th.wr-col-us { background: rgba(195,247,106,0.055); color: #e9f5d6; }
+.wr-page .wr-compare thead th.wr-col-us { color: var(--wr-lime); }
+.wr-page .wr-compare tbody tr:last-child th, .wr-page .wr-compare tbody tr:last-child td { border-bottom: 0; }
+.wr-page .wr-compare tbody tr:hover td, .wr-page .wr-compare tbody tr:hover th { background: rgba(255,255,255,0.035); }
+.wr-page .wr-compare tbody tr:hover td.wr-col-us { background: rgba(195,247,106,0.09); }
+.wr-page .wr-compare-note { margin-top: 12px; font-size: 11.5px; color: var(--wr-dim); line-height: 1.55; }
+@media (max-width: 640px) {
+  .wr-page .wr-trust { font-size: 10.5px; gap: 5px 12px; }
+}
