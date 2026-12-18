@@ -1,8 +1,24 @@
 ---
-title: "webrain — real-browser control for agentic software"
-description: "webrain is an open-source Rust MCP server that gives any AI agent a local browser it can keep: 19 intent-based tools, Chrome/Obscura/Lightpanda engines plus any CDP server, persistent profiles, typed extraction, and no hosted API."
+title: "A local browser your agent can keep"
+description: "webrain is an open-source Rust MCP server: a local browser your agent keeps — real Chrome, selectable engines, persistent logins, typed JSON, no per-page fees."
 sidebarTitle: Home
 mode: custom
+keywords:
+  - webrain
+  - MCP browser server
+  - Rust MCP server
+  - local browser automation
+  - AI agent browser
+  - browser automation CLI
+  - web scraping CLI without LLM
+  - open source web scraping
+  - Firecrawl alternative
+  - Playwright alternative
+  - MCP server for Claude and Cursor
+  - Docker MCP server
+og:image: /images/landing/og-cover.png
+twitter:image: /images/landing/og-cover.png
+---
 ---
 
 <div className="wr-page">
@@ -519,7 +535,7 @@ mode: custom
   <section className="wr-wrap wr-section" id="fit">
     <div className="wr-sec-head">
       <span className="wr-kicker">Where it fits</span>
-      <h2>Honest about what it is — and what it isn't.</h2>
+      <h2>webrain vs Firecrawl, Playwright and hosted scraping APIs.</h2>
     </div>
     <div className="wr-compare-wrap">
       <table className="wr-compare">
@@ -624,6 +640,22 @@ mode: custom
       <div className="wr-faq-card">
         <h3>Does webrain charge per page or need an API key?</h3>
         <p>No. webrain is MIT-licensed and runs locally with no hosted API and zero per-page fees. <code>webrain chat</code> uses your own model key (BYOK); the MCP tools need no account and no API key.</p>
+      </div>
+      <div className="wr-faq-card">
+        <h3>Can I use webrain from the terminal without an LLM?</h3>
+        <p>Yes. <code>webrain read</code>, <code>serp</code>, <code>pdf</code>, <code>spider</code>, <code>diff</code>, <code>watch</code> and <code>webrain tool &lt;name&gt; '&lt;json&gt;'</code> run with no model, no API key and no MCP client. See the <a href="/reference/cli">CLI guide</a>.</p>
+      </div>
+      <div className="wr-faq-card">
+        <h3>Does webrain run in Docker?</h3>
+        <p>Yes. Run the published image <code>ghcr.io/prokopis3/webrain:latest</code> (linux/amd64; pin a tag such as <code>0.24.3</code>) or build from <code>docker/Dockerfile</code>. The compose file publishes HTTP MCP on host loopback only and mounts persistent volumes.</p>
+      </div>
+      <div className="wr-faq-card">
+        <h3>Which MCP clients work with webrain?</h3>
+        <p>Any client that speaks MCP over stdio or HTTP — Claude Code, Claude Desktop, Cursor, VS Code / Copilot, Codex, DeepSeek Harness, Windsurf and your own agent loop. Register <code>webrain mcp</code> or run <code>webrain mcp --http 9223</code>.</p>
+      </div>
+      <div className="wr-faq-card">
+        <h3>Is webrain a browser MCP server?</h3>
+        <p>Yes. It exposes 19 intent-based browser tools over MCP — navigate, observe, interact, extract, batch, crawl, serp, pdf, watch and more — running real Chrome or selectable engines locally, with persistent profiles and typed JSON replies. MIT licensed, with no hosted API.</p>
       </div>
     </div>
   </section>
