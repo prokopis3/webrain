@@ -474,3 +474,12 @@
 @media (prefers-reduced-motion: reduce) {
   .wr-page .wr-netarc, .wr-page .wr-netnode { animation: none; }
 }
+/* ── real halftone dot-matrix Earth (Natural Earth 110m land) ── */
+.wr-page .wr-earth-map { top: 0; left: 0; width: 100%; height: 100%; animation: none; }
+.wr-page .wr-earth-dots { fill: #c3f76a; opacity: 0.62; }
+.wr-page .wr-earth-dots-ocean { fill: #7dd3fc; opacity: 0.10; }
+.wr-page .wr-badge rect { fill: rgba(6,14,10,0.82); stroke: #c3f76a; stroke-width: 1.2; }
+.wr-page .wr-badge path { fill: none; stroke: #c3f76a; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.wr-page .wr-badge-2 rect { stroke: #7dd3fc; }
+.wr-page .wr-badge-2 path { stroke: #7dd3fc; }
+.wr-page .wr-badge-3 { opacity: 0.85; }
