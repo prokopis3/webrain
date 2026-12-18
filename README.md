@@ -1,27 +1,32 @@
 <p align="center">
-  <img src="assets/webrain-logo-rounded.png" width="132" alt="webrain" />
+  <img src="assets/webrain-logo-rounded.png" width="128" alt="webrain" />
 </p>
+
+<h1 align="center">🕸️ webrain</h1>
 
 <h3 align="center">A local browser your agent can keep.</h3>
 
 <p align="center">
-  <strong>WebRain gives any AI agent a browser it can keep</strong> — navigation, page reading, trusted interaction,
-  schema-typed extraction and crawling — as one static Rust binary over MCP, running locally on a Chrome
-  you control, with persistent sessions and no hosted API.
+  <strong>webrain gives any AI agent a browser it can keep</strong> — navigation, page reading, trusted
+  interaction, schema-typed extraction and crawling — as one static Rust binary over MCP, running locally
+  on a Chrome you control, with persistent profiles and no hosted API.
 </p>
 
 <p align="center">
   <a href="https://github.com/prokopis3/webrain/releases"><img alt="Latest release" src="https://badgen.net/github/release/prokopis3/webrain?icon=github" /></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" /></a>
-  <a href="https://docs.webrayn.dev"><img alt="Docs" src="https://img.shields.io/badge/docs-docs.webrayn.dev-2563EB?style=flat-square" /></a>
+  <a href="https://docs.webrayn.dev"><img alt="Docs" src="https://img.shields.io/badge/docs-docs.webrayn.dev-65a30d?style=flat-square" /></a>
   <img alt="Platforms" src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-blue?style=flat-square" />
+  <img alt="Tools" src="https://img.shields.io/badge/MCP%20tools-19-65a30d?style=flat-square" />
+  <img alt="Engines" src="https://img.shields.io/badge/engines-Chrome%20%7C%20Obscura%20%7C%20Lightpanda%20%7C%20any%20CDP-0e7490?style=flat-square" />
 </p>
 
 <p align="center">
-  <a href="#install">Install</a> · <a href="#one-real-run-input--output">Real run</a> ·
-  <a href="#what-you-get">What you get</a> · <a href="#challenge-and-anti-bot-handling">Challenges</a> ·
-  <a href="#numbers-from-real-runs">Numbers</a> · <a href="#architecture-in-three-lines">Architecture</a> ·
-  <a href="#documentation">Docs</a>
+  <a href="#install">🚀 Install</a> · <a href="#scrape-from-the-terminal--no-llm-required">💻 CLI, no LLM</a> ·
+  <a href="#one-real-run-input--output">🎬 Real run</a> · <a href="#what-you-get">✨ What you get</a> ·
+  <a href="#where-it-fits">🧭 Where it fits</a> · <a href="#challenge-and-anti-bot-handling">🛡️ Challenges</a> ·
+  <a href="#numbers-from-real-runs">📊 Numbers</a> · <a href="#architecture-in-three-lines">🏗️ Architecture</a> ·
+  <a href="#documentation">📚 Docs</a>
 </p>
 
 ![A recorded webrain run: navigate on Hacker News, then extract returning 30 typed rows](docs/images/demo-run.gif)
@@ -29,7 +34,9 @@
 <sub>One recorded run, 2026-12-11, Chrome 158 on a laptop: `webrain tool navigate` then
 `webrain tool extract`. Real output, trimmed. No API key, no hosted service.</sub>
 
-## Install
+<a id="install"></a>
+
+## 🚀 Install
 
 Paste this into Claude Code, Cursor, Copilot, Codex, DeepSeek Harness, or any agent with shell access:
 
@@ -62,7 +69,81 @@ More paths — Homebrew, Scoop, `cargo install`, manual binary, from source — 
 SHA-256-verified binary through the `@webrain/cli` npx wrapper — **not published yet**;
 status and usage are in [installation-npx](https://docs.webrayn.dev/installation-npx).
 
-## One real run, input → output
+<a id="scrape-from-the-terminal--no-llm-required"></a>
+
+## 💻 Scrape from the terminal — no LLM required
+
+**Web data from the terminal without a model, an API key, or an MCP client.** Every capability the
+agent uses is also a plain command; `webrain tool` exposes all 19 MCP tools with their own JSON in and
+JSON out. Perfect for scripts, cron jobs, research and quick one-off reads.
+
+```bash
+# Read any page as clean Markdown (plain HTTP first; no browser, no model)
+webrain read https://example.com
+
+# Long docs? See the heading tree first, then pull one section
+webrain read https://docs.webrayn.dev/reference/tools --outline
+webrain read https://docs.webrayn.dev/reference/tools --filter "extract"
+
+# A page that needs JS or refuses plain HTTP: render it in your Chrome
+webrain read https://example.com --browser
+
+# Raw page state as JSON (browserless): status, content-type, HTML, bytes, needs_js
+webrain tool scrape --url https://example.com
+
+# Structured rows — CSS schema, tables, JSON-LD, regex, BM25 or autoschema
+webrain tool extract '{"mode":"schema","base_selector":".card","fields":[{"name":"title","selector":"h2"},{"name":"url","selector":"h2 a","type":"attr","attr":"href"}]}' --url https://example.com
+webrain tool extract '{"mode":"table"}' --url https://example.com
+webrain tool extract '{"mode":"autoschema"}' --url https://example.com
+
+# Search results as JSON, PDFs to Markdown, video transcript + frames
+webrain serp "rust async runtime" --engine bing --limit 10 --http
+webrain pdf report.pdf
+webrain watch https://www.youtube.com/watch?v=…
+
+# Crawl a site, capture a page, or alert on what changed (exit 1 on change)
+webrain spider https://example.com --depth 2 --pages 50 --respect-robots
+webrain screenshot https://example.com
+webrain diff yesterday.md today.md
+```
+
+```text
+❯ webrain read https://example.com
+Example Domain
+
+This domain is for use in documentation examples without needing permission…
+-- html (https://example.com/), 172 chars
+```
+
+| You want | One command |
+|---|---|
+| 📄 A page as readable Markdown | `webrain read <url>` |
+| ✂️ One section of a long page | `webrain read <url> --filter "<heading>"` |
+| 🌐 A JS-rendered / 403 page as Markdown | `webrain read <url> --browser` |
+| 🧱 HTML/text as JSON, no browser at all | `webrain tool scrape --url <url>` |
+| 🧩 Typed JSON rows from a CSS schema | `webrain tool extract '{"mode":"schema", …}' --url <url>` |
+| 📊 Every table / JSON-LD block on a page | `webrain tool extract '{"mode":"table"}' --url <url>` |
+| 🔎 Search results as JSON | `webrain serp "<query>" --engine bing --limit 10 --http` |
+| 🕷️ Whole-site crawl | `webrain spider <url> --depth 3 --pages 200` |
+| 📕 A PDF as Markdown | `webrain pdf <file-or-url>` |
+| 🎬 Transcript + key frames from a video | `webrain watch <url-or-file>` |
+| 📸 A screenshot | `webrain screenshot <url>` |
+| 🔔 What changed since yesterday | `webrain diff <a> <b>` (exit 1 on change) |
+| 📦 Many URLs at once | `webrain tool batch '{"op":"markdown","urls":[…]}'` |
+| 🔐 Authenticated pages | `webrain launch` · `webrain login` · `webrain cookies` · `webrain setcookies` |
+
+`webrain tool` is the whole MCP surface in the shell: `webrain tool` lists the 19 tool names,
+`webrain tool <name> --help` prints arguments and examples, `--url` navigates first (or fills a required
+`url`), `@args.json` reads a large argument object from disk, and `--raw` keeps base64 images inline.
+Exit codes: `0` ok, `1` the tool reported an error, `2` bad invocation.
+
+**Every example above works with no LLM in the loop.** The complete guide — per-tool recipes, output
+shapes, browserless tools, CDP setup, exit codes and the full command index — is
+[CLI Guide: scrape from the terminal](https://docs.webrayn.dev/reference/cli).
+
+<a id="one-real-run-input--output"></a>
+
+## 🎬 One real run, input → output
 
 ```
 ❯ webrain tool navigate '{"url":"https://news.ycombinator.com/"}'
@@ -95,28 +176,51 @@ status and usage are in [installation-npx](https://docs.webrayn.dev/installation
 Every MCP tool returns typed JSON, and a page that is gated says so in `challenge` instead of
 pretending it loaded. 19 tools in total — [reference](https://docs.webrayn.dev/reference/tools).
 
-## What you get
+<a id="what-you-get"></a>
 
-- **Read like a person does.** Real DOM text, accessibility tree, screenshots, PDFs, video
+## ✨ What you get
+
+- 👁️ **Read like a person does.** Real DOM text, accessibility tree, screenshots, PDFs, video
   transcripts — not an HTML blob to re-parse.
-- **Act safely.** Trusted CDP clicks, typing, drags, path strokes and held pointer gestures
+- 🖱️ **Act safely.** Trusted CDP clicks, typing, drags, path strokes and held pointer gestures
   (`pointer_down` → `pointer_move` → `pointer_up`); every interactive element comes with an index,
   so an agent does not guess coordinates.
-- **Extract, don't scrape-and-pray.** Schema-typed extraction, tables, JSON-LD, links and assets;
+- 🧩 **Extract, don't scrape-and-pray.** Schema-typed extraction, tables, JSON-LD, links and assets;
   `extract` `mode=autoschema` discovers the repeated container, then schema/regex/table/jsonld/bm25
   return clean JSON with no LLM in the loop — and `eval` is there as the escape hatch.
-- **Scale locally.** Parallel batch over one connection, HTTP-only crawl (sitemap-seeded,
+- ⚡ **Scale locally.** Parallel batch over one connection, HTTP-only crawl (sitemap-seeded,
   same-domain, robots-aware), and a browser crawl; `if_changed` conditional reads,
   `render_if_needed` and `dedupe_pages` keep re-reads cheap.
-- **Stay in your session.** Persistent Chrome profiles, cookie import, saved auth state, proxy
+- 🗂️ **Stay in your session.** Persistent Chrome profiles, cookie import, saved auth state, proxy
   switching per browser context, and selectable engines: Chrome, Obscura,
   Lightpanda, or any CDP endpoint.
+- 🖥️ **One surface, two doors.** The same 19 tools are an MCP server for agents and `webrain tool`
+  for terminals — plus one-verb CLI shortcuts that need no model at all.
 
-## Challenge and anti-bot handling
+<a id="where-it-fits"></a>
+
+## 🧭 Where it fits
+
+| | webrain | Hosted scraping API (e.g. Firecrawl) | Browser framework (e.g. Playwright) |
+|---|---|---|---|
+| **Where it runs** | On your machine, one static Rust binary | Vendor cloud, or a self-hosted stack you operate | Your machine or CI |
+| **State & logins** | Built in: persistent profiles, encrypted vault, TOTP; cookies stay local | Varies by plan; managed sessions where offered | You build storage and re-authentication |
+| **Engines** | Real Chrome, Obscura, Lightpanda or any CDP endpoint — per task | Server-managed: you choose output, not engine | Bundled browser(s) |
+| **Interface** | 19 intent tools over MCP (stdio/HTTP) + the same tools in the shell | REST / SDK, with MCP where offered | Library APIs; MCP via a wrapper |
+| **Extraction** | Schema, table, JSON-LD, BM25, autoschema — zero LLM tokens | Clean Markdown / JSON from the service | Raw DOM / a11y; selectors and logic are yours |
+| **Cost model** | MIT; no hosted API; 0 per-page fees | Subscription credits or self-hosted infra | Free OSS; you run and scale it |
+| **Best for** | Agents that browse, log in, act and extract locally | Bulk, fire-and-forget crawling at managed scale | Hand-authored tests and scrapers in code |
+
+Category comparison, not a feature audit — hosted APIs and frameworks differ by vendor and plan.
+If nothing can run locally, a managed API is the right fit.
+
+<a id="challenge-and-anti-bot-handling"></a>
+
+## 🛡️ Challenge and anti-bot handling
 
 Honest scope — this is what the code does, and it is best-effort, not a bypass guarantee:
 
-| Challenge | What WebRain does |
+| Challenge | What webrain does |
 |---|---|
 | Cloudflare interstitial | waits and retries in the **login/launch** flow (`wait_out_challenge`); navigation itself only reports the gate |
 | Cloudflare Turnstile | one native widget claim in the **login/launch** flow, then token polling |
@@ -133,19 +237,23 @@ Read `challenge` on every navigation and check the page. Details, dates and meas
 [capabilities](https://docs.webrayn.dev/concepts/capabilities) and
 [challenges](https://docs.webrayn.dev/concepts/challenges).
 
-## Numbers, from real runs
+<a id="numbers-from-real-runs"></a>
+
+## 📊 Numbers, from real runs
 
 Measured on the rig in the repo — dates, commands and caveats live in
 [benchmarks](https://docs.webrayn.dev/benchmarks). No estimates, no vendor figures mixed in.
 
-| Workload | WebRain |
+| Workload | webrain |
 |---|---|
 | Product scrape, live store | 407 products, ~17 tool calls, ~46K tokens (undated run) |
 | PDF text layer, 9-page paper | 5.2 s, 48 KB markdown, 10 table rows |
 | HTTP-only crawl, sitemap-seeded | 20 pages, 400 unique links, 2.1 s |
 | 40 docs pages vs Crawl4AI 0.9.6 | median 11.3 s vs 21.5 s (1.9× median; both 40/40) |
 
-## Architecture, in three lines
+<a id="architecture-in-three-lines"></a>
+
+## 🏗️ Architecture, in three lines
 
 ```
 agent ──MCP──▶ webrain (static Rust binary) ──CDP──▶ Chrome / Obscura / Lightpanda / your CDP endpoint
@@ -157,26 +265,31 @@ There is no cloud in that path. The full crate map and runtime flow:
 [architecture](https://docs.webrayn.dev/concepts/architecture) ·
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
-## Documentation
+<a id="documentation"></a>
+
+## 📚 Documentation
 
 | Start | Go deeper |
 |---|---|
 | [Quickstart](https://docs.webrayn.dev/quickstart) | [Every tool](https://docs.webrayn.dev/reference/tools) |
-| [Installation](https://docs.webrayn.dev/installation) | [Capabilities & limits](https://docs.webrayn.dev/concepts/capabilities) |
-| [MCP clients](https://docs.webrayn.dev/mcp/server) — Claude, Cursor, Copilot, Harness | [Architecture](https://docs.webrayn.dev/concepts/architecture) |
-| [Agent decision guide](https://docs.webrayn.dev/guides/agent-decision-guide) | [Benchmarks](https://docs.webrayn.dev/benchmarks) |
-| [Skills & recipes](skills/webrain/SKILL.md) | [Comparisons](https://docs.webrayn.dev/comparisons/playwright) |
+| [Installation](https://docs.webrayn.dev/installation) | [CLI guide — no LLM](https://docs.webrayn.dev/reference/cli) |
+| [MCP clients](https://docs.webrayn.dev/mcp/server) — Claude, Cursor, Copilot, Harness | [Capabilities & limits](https://docs.webrayn.dev/concepts/capabilities) |
+| [Agent decision guide](https://docs.webrayn.dev/guides/agent-decision-guide) | [Architecture](https://docs.webrayn.dev/concepts/architecture) |
+| [Skills & recipes](skills/webrain/SKILL.md) | [Benchmarks](https://docs.webrayn.dev/benchmarks) |
+| [llms.txt](https://webrayn.dev/llms.txt) — docs index for agents | [Comparisons](https://docs.webrayn.dev/comparisons/playwright) |
 
-`llms.txt` (https://webrayn.dev/llms.txt) indexes the docs for agents.
+<a id="security"></a>
 
-## Security
+## 🔐 Security
 
 Page content is untrusted input. The daemon binds to loopback by default, credentials live in a
 local vault or your own profile, and no page content is uploaded anywhere. The security model is
 documented in [concepts/sessions](https://docs.webrayn.dev/concepts/sessions); report issues and security findings via
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## License
+<a id="license"></a>
+
+## 📄 License
 
 MIT. Contributions welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and the
 [changelog](CHANGELOG.md).
