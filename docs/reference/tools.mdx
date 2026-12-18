@@ -41,7 +41,7 @@ WebSocket to the engine); a handful of tools skip the browser entirely.
 | `navigate` | navigate · page state + challenge detection | ✅ CDP |
 | `observe` (`what=…`) | state · a11y · semantic · html · images · assets (every link internal+external+non-http, images incl. CSS `background-image`, video sources+embeds in one pass; `only`+`max`) · console · flatten · fit · clean · screenshot (`format`+`quality`) · pixel (`tiles_dir`, `format`+`quality`) · page_info · annotate · media | ✅ CDP |
 | `network` (`op=…`) | log (arm capture, optional `url`+`wait_ms` → every request with id/method/type/status/mime/bytes/ms) · request (`id` → that response body) · requests (last log) · har (HAR 1.2) · clear | ✅ CDP |
-| `interact` (`action=…`) | click · click_coords · hold · drag · drag_path · type · press · scroll · nav · tab · select · hover · check · dialog · wait · upload · dismiss_overlays · frame_box · add_init_script | ✅ CDP |
+| `interact` (`action=…`) | click · click_coords · hold · drag · drag_path · pointer_down · pointer_move · pointer_up · type · press · scroll · nav · tab · select · hover · check · dialog · wait · upload · dismiss_overlays · frame_box · add_init_script | ✅ CDP |
 | `extract` (`mode=…`) | schema · regex · jsonld · table · autoschema · bm25 | ✅ CDP (in-page, zero-LLM) |
 | `scrape` | fetch_http: text probe (`max_chars`, `full`) · browserless `base_selector`+`fields` extract · browserless `autoschema` · `proxy` · `if_changed`: conditional GET that answers `changed` and returns the body only when it moved (304 / stored body hash) | ❌ no browser |
 | `batch` (`op=…`) | fetch · markdown (full page as Markdown, optional `query`+`top_k` bm25 prune) · extract · scrape (the same CSS schema over plain HTTP — no tab, no render; with `if_changed` an unchanged row carries `data.changed:false` and skips extraction) · read (the batch twin of `webrain read`: markdown negotiation, `.md` retry, nearest `llms.txt` — no tab; `filter`/`outline`/`max_chars` per row, `query`+`top_k` prune each row's markdown) · autoschema · interact · eval · screenshot · assets (links, images incl. CSS backgrounds, videos, documents, network; counts + `max` per array) · network (every URL each page requested, Resource Timing) (+ `cdp_urls` fan-out, per-URL `wait_selectors`). PDFs are `pdf`, not an op here | 🔶 mixed |
@@ -372,6 +372,17 @@ multi-second mousedown, so a click or a short drag never registers. Default 6 s.
 
 `action=hold`, or the equivalent zero-length
 `drag` (`x1==x2`, `y1==y2`, `ms`).
+</Accordion>
+
+<Accordion title="webrain_pointer_down / pointer_move / pointer_up">
+Trusted left-button holder across separate calls, for manual mid-drag steering
+(sliders, canvas widgets, CAPTCHAs). `interact {"action":"pointer_down","x":X,"y":Y}`
+moves to `(X,Y)` and presses; `interact {"action":"pointer_move","x":NEW_X,"y":Y}`
+moves with the button still held; `interact {"action":"pointer_up"}` releases at
+the last position. Take a screenshot or eval between moves and release only when
+the widget is aligned. Raw CDP Input events, so it works across cross-origin
+iframes. One held gesture per backend: `pointer_move`/`pointer_up` require an
+active `pointer_down`, and don't mix the gesture with click/drag/hold.
 </Accordion>
 
 <Accordion title="webrain_add_init_script">
