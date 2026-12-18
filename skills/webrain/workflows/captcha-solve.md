@@ -372,7 +372,7 @@ Measured pass (2026-12-18, real Chrome/159, fresh profile): MCP
 `interact action=drag_path` with 19 viewport points at `ms=200`, starting on the
 pale cyan/white cap at the top-right and following the C-shaped ribbon to the
 saturated magenta end, redirected to `/s?wd=rust+programming+language&svcp_stk=…`
-with `title: rust programming language_百度搜索`. This 0.24.0 build exposes
+with `title: rust programming language_百度搜索`. This build exposes
 `drag_path`; no external pointer helper is needed for the draw variant.
 
 Measured pass (2026-12-11, real Chrome/158, fresh profile): 2,982 mask px, open

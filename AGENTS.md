@@ -138,7 +138,9 @@ trusted press-and-paint stroke, never released mid-path. Separate strokes and
 JS-dispatched events are rejected by the widget (measured on real Chrome 158:
 valid `svcp_stk` after a 26-point stroke at `ms=200`). For a widget inside a
 closed-shadow/OOPIF iframe, `action=frame_box` returns its page-space box for
-ordinary `click_coords`.
+ordinary `click_coords`. For manual mid-drag steering, `interact action=pointer_down`
+→ `pointer_move` (take a screenshot/eval between moves) → `pointer_up` keeps the
+left button held across calls; one gesture per backend, and finish with `pointer_up`.
 
 ### Identity coherence (proxy exit vs. what the page reads)
 Chrome reports the **host's** timezone and locale. Behind a foreign proxy that
@@ -220,7 +222,7 @@ grocery search list, `concurrency: 6`: `visible` + 30 s = **159 s** (810 s of
 
 ### Extraction
 Prefer `extract` (`mode=schema` with a schema discovered by
-`mode=autoschema` plus `webrain_eval`), `batch` for pagination 1..N,
+`mode=autoschema` plus `eval`), `batch` for pagination 1..N,
 `crawl` (`mode=spider`) for whole sites. Never guess selectors from
 memory — discover them.
 
