@@ -59,6 +59,13 @@ monitoring is a conditional GET.
 
 ### Added
 
+- **docs**: the README is a ~170-line landing page now, with a recorded run (`docs/images/demo-run.gif`,
+  real `navigate` + `extract` output captured 2026-12-11), install in one command, one captured MCP
+  input→output, the honest implemented/best-effort/detect-only challenge table, dated numbers and a
+  docs map. New pages: `concepts/architecture`, `concepts/capabilities`, `benchmarks`, `installation-npx`.
+  The second chat screenshot was removed; the real chat recording moved into the chat guide. Corrected
+  claims: navigation does not wait out interstitials (login/launch does), "no Node.js" was wrong for the
+  `copilot` runtime, and widget-cleared is not destination-content-verified.
 - **mcp**: `webrain_interact action=drag_path` draws one trusted stroke through `points:[[x,y],…]`
   (single press → interpolated moves → release at the last point) for draw-the-curve CAPTCHAs such
   as Baidu's `svcp_stk`; multi-stroke and JS-dispatched attempts are rejected by those widgets.

@@ -90,6 +90,21 @@ conditional GET.
 
 ### Added
 
+- **The README is now a landing page; the docs do the explaining.** It was 968 lines covering install,
+  CLI, engines, captchas, benchmarks, env vars and architecture — everything a new reader needs *later*
+  and nothing they need first. It is now ~170 lines: the one-sentence positioning, a real recorded run
+  (`docs/images/demo-run.gif` — actual `webrain_navigate` + `webrain_extract` output captured
+  2026-12-11 on Chrome 158, timed 1.9 s / 0.09 s), install in one command, one captured MCP
+  input→output pair, the honest challenge table, four dated numbers and a docs map. The removed
+  material lives in `concepts/architecture`, `concepts/capabilities`, `benchmarks`, `installation`,
+  `reference/cli`, `reference/environment`, `concepts/browsers` and `guides/chat`. Three claims were
+  corrected against the code while moving: navigation does **not** wait out an interstitial (only the
+  login/launch flow does), "no Node.js" was false for the `copilot` runtime, and the capability table
+  now separates implemented / best-effort / detect-only with a "widget cleared ≠ destination content"
+  caveat. The static chat screenshot (`docs/images/chat-html-answer.png`) was removed; the real chat
+  recording (`chat-turn.gif`) moved into the chat guide. Adds the `@webrain/cli` npx wrapper
+  (`integrations/npm/webrain-cli`) — a zero-dependency downloader that SHA-256-verifies the release
+  binary — with a manual publish workflow.
 - **`observe{what:"pixel"}` honours `format`/`quality`.** Tiles were hard-wired to PNG: `format`
   was documented as screenshot-only because a *cropped* tile has to be re-encoded in-process (CDP's
   `Page.captureScreenshot` only encodes a capture it makes itself), and the payload field is still
