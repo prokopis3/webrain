@@ -2330,7 +2330,10 @@ impl CdpBackend {
         }
     }
 
-    /// Open a new blank tab, attach, and make it active. Returns the tab id.
+    /// Open a new tab at `url` (or about:blank when empty), attach, and make it
+    /// active. Returns the tab id. A caller that navigates afterwards still gets
+    /// the one load it expects; a redirect resolver can pass the URL directly so
+    /// Chrome follows it like a clicked link instead of a second navigation.
     /// ponytail: blank tab so the caller's `navigate(url)` is the ONE load — the
     /// old pre-load here made every batch op fetch each URL twice.
     pub async fn open_tab(&self, url: &str) -> anyhow::Result<String> {
@@ -2349,7 +2352,7 @@ impl CdpBackend {
             );
         }
         let r = match self
-            .send_cmd_with(None, "Target.createTarget", json!({"url": "about:blank"}))
+            .send_cmd_with(None, "Target.createTarget", json!({"url": url}))
             .await
         {
             Ok(r) => r,

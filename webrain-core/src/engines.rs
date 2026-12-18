@@ -5558,6 +5558,35 @@ pub(crate) fn serp_http_get(url: &str, proxy: Option<&str>) -> anyhow::Result<(u
     Ok((status, text))
 }
 
+/// Resolve one hop of a redirect without downloading the target page.
+/// Returns the raw `Location` header for a 3xx response (ureq is configured to
+/// stop at the first hop); `None` for a non-redirect. Used by Google's opaque
+/// `/goto?url=CAES…` result links, which have no target URL in the SERP HTML.
+pub(crate) fn serp_redirect_location(
+    url: &str,
+    proxy: Option<&str>,
+) -> anyhow::Result<Option<String>> {
+    let agent = http_agent(proxy)?;
+    let resp = browser_req(
+        agent
+            .get(url)
+            .config()
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .build(),
+    )
+    .call()?;
+    let status = resp.status().as_u16();
+    if !(300..400).contains(&status) {
+        return Ok(None);
+    }
+    Ok(resp
+        .headers()
+        .get("location")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string))
+}
+
 /// Like `serp_http_get`, but a non-2xx reply comes back as `(status, body)`
 /// instead of an error. serpapi answers a refused key / exhausted quota as
 /// `401 {"error": "..."}` — the body IS the diagnosis, and ureq's default

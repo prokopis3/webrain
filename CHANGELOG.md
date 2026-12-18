@@ -42,6 +42,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the challenge retry hint, the proxy-credentials error). 841 references across 76
   docs/skill files were renamed to the bare names.
 
+### Fixed
+
+- **Google SERP results with opaque `/goto?url=CAES…` links and metadata-only `<cite>` cards are returned.**
+  Google's current Instagram-style result cards ship no target URL in the DOM — the anchor is
+  `/goto?url=…`, the `ping` repeats the opaque token, and `<cite>` is metadata such as
+  "1.6K+ likes · 7 years ago". `parse_google` dropped every such row, so `webrain serp --engine google`
+  retried four fresh tabs and returned zero results for ~50 s. The parser now keeps each opaque
+  redirect, and the browser paths resolve every row in its own scratch tab (real Chrome runs
+  Google's `/goto` JS challenge; a single-target backend falls back to the direct 302 `Location`).
+  Rows that still cannot resolve are dropped, never returned as `google.com`. Measured on the
+  reported query with a fresh profile: page 0/1/2 each resolved 9/9 organic rows (27 total), and
+  `--limit 20` returned **20 real Instagram URLs** from three pages instead of no data;
+  regression tests cover the metadata-cite parser shape and the redirect hop.
+- **Google retry no longer leaks a scratch tab on a multi-tab browser.** `browser_search_isolated`
+  already opens a fresh tab for each retry; `specific_engine` also opened and activated an extra
+  tab before every retry. That outer tab is now opened only for a single-target backend.
+- **Warm Chrome/engine launches detach caller stdio.** `spawn_and_wait` now routes the spawned
+  Chrome/lightpanda/obscura stdin/stdout/stderr to null, so a deliberately warm browser cannot
+  keep the caller's pipe open after `webrain` itself has exited.
+
 ## [0.24.0] - 2026-12-13
 
 This minor puts the engine boundary under a reproducible check: Moli joins Chrome,
