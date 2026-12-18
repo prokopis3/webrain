@@ -72,7 +72,9 @@ canvas/audio/`canPlayType`, which made Next.js abort with
 `type`, `press`, `scroll`, `select`, `hover`, `check`, `upload`, `wait`,
 `dismiss_overlays`, …). Draw-the-curve gates need `action=drag_path` with
 `points:[[x,y],…]` — one trusted press-paint stroke; `action=frame_box` returns a
-closed-shadow/OOPIF iframe's page-space box for ordinary `click_coords`.
+closed-shadow/OOPIF iframe's page-space box for ordinary `click_coords`. For
+mid-drag steering, `action=pointer_down` → `pointer_move` (screenshot/eval between
+moves) → `pointer_up` keeps the left button held across calls.
 
 **I need data from the page** → `extract`:
 
@@ -150,6 +152,7 @@ Read the reply's `stats` before re-running. `challenged`, `retries` and the
 | "Log in and keep the session" | `session` | vault + TOTP |
 | "Tell me when this page changes" | `scrape` | `if_changed:true`; batch `op=scrape` for a list |
 | "Draw the curve / press and hold" | `interact` | `action=drag_path` / `action=hold` |
+| "Slide, check, adjust, release" | `interact` | `action=pointer_down` → `pointer_move` → `pointer_up` |
 | "Crawl a static site cheaply" | `crawl` | `http_only`, `render_if_needed`, `dedupe_pages` |
 | "Search several engines at once" | `serp` | `engines:[...]`, RRF-fused |
 

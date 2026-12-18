@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Trusted cross-call pointer holder: `interact action=pointer_down` / `pointer_move` / `pointer_up`.**
+  Previously `hold` only pressed and released in place and `drag`/`drag_path` pressed, moved, and
+  released inside one call, so an agent could not keep the mouse down while taking screenshots or
+  evaluating state between moves. The new raw-CDP `Input.dispatchMouseEvent` actions press at
+  `(x,y)`, move with the left button held across separate tool calls, and release at the last
+  position — for manual mid-drag steering of sliders, canvas widgets, and cross-origin CAPTCHAs.
+  One active gesture per backend (`pointer_move`/`pointer_up` require `pointer_down`), with the
+  CAPTCHA workflow skill updated to use it.
 - **`webrain tool <name> --help` — per-tool arguments and copyable examples.** The CLI
   printed one generic `tool` page, so the only way to learn a tool's JSON shape was to
   read the source. `tool_help()` in `webrain-mcp/src/tools.rs` now renders the advertised

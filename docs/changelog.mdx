@@ -10,6 +10,15 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ## Unreleased
 
+### Added
+
+- **mcp**: `webrain_interact` gains `action=pointer_down` / `pointer_move` / `pointer_up` — a
+  trusted CDP `Input` holder across calls: press at `(x,y)`, keep the left button held while
+  moving/screenshotting/evaluating between `pointer_move` calls, and release at the last position
+  with `pointer_up`. Works for mid-drag steering of sliders, canvas widgets, and cross-origin
+  iframes; one gesture per backend, and `pointer_move`/`pointer_up` fail unless `pointer_down` is
+  active. The `/captcha-solve` skill now uses this holder for the Baidu slider-match path.
+
 ### Fixed
 
 - **serp**: Google result cards with opaque `/goto?url=CAES…` links and metadata-only

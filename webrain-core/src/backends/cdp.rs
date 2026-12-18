@@ -944,6 +944,8 @@ pub struct CdpBackend {
     /// `effective_concurrency` reads this instead of assuming the requested
     /// number was achieved.
     batch_tabs: Arc<AtomicUsize>,
+    /// Last pointer position while a low-level `pointer_down` gesture is held.
+    pointer_hold: Arc<Mutex<Option<(i64, i64)>>>,
     /// What `/json/version` proved about this engine (family + its own version).
     /// `Unknown` on a ws:// attach or the pipe transport, where there is no HTTP
     /// endpoint to ask — no extra probe for this first version of `caps()`.
@@ -1452,6 +1454,7 @@ impl CdpBackend {
             dead: Arc::new(AtomicBool::new(false)),
             single_target: Arc::new(AtomicU8::new(0)),
             batch_tabs: Arc::new(AtomicUsize::new(0)),
+            pointer_hold: Arc::new(Mutex::new(None)),
             engine,
         })
     }
@@ -1584,6 +1587,7 @@ impl CdpBackend {
             dead: Arc::new(AtomicBool::new(false)),
             single_target: Arc::new(AtomicU8::new(0)),
             batch_tabs: Arc::new(AtomicUsize::new(0)),
+            pointer_hold: Arc::new(Mutex::new(None)),
             engine: EngineIdentity::unknown(),
         })
     }
@@ -4546,6 +4550,69 @@ impl BrowserBackend for CdpBackend {
         Ok(())
     }
 
+    async fn pointer_down(&self, x: i64, y: i64) -> anyhow::Result<()> {
+        self.ensure_page_attached().await?;
+        let mut held = self.pointer_hold.lock().await;
+        if held.is_some() {
+            anyhow::bail!("pointer already down; call pointer_up first");
+        }
+        for _ in 0..2 {
+            self.send_cmd(
+                "Input.dispatchMouseEvent",
+                json!({"type": "mouseMoved", "x": x, "y": y, "buttons": 0}),
+            )
+            .await?;
+            tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+        }
+        self.send_cmd(
+            "Input.dispatchMouseEvent",
+            json!({"type": "mousePressed", "x": x, "y": y, "button": "left", "buttons": 1, "clickCount": 1}),
+        )
+        .await?;
+        *held = Some((x, y));
+        Ok(())
+    }
+
+    async fn pointer_move(&self, x: i64, y: i64) -> anyhow::Result<()> {
+        let mut held = self.pointer_hold.lock().await;
+        let Some((px, py)) = *held else {
+            anyhow::bail!("pointer_move requires pointer_down first");
+        };
+        self.ensure_page_attached().await?;
+        let dx = x - px;
+        let dy = y - py;
+        let steps = ((dx.abs().max(dy.abs()) + 5) / 6).clamp(1, 24);
+        for i in 1..=steps {
+            let xi = px + ((dx as f64) * (i as f64) / (steps as f64)).round() as i64;
+            let yi = py + ((dy as f64) * (i as f64) / (steps as f64)).round() as i64;
+            self.send_cmd(
+                "Input.dispatchMouseEvent",
+                json!({"type": "mouseMoved", "x": xi, "y": yi, "button": "left", "buttons": 1}),
+            )
+            .await?;
+            if i < steps {
+                tokio::time::sleep(std::time::Duration::from_millis(8)).await;
+            }
+        }
+        *held = Some((x, y));
+        Ok(())
+    }
+
+    async fn pointer_up(&self) -> anyhow::Result<()> {
+        let mut held = self.pointer_hold.lock().await;
+        let Some((x, y)) = *held else {
+            anyhow::bail!("pointer_up requires pointer_down first");
+        };
+        self.ensure_page_attached().await?;
+        self.send_cmd(
+            "Input.dispatchMouseEvent",
+            json!({"type": "mouseReleased", "x": x, "y": y, "button": "left", "buttons": 0, "clickCount": 1}),
+        )
+        .await?;
+        *held = None;
+        Ok(())
+    }
+
     async fn scroll(&self, direction: &str) -> anyhow::Result<()> {
         let delta = if direction == "down" { 500.0 } else { -500.0 };
         self.scroll_at(direction, 640, 400, delta).await
@@ -6198,9 +6265,74 @@ r.querySelector('#inner').addEventListener('click', () => { document.title = 'CL
         assert_eq!(lightpanda_cut_over(&moli, layout), None);
     }
 
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs a real Chrome at CDP_URL"]
+    async fn live_pointer_holder_keeps_button_down_across_calls() {
+        use crate::browser::BrowserBackend;
+        let (addr, stop) = spawn_fixture(vec![(
+            "/pointer",
+            "200 OK",
+            "Content-Type: text/html\r\n",
+            r#"<html><body style="margin:0"><div style="width:400px;height:300px;background:#ddd"></div>
+            <script>
+            window.events=[];
+            for (const t of ['mousedown','mousemove','mouseup'])
+              document.addEventListener(t,e=>window.events.push({t,x:e.clientX,y:e.clientY,buttons:e.buttons,trusted:e.isTrusted}));
+            </script></body></html>"#,
+        )]);
+        let cdp = std::env::var("CDP_URL").unwrap_or_else(|_| "http://127.0.0.1:9222".into());
+        let b = super::CdpBackend::connect_with_url(&cdp)
+            .await
+            .expect("connect to CDP_URL");
+        let opts = super::NavOpts {
+            wait_timeout_secs: Some(5),
+            ..Default::default()
+        };
+        b.navigate_opts(&format!("http://{addr}/pointer"), &opts)
+            .await
+            .expect("navigate to fixture");
+        b.pointer_down(100, 100).await.expect("pointer down");
+        b.pointer_move(160, 140).await.expect("first move");
+        b.pointer_move(220, 160).await.expect("second move");
+        b.pointer_up().await.expect("pointer up");
+        let events: Vec<serde_json::Value> = serde_json::from_str(
+            b.eval_js("JSON.stringify(window.events)")
+                .await
+                .expect("read events")
+                .as_str()
+                .unwrap_or("[]"),
+        )
+        .unwrap();
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(events.iter().any(|e| e["t"] == "mousedown"
+            && e["x"] == 100
+            && e["y"] == 100
+            && e["buttons"] == 1
+            && e["trusted"] == true));
+        assert!(
+            events.iter().any(|e| e["t"] == "mousemove"
+                && e["x"] == 160
+                && e["y"] == 140
+                && e["buttons"] == 1)
+        );
+        assert!(
+            events.iter().any(|e| e["t"] == "mousemove"
+                && e["x"] == 220
+                && e["y"] == 160
+                && e["buttons"] == 1)
+        );
+        assert!(
+            events.iter().any(|e| e["t"] == "mouseup"
+                && e["x"] == 220
+                && e["y"] == 160
+                && e["buttons"] == 0)
+        );
+        assert!(b.pointer_up().await.is_err(), "second pointer_up must fail");
+    }
+
     /// A backend with no socket behind it: `caps()` reads only cached probe state
     /// and the parsed identity, so it is constructible without a browser.
-    fn caps_for(engine: EngineIdentity) -> serde_json::Value {
+    fn offline_backend(engine: EngineIdentity) -> super::CdpBackend {
         let (write, _rx) = tokio::sync::mpsc::channel(1);
         super::CdpBackend {
             inner: std::sync::Arc::new(tokio::sync::Mutex::new(super::CdpConnection {
@@ -6222,9 +6354,23 @@ r.querySelector('#inner').addEventListener('click', () => { document.title = 'CL
             dead: Default::default(),
             single_target: Default::default(),
             batch_tabs: Default::default(),
+            pointer_hold: Default::default(),
             engine,
         }
-        .caps()
+    }
+
+    fn caps_for(engine: EngineIdentity) -> serde_json::Value {
+        offline_backend(engine).caps()
+    }
+
+    #[tokio::test]
+    async fn pointer_move_and_up_require_an_active_pointer_down() {
+        use crate::browser::BrowserBackend;
+        let backend = offline_backend(EngineIdentity::unknown());
+        let move_err = backend.pointer_move(1, 2).await.unwrap_err().to_string();
+        assert!(move_err.contains("requires pointer_down"), "{move_err}");
+        let up_err = backend.pointer_up().await.unwrap_err().to_string();
+        assert!(up_err.contains("requires pointer_down"), "{up_err}");
     }
 
     /// caps() is additive: the pre-existing keys keep their types, and an

@@ -74,8 +74,9 @@ pub const AGENT_GUIDE: &str = r#"webrain — agent decision guide (call this fir
                  log captures every request the app makes; request <id> returns
                  that response body, which is how a JS app with no visible data
                  gets scraped
-  interact       drive the page (action: click|click_coords|type|press|scroll|
-                 nav|tab|select|hover|check|dialog|wait|upload|dismiss_overlays|
+  interact       drive the page (action: click|click_coords|hold|drag|drag_path|
+                 pointer_down|pointer_move|pointer_up|type|press|scroll|nav|
+                 tab|select|hover|check|dialog|wait|upload|dismiss_overlays|
                  add_init_script)
   extract        structured data from the page (mode: schema|regex|jsonld|table|
                  autoschema|bm25)
@@ -1032,16 +1033,16 @@ pub fn list_tools() -> Vec<Value> {
         }),
         json!({
             "name": "interact",
-            "description": "Drive the page. Pick `action` (required): click, click_coords (x,y), hold (x,y,ms: trusted press-and-hold for \"Press & Hold to confirm you are human\" / PerimeterX widgets, crosses cross-origin iframes), drag (x1,y1 → x2,y2 + optional ms hold: trusted slider/drag CAPTCHAs, eased smooth path, crosses cross-origin iframes), drag_path (points[[x,y],...] + optional ms: ONE trusted stroke — press at the first point, paint through all of them, release at the last; for draw-curve CAPTCHAs), type (index,text + optional ms for real per-key typing), press (key or a shortcut like ctrl+a / shift+Tab), scroll (direction, or x,y,delta to wheel the element under a point), nav (back|forward|reload), tab (new|switch|close|list + url/id), select (index,value), hover (index), check (index,checked), dialog (accept|dismiss + prompt_text), wait (ms|selector|text + timeout_ms), frame_box (url_contains + optional selector, page-space iframe box), upload (index,files[]), dismiss_overlays, add_init_script (js). Element indices map to the elements[] from navigate/observe. `click` also takes `selector` — the only path that reaches a widget inside a CLOSED shadow root (pass the root-scoped css_path that observe what=a11y prints).",
+            "description": "Drive the page. Pick `action` (required): click, click_coords (x,y), hold (x,y,ms: trusted press-and-hold for \"Press & Hold to confirm you are human\" / PerimeterX widgets, crosses cross-origin iframes), drag (x1,y1 → x2,y2 + optional ms hold: trusted slider/drag CAPTCHAs, eased smooth path, crosses cross-origin iframes), drag_path (points[[x,y],...] + optional ms: ONE trusted stroke — press at the first point, paint through all of them, release at the last; for draw-curve CAPTCHAs), pointer_down (x,y) / pointer_move (x,y) / pointer_up: trusted left-button holder across calls — pointer_down presses at (x,y), each pointer_move moves with the button still held, pointer_up releases at the last position; screenshot/eval between moves to steer any drag (captcha sliders, Canvas/iframe widgets). Requires one active pointer_down per gesture; do not mix with click/drag/hold. type (index,text + optional ms for real per-key typing), press (key or a shortcut like ctrl+a / shift+Tab), scroll (direction, or x,y,delta to wheel the element under a point), nav (back|forward|reload), tab (new|switch|close|list + url/id), select (index,value), hover (index), check (index,checked), dialog (accept|dismiss + prompt_text), wait (ms|selector|text + timeout_ms), frame_box (url_contains + optional selector, page-space iframe box), upload (index,files[]), dismiss_overlays, add_init_script (js). Element indices map to the elements[] from navigate/observe. `click` also takes `selector` — the only path that reaches a widget inside a CLOSED shadow root (pass the root-scoped css_path that observe what=a11y prints).",
             "inputSchema": {"type": "object", "properties": {
-                "action": {"type": "string", "enum": ["click","click_coords","hold","drag","drag_path","type","press","scroll","nav","tab","select","hover","check","dialog","wait","frame_box","upload","dismiss_overlays","add_init_script"]},
+                "action": {"type": "string", "enum": ["click","click_coords","hold","drag","drag_path","pointer_down","pointer_move","pointer_up","type","press","scroll","nav","tab","select","hover","check","dialog","wait","frame_box","upload","dismiss_overlays","add_init_script"]},
                 "index": {"type": "integer", "description": "Element index from navigate/observe"},
                 "selector": {"type": "string", "description": "click: CSS selector — the one path that reaches inside a CLOSED shadow root (use the root-scoped css_path from observe what=a11y); wait: CSS selector to poll for"},
                 "text": {"type": "string", "description": "type: text to type; wait: text substring to wait for"},
                 "key": {"type": "string", "description": "press: a key or a shortcut — Enter|Tab|Escape|Backspace|Delete|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End|PageUp|PageDown|Space, or a combo like ctrl+a / shift+Tab / meta+v"},
                 "direction": {"type": "string", "enum": ["up","down"], "default": "down", "description": "scroll"},
-                "x": {"type": "number", "description": "click_coords/hold: viewport x; scroll: wheel point x"},
-                "y": {"type": "number", "description": "click_coords/hold: viewport y; scroll: wheel point y"},
+                "x": {"type": "number", "description": "click_coords/hold/pointer_down/pointer_move: viewport x; scroll: wheel point x"},
+                "y": {"type": "number", "description": "click_coords/hold/pointer_down/pointer_move: viewport y; scroll: wheel point y"},
                 "delta": {"type": "number", "description": "scroll: signed wheel delta at (x,y) — negative scrolls up, default ±500"},
                 "x1": {"type": "number", "description": "drag: start x"},
                 "y1": {"type": "number", "description": "drag: start y"},
@@ -2069,6 +2070,9 @@ pub fn map_surface(name: &str, args: &Value) -> Option<(&'static str, Value)> {
                 "hold" => "webrain_hold",
                 "drag" => "webrain_drag",
                 "drag_path" => "webrain_drag",
+                "pointer_down" => "webrain_pointer_down",
+                "pointer_move" => "webrain_pointer_move",
+                "pointer_up" => "webrain_pointer_up",
                 "type" => "webrain_type",
                 "press" => "webrain_press",
                 "scroll" => "webrain_scroll",
@@ -2683,6 +2687,9 @@ pub(crate) fn family_of(name: &str) -> Option<&'static str> {
         | "webrain_click_coords"
         | "webrain_hold"
         | "webrain_drag"
+        | "webrain_pointer_down"
+        | "webrain_pointer_move"
+        | "webrain_pointer_up"
         | "webrain_eval_in_frame"
         | "webrain_scroll"
         | "webrain_get_html" => "page",
@@ -2896,6 +2903,29 @@ async fn call_page(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                 Err(e) => err(e),
             }
         }
+        "webrain_pointer_down" | "webrain_pointer_move" => {
+            let x = args.get("x").and_then(|v| v.as_i64()).unwrap_or(-1);
+            let y = args.get("y").and_then(|v| v.as_i64()).unwrap_or(-1);
+            if x < 0 || y < 0 {
+                return json!({"status": "error", "message": "x and y required"});
+            }
+            let down = name == "webrain_pointer_down";
+            let r = if down {
+                backend.pointer_down(x, y).await
+            } else {
+                backend.pointer_move(x, y).await
+            };
+            match r {
+                Ok(_) => {
+                    json!({"status": "ok", "action": if down { "pointer_down" } else { "pointer_move" }, "x": x, "y": y})
+                }
+                Err(e) => err(e),
+            }
+        }
+        "webrain_pointer_up" => match backend.pointer_up().await {
+            Ok(_) => json!({"status": "ok", "action": "pointer_up", "released": true}),
+            Err(e) => err(e),
+        },
         "webrain_drag" => {
             // drag_path routes here too: points[] = ONE held stroke through all
             // of them (curve/draw CAPTCHAs that reject separate strokes).
@@ -5727,6 +5757,19 @@ mod surface_tests {
         );
         assert_eq!(n, "webrain_frame_box");
         assert_eq!(a["url_contains"], "challenges.cloudflare");
+        for action in ["pointer_down", "pointer_move", "pointer_up"] {
+            let (n, a) = fold(
+                "webrain_interact",
+                json!({"action": action, "x": 10, "y": 20}),
+            );
+            assert_eq!(n, format!("webrain_{action}"));
+            assert!(a.get("action").is_none());
+            assert_eq!(a["x"], 10);
+            assert_eq!(a["y"], 20);
+        }
+        assert_eq!(family_of("webrain_pointer_down"), Some("page"));
+        assert_eq!(family_of("webrain_pointer_move"), Some("page"));
+        assert_eq!(family_of("webrain_pointer_up"), Some("page"));
     }
 
     #[test]

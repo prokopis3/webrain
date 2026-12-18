@@ -622,6 +622,21 @@ pub trait BrowserBackend: Send + Sync {
     async fn hold_at(&self, _x: i64, _y: i64, _ms: u64) -> anyhow::Result<()> {
         anyhow::bail!("hold_at not supported by this backend")
     }
+    /// Trusted pointer-down at (x,y), left button held across calls. Pair with
+    /// `pointer_move` (screenshot/eval between moves) and `pointer_up` to steer
+    /// any drag while keeping the button held. One active gesture per backend.
+    async fn pointer_down(&self, _x: i64, _y: i64) -> anyhow::Result<()> {
+        anyhow::bail!("pointer_down not supported by this backend")
+    }
+    /// Move the already-held pointer to (x,y). Requires a preceding
+    /// `pointer_down`; releases nothing.
+    async fn pointer_move(&self, _x: i64, _y: i64) -> anyhow::Result<()> {
+        anyhow::bail!("pointer_move not supported by this backend")
+    }
+    /// Release the held pointer at its last position. Requires `pointer_down`.
+    async fn pointer_up(&self) -> anyhow::Result<()> {
+        anyhow::bail!("pointer_up not supported by this backend")
+    }
     async fn get_html(&self) -> anyhow::Result<String>;
 
     /// Register a JS init script (agent-browser `--init-script` borrow): runs

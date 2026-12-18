@@ -225,31 +225,56 @@ instruction text** before acting — "Drag the slider to match the curve" is thi
 widget, "Draw the curve in the image" is the path-trace one below. They need
 different actions, and acting on the wrong one silently rolls a new puzzle.
 
-Layout (measured, viewport 929×925): puzzle `canvas` tiles 328×218 at (301,324);
-a 25×36 handle at track y≈579 starting x=303; instruction row below.
+Layout (measured, viewport 1090×925): puzzle `canvas` tiles 328×218 at
+(381,324); handle centre `(canvas.x + 14.5, canvas.y + 255)` = (396,579);
+track reaches `canvas.x + canvas.w - 12.5` = 697. (At 929 wide the same
+offsets give (315,579).) The instruction row is below.
 
 How it actually works — two things move:
 - The **two white end-dots** are painted on the target curve, in the image.
-- The **pale cream band** is your slider curve. It is a fixed shape that
+- The **pale cream/grey band** is your slider curve. It is a fixed shape that
   translates horizontally with the handle, so matching is a single **x-offset**,
   not a traced path.
+- While the pointer is **held down**, the fixed target curve lights up **green**
+  with the two white end-dots; the grey/neutral slider ribbon moves horizontally
+  with the handle. The human check is simply: keep holding, move, screenshot;
+  release when the grey ribbon sits centred over the green curve on both limbs.
 
-Do it fast, in one gesture. The widget expires on wall-clock time, so an
-inspect-release loop longer than a few seconds loses the challenge — that
-failure looks like a *silent new puzzle* (or "Verification failed, please try
-again"), NOT like a wrong position. Distinguish the two before re-tracing.
+Do it fast, in one gesture. The widget expires on wall-clock time: after a
+normal press-and-drag finish quickly (a few seconds). Holding the pointer down
+keeps the edit loop alive, but not indefinitely — a multi-minute hold can fail
+on release even when visually aligned. Failure looks like a *silent new puzzle*
+(or "Verification failed, please try again"), NOT like a wrong position.
 
 Fast procedure:
-1. `webrain_eval` on the canvases: the pale band = `R>150,G>140,B>120,|R-B|<60`
-   per column mean-y; the dark target arc = luminance sum `<175` per column
-   mean-y (the pale band's grey outline is ~450+, so it stays out of the mask).
+1. `webrain_eval` on the canvases: optionally cross-correlate the pale band and
+   target arc column profiles while idle/holding. Treat the thresholds
+   (`R>150,G>140,B>120,|R-B|<60` for pale; luminance sum `<175` for dark) as a
+   starting point only: on real artwork (savanna/cow puzzle) bright backgrounds
+   polluted both masks and the best RMSE was 33–74px, so the computed dx was not
+   trustworthy. Prefer the held visual/green-vs-grey check below when the naive
+   correlation is not clearly sharper than the alternatives.
 2. `interact action=drag x1 y1 x2 y2 ms=…` — press the handle centre
-   (315,579), one straight eased drag to the computed x, release. A straight
-   drag is correct here; do not paint a path.
-3. If you must measure mid-drag (old build without `hold`): press, move, read
-   the canvases, cross-correlate the pale profile against the dark profile for
-   `dx`, move to `x+dx`, release — all inside one connection, released within
-   ~2s of the press.
+   (`(canvas.x+14.5, canvas.y+255)`; 315,579 at 929 wide), one straight eased
+   drag to the computed x, release. A straight drag is correct here; do not
+   paint a path.
+3. **Mid-drag steering — move → screenshot → move → screenshot.** Use the
+   trusted pointer holder across calls on the same attached browser/session:
+   - `interact {"action":"pointer_down","x":X,"y":Y}` — move to the handle and
+     press the left button (raw CDP `Input.dispatchMouseEvent`).
+   - `interact {"action":"pointer_move","x":NEW_X,"y":Y}` — move while keeping
+     the button held; safe to call between screenshots/evals.
+   - `interact {"action":"pointer_up"}` — release at the last position.
+   The three actions work for any drag (slider/canvas/cross-origin iframe),
+   one held gesture per backend. `pointer_move` and `pointer_up` fail unless
+   `pointer_down` is active; finish with `pointer_up` and don't mix with
+   `click`/`drag`/`hold` during the gesture. Keep the gesture short (seconds).
+   Measured on a 1090×925 viewport (Chrome 159, fresh profile): grey ribbon and
+   green target overlapped at handle x≈593; row scans at canvas y=130/150/170
+   put the grey run centre on the green band centre within ~1px. A manual hold
+   released after several minutes failed despite that alignment, so the
+   slider-match release is not yet verified as accepted; the draw variant below
+   did pass end-to-end.
 4. Verify the redirect/backurl and the token, not the button text.
 
 ### Capture rule — the puzzle tile, webp, on disk (default)
@@ -342,6 +367,13 @@ forgeable. A straight two-point `drag` reads as a scribble on a curved guide.
 
 A trail canvas that goes back to 0 opaque pixels is NOT rejection — the widget
 paints, validates, then clears the overlay (step 5 remains the only truth).
+
+Measured pass (2026-12-18, real Chrome/159, fresh profile): MCP
+`interact action=drag_path` with 19 viewport points at `ms=200`, starting on the
+pale cyan/white cap at the top-right and following the C-shaped ribbon to the
+saturated magenta end, redirected to `/s?wd=rust+programming+language&svcp_stk=…`
+with `title: rust programming language_百度搜索`. This 0.24.0 build exposes
+`drag_path`; no external pointer helper is needed for the draw variant.
 
 Measured pass (2026-12-11, real Chrome/158, fresh profile): 2,982 mask px, open
 arc drawn as 19 points at `ms=200`, starting at the white cap → redirected to
