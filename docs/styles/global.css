@@ -531,3 +531,48 @@
 @media (max-width: 640px) {
   .wr-page .wr-hero-visual .wr-earth { transform: scale(0.68); transform-origin: top left; opacity: 0.8; }
 }
+/* ── responsive: stacked hero keeps the Earth in reserved space above the terminal ── */
+@media (max-width: 1024px) {
+  .wr-page .wr-hero-visual { padding-top: 180px; }
+  .wr-page .wr-hero-visual .wr-earth { top: 290px; left: 50%; transform: translateX(-50%); transform-origin: top center; opacity: 0.85; }
+}
+@media (max-width: 640px) {
+  .wr-page .wr-hero-visual { padding-top: 160px; }
+  .wr-page .wr-hero-visual .wr-earth { top: 290px; }
+}
+/* ── pro pass: denser/brighter real Earth, curved spider walks, reel crossfade ── */
+@keyframes wr-reel {
+  0% { opacity: 0; transform: translateY(8px) scale(0.99); }
+  2% { opacity: 1; transform: translateY(0) scale(1); }
+  25% { opacity: 1; transform: translateY(0) scale(1); }
+  27%, 100% { opacity: 0; transform: translateY(-8px) scale(1); }
+}
+.wr-page .wr-earth-dots { fill: #d9f99d; opacity: 0.68; }
+.wr-page .wr-earth-dots-ocean { fill: #7dd3fc; opacity: 0.11; }
+.wr-page .wr-earth-disc { background: radial-gradient(circle at 55% 45%, rgba(125,211,252,0.10), rgba(4,10,18,0.86) 62%, rgba(2,5,10,0.96) 100%); border-color: rgba(163,230,53,0.30); }
+.wr-page .wr-grid-line { stroke: rgba(125,211,252,0.20); }
+.wr-page .wr-grid-mer { stroke: rgba(125,211,252,0.24); }
+.wr-page .wr-netarc { stroke: rgba(195,247,106,0.48); }
+.wr-page .wr-netarc-2 { stroke: rgba(125,211,252,0.42); }
+.wr-page .wr-badge { opacity: 0.95; }
+
+@keyframes wr-scuttle { from { transform: rotate(-3deg) translateY(0); } to { transform: rotate(3deg) translateY(-0.6px); } }
+@keyframes wr-walk {
+  0%, 5% { offset-distance: 0%; }
+  45% { offset-distance: 100%; }
+  50%, 55% { offset-distance: 100%; }
+  95% { offset-distance: 0%; }
+  100% { offset-distance: 0%; }
+}
+.wr-page .wr-spider svg { animation: wr-scuttle 0.52s ease-in-out infinite alternate; transform-origin: 50% 55%; }
+.wr-page .wr-spider-1 { offset-path: path("M 240 -30 C 290 -130 400 -160 490 -110"); animation: wr-walk 28s ease-in-out infinite; animation-delay: -4s; }
+.wr-page .wr-spider-2 { offset-path: path("M 300 -140 C 360 -60 450 -40 540 -70"); animation: wr-walk 34s ease-in-out infinite; animation-delay: -17s; }
+.wr-page .wr-spider-3 { offset-path: path("M 170 -60 C 220 -140 330 -150 420 -90"); animation: wr-walk 30s ease-in-out infinite; animation-delay: -9s; }
+.wr-page .wr-spider-4 { offset-path: path("M 380 -110 C 430 -150 520 -110 570 -50"); animation: wr-walk 26s ease-in-out infinite; animation-delay: -21s; }
+.wr-page .wr-spider-5 { offset-path: path("M 520 30 C 565 55 570 95 582 125"); animation: wr-walk 38s ease-in-out infinite; animation-delay: -6s; }
+.wr-page .wr-spider-6 { offset-path: path("M 200 -110 C 270 -40 380 -20 460 -50"); animation: wr-walk 32s ease-in-out infinite; animation-delay: -25s; }
+.wr-page .wr-spider-7 { offset-path: path("M 320 -20 C 400 5 470 -10 545 -75"); animation: wr-walk 36s ease-in-out infinite; animation-delay: -12s; }
+.wr-page .wr-spider-8 { offset-path: path("M 150 -40 C 190 -120 250 -140 320 -140"); animation: wr-walk 24s ease-in-out infinite; animation-delay: -18s; }
+@media (prefers-reduced-motion: reduce) {
+  .wr-page .wr-spider svg { animation: none; }
+}
