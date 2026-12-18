@@ -208,8 +208,14 @@ fn spawn_and_wait(
     profile_dir: PathBuf,
     name: &str,
 ) -> anyhow::Result<Launched> {
+    // Detach stdio: a warm browser/engine outlives this process, and an
+    // inherited stdout/stderr pipe keeps a piped caller (`| jq`, Node spawn,
+    // CI capture) waiting for EOF long after webrain itself exits.
     let child = std::process::Command::new(bin)
         .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
         .spawn()
         .with_context(|| format!("failed to spawn {name} at {}", bin.display()))?;
     let mut launched = Launched {

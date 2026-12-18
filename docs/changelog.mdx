@@ -13,10 +13,13 @@ All notable changes, in reverse chronological order. The full version lives in
 ### Fixed
 
 - **serp**: Google result cards with opaque `/goto?url=CAES…` links and metadata-only
-  `<cite>` lines (e.g. "1.6K+ likes · 7 years ago") now resolve their 302 `Location` to the
-  real destination instead of being dropped; `webrain serp --engine google` returns results
-  rather than retrying four fresh tabs for ~50 s and returning zero. Unresolvable rows are
-  still dropped, never reported as `google.com`.
+  `<cite>` lines (e.g. "1.6K+ likes · 7 years ago") now resolve in a scratch browser tab
+  (real Chrome runs Google's `/goto` JS challenge; single-target backends fall back to the
+  302 `Location`) instead of being dropped. On the reported query, page 0/1/2 each resolved
+  9/9 organic rows and `--limit 20` returned 20 real Instagram URLs from three pages instead
+  of retrying four fresh tabs for ~50 s and returning zero. Unresolvable rows are still
+  dropped, never reported as `google.com`. A multi-tab Google retry also no longer leaves an
+  extra scratch tab open, and warm browser launches detach the caller's stdio.
 
 ## v0.24.0 - 2026-12-13
 

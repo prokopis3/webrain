@@ -862,12 +862,51 @@ async fn resolve_brave_cloaks<B: BrowserBackend>(backend: &B, rows: &mut Vec<Ser
     renumber(rows);
 }
 
-/// Resolve Google's opaque `/goto?url=CAES…` rows with one HTTP HEAD-like hop
-/// each: the 302 `Location` is the real destination, while the SERP HTML has
-/// no target URL (and newer cards replace the URL-shaped `<cite>` with metadata
-/// such as "1.6K+ likes · 7 years ago"). Rows whose redirect cannot be resolved
-/// are dropped, never reported as google.com results.
-async fn resolve_google_redirects(rows: &mut Vec<SerpResult>, proxy: Option<&str>) {
+/// One opaque Google `/goto?url=CAES…` link → its real destination, in a scratch
+/// tab. Google answers only the first few HTTP requests directly; the rest get a
+/// JS challenge page that navigates after a moment. A real tab executes that
+/// challenge, so it resolves every row — which the plain HTTP hop cannot.
+async fn resolve_google_redirect_in_tab<B: BrowserBackend>(
+    backend: &B,
+    goto: &str,
+) -> Option<String> {
+    let tab = match backend.open_tab(goto).await {
+        Ok(t) => t,
+        Err(e) => {
+            tracing::debug!(error = %e, "serp google redirect: open_tab failed");
+            return None;
+        }
+    };
+    let mut found = None;
+    {
+        // Challenge pages may pause before navigating; a real tab executes the
+        // JS and lands on the target, so allow up to 60s.
+        for _ in 0..600 {
+            if let Ok(v) = backend.eval_tab(&tab, "location.href").await {
+                let u = v.as_str().unwrap_or("");
+                if u.starts_with("http") && !u.contains("google.com/goto") {
+                    found = Some(u.to_string());
+                    break;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+    let _ = backend.close_tab(&tab).await;
+    found
+}
+
+/// Resolve Google's opaque `/goto?url=CAES…` rows (the SERP HTML has no target
+/// URL, and newer cards replace the URL-shaped `<cite>` with metadata such as
+/// "1.6K+ likes · 7 years ago"). On a multi-tab backend each row resolves in its
+/// own tab because real Chrome runs Google's JS challenge; a single-target
+/// backend falls back to the direct 302 `Location` hop. Rows whose redirect
+/// cannot be resolved are dropped, never reported as google.com results.
+async fn resolve_google_redirects<B: BrowserBackend>(
+    backend: &B,
+    rows: &mut Vec<SerpResult>,
+    proxy: Option<&str>,
+) {
     const LANES: usize = 10;
     let targets: Vec<(usize, String)> = rows
         .iter()
@@ -875,29 +914,43 @@ async fn resolve_google_redirects(rows: &mut Vec<SerpResult>, proxy: Option<&str
         .filter(|(_, r)| is_google_opaque_redirect(&r.url))
         .map(|(i, r)| (i, r.url.clone()))
         .collect();
+    let multi = backend.multi_tab();
     for chunk in targets.chunks(LANES) {
         let futs = chunk.iter().map(|(i, target)| {
             let (i, target) = (*i, target.clone());
             let proxy = proxy.map(str::to_string);
             async move {
-                let res = tokio::task::spawn_blocking(move || {
-                    crate::engines::serp_redirect_location(&target, proxy.as_deref())
-                })
-                .await;
-                let target = match res {
-                    Ok(Ok(Some(loc))) => Url::parse("https://www.google.com")
-                        .ok()
-                        .and_then(|base| base.join(&loc).ok())
-                        .map(|u| u.to_string()),
-                    _ => None,
+                let got = if multi {
+                    resolve_google_redirect_in_tab(backend, &target).await
+                } else {
+                    tokio::task::spawn_blocking(move || {
+                        crate::engines::serp_redirect_location(&target, proxy.as_deref())
+                    })
+                    .await
+                    .ok()
+                    .and_then(|r| r.ok())
+                    .flatten()
+                    .and_then(|loc| {
+                        Url::parse("https://www.google.com")
+                            .ok()
+                            .and_then(|base| base.join(&loc).ok())
+                            .map(|u| u.to_string())
+                    })
                 };
-                (i, target)
+                (i, got)
             }
         });
         let got: Vec<(usize, Option<String>)> = futures_util::future::join_all(futs).await;
+        let resolved = got.iter().filter(|(_, t)| t.is_some()).count();
+        tracing::debug!(
+            targets = chunk.len(),
+            resolved,
+            multi,
+            "serp google redirect batch"
+        );
         for (i, target) in got {
             match target {
-                Some(u) if !is_google_opaque_redirect(&u) => {
+                Some(u) if !is_google_opaque_redirect(&u) && !u.contains("google.com") => {
                     rows[i].domain = domain(&u);
                     rows[i].url = u;
                 }
@@ -906,6 +959,7 @@ async fn resolve_google_redirects(rows: &mut Vec<SerpResult>, proxy: Option<&str
         }
     }
     rows.retain(|r| !r.url.is_empty() && !is_google_opaque_redirect(&r.url));
+    tracing::debug!(rows = rows.len(), "serp google redirects");
     renumber(rows);
 }
 
@@ -1790,7 +1844,7 @@ async fn browser_search<B: BrowserBackend>(
             // Google's opaque /goto links and metadata-only cite cards need the
             // redirect resolved before dedupe; otherwise every row is dropped.
             if engine == "google" {
-                resolve_google_redirects(&mut parsed, opts.proxy.as_deref()).await;
+                resolve_google_redirects(backend, &mut parsed, opts.proxy.as_deref()).await;
             }
             // Brave's organic links are cloaked; resolve them before dedupe so
             // rows that share a target collapse and `domain` is the real site.
@@ -1949,7 +2003,7 @@ async fn search_in_tab<B: BrowserBackend>(
             let html = backend.html_tab(tab).await?;
             let mut parsed = parse_results(engine, &html, opts.limit);
             if engine == "google" {
-                resolve_google_redirects(&mut parsed, opts.proxy.as_deref()).await;
+                resolve_google_redirects(backend, &mut parsed, opts.proxy.as_deref()).await;
             }
             if engine == "brave" {
                 resolve_brave_cloaks(backend, &mut parsed).await;
@@ -2649,10 +2703,10 @@ async fn specific_engine<B: BrowserBackend>(
         let attempts = if engine == "bing" { 1 } else { 4 };
         for attempt in 0..attempts {
             // Retry in a FRESH TAB — a failed first attempt can poison the
-            // tab's session state (per-tab JS/history/risk flags). A human
-            // opens a new window/tab after a failed search instead of
-            // re-navigating the same one.
-            if attempt > 0 {
+            // tab's session state (per-tab JS/history/risk flags). A multi-tab
+            // backend already gets a fresh tab inside browser_search_isolated;
+            // opening one here too left orphan tabs on every retry.
+            if attempt > 0 && !b.multi_tab() {
                 if let Ok(id) = b.open_tab("about:blank").await {
                     let _ = b.activate_tab(&id).await;
                 }
