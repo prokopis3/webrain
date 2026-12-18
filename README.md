@@ -64,6 +64,12 @@ webrain doctor           # proves the install end to end
 claude mcp add webrain -- webrain mcp            # stdio; --http 9223 also supported
 ```
 
+Or run the published container (GHCR, linux/amd64 — pulls automatically; pin a tag such as `0.24.3`, or build locally with `docker build -f docker/Dockerfile -t webrain .`):
+
+```bash
+docker run --rm -it ghcr.io/prokopis3/webrain:latest mcp
+```
+
 More paths — Homebrew, Scoop, `cargo install`, manual binary, from source — are in
 [installation](https://docs.webrayn.dev/installation). Node 18+ users will get the same
 SHA-256-verified binary through the `@webrain/cli` npx wrapper — **not published yet**;

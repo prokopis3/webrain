@@ -108,13 +108,13 @@ mode: custom
         </div>
         <div className="wr-cmd">
           <span className="wr-prompt" aria-hidden="true">$</span>
-          <code className="wr-cmd-text" data-cmd-unix="curl -fsSL https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.sh | bash" data-cmd-windows="irm https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.ps1 | iex" data-cmd-agent="Install webrain from https://docs.webrayn.dev/installation, run webrain install once, register webrain mcp as a stdio MCP server, then verify with webrain doctor and call navigate + extract on https://example.com." data-cmd-docker="docker build -f docker/Dockerfile -t webrain . && docker run --rm -it webrain mcp">curl -fsSL https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.sh | bash</code>
+          <code className="wr-cmd-text" data-cmd-unix="curl -fsSL https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.sh | bash" data-cmd-windows="irm https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.ps1 | iex" data-cmd-agent="Install webrain from https://docs.webrayn.dev/installation, run webrain install once, register webrain mcp as a stdio MCP server, then verify with webrain doctor and call navigate + extract on https://example.com." data-cmd-docker="docker run --rm -it ghcr.io/prokopis3/webrain:latest mcp">curl -fsSL https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.sh | bash</code>
           <button type="button" className="wr-copy" aria-label="Copy install command" onClick={(e)=>{const btn=e.currentTarget;const t=btn.closest('.wr-install').querySelector('.wr-cmd-text').textContent;if(navigator.clipboard){navigator.clipboard.writeText(t).then(()=>{btn.textContent='Copied';btn.classList.add('is-copied');setTimeout(()=>{btn.textContent='Copy';btn.classList.remove('is-copied');},1500);});}}}>Copy</button>
         </div>
         <p className="wr-install-note">
           Then <code>webrain doctor</code> proves the install and <code>webrain install</code> fetches Chrome for Testing.
           The <code>@webrain/cli</code> npx wrapper is <a href="/installation-npx">not yet published to npm</a> — see its status page.
-          In Docker the entrypoint is <code>webrain</code>; mount volumes for <code>/root/.config/webrain</code> (vault + profiles) and <code>/root/.cache/webrain</code> (engines) to persist state.
+          The Dockerfile tab pulls the published image <code>ghcr.io/prokopis3/webrain:latest</code> (pin a tag such as <code>0.24.3</code>; linux/amd64) — to build locally instead: <code>docker build -f docker/Dockerfile -t webrain .</code>. The entrypoint is <code>webrain</code>; mount volumes for <code>/root/.config/webrain</code> (vault + profiles) and <code>/root/.cache/webrain</code> (engines) to persist state.
         </p>
       </div>
 
