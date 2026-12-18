@@ -629,3 +629,14 @@
   .wr-page .wr-earth-spin { display: none; }
   .wr-page .wr-earth-still { display: block; }
 }
+/* ── Earth + spiders: fixed mid-left background behind the hero copy ── */
+.wr-page .wr-earth { position: fixed; top: calc(50vh + 80px); left: clamp(-160px, 4vw, 24px); right: auto; width: 560px; height: 560px; z-index: 0; opacity: 0.36; pointer-events: none; transform: none; -webkit-mask-image: none; mask-image: none; }
+.wr-page .wr-earth-disc { position: absolute; left: 110px; top: -330px; }
+@media (max-width: 1024px) {
+  .wr-page .wr-hero-visual { padding-top: 0; }
+  .wr-page .wr-earth { opacity: 0.26; left: -120px; }
+}
+@media (max-width: 640px) {
+  .wr-page .wr-hero-visual { padding-top: 0; }
+  .wr-page .wr-earth { opacity: 0.18; left: -150px; top: calc(50vh + 60px); transform: scale(0.82); transform-origin: top left; }
+}
