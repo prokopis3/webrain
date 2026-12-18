@@ -640,3 +640,6 @@
   .wr-page .wr-hero-visual { padding-top: 0; }
   .wr-page .wr-earth { opacity: 0.18; left: -150px; top: calc(50vh + 60px); transform: scale(0.82); transform-origin: top left; }
 }
+/* eyebrow: Rust + MCP logos only (no text) */
+.wr-page .wr-eyebrow-logos { gap: 10px; padding: 6px 12px; align-items: center; }
+.wr-page .wr-eyebrow-logos img { display: block; width: 22px; height: 22px; object-fit: contain; }
