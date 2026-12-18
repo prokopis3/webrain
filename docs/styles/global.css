@@ -576,3 +576,27 @@
 @media (prefers-reduced-motion: reduce) {
   .wr-page .wr-spider svg { animation: none; }
 }
+/* ── swipeable recorded-run carousel in the hero terminal ── */
+.wr-page .wr-runs { position: relative; z-index: 2; }
+.wr-page .wr-runs .wr-term { position: relative; z-index: 2; }
+.wr-page .wr-run-tabs { display: flex; gap: 4px; padding: 8px 10px; border-bottom: 1px solid var(--wr-border); overflow-x: auto; scrollbar-width: none; background: rgba(255,255,255,0.015); }
+.wr-page .wr-run-tabs::-webkit-scrollbar { display: none; }
+.wr-page .wr-run-tab { flex: none; border: 1px solid transparent; background: transparent; color: var(--wr-dim); font: inherit; font-family: var(--wr-mono); font-size: 10px; letter-spacing: 0.04em; padding: 5px 10px; border-radius: 999px; cursor: pointer; white-space: nowrap; transition: color 0.2s, background 0.2s, border-color 0.2s; }
+.wr-page .wr-run-tab:hover { color: var(--wr-text); }
+.wr-page .wr-run-tab.is-on { color: #0b1006; background: var(--wr-lime); border-color: var(--wr-lime); font-weight: 600; }
+.wr-page .wr-run-tab:focus-visible { outline: 2px solid var(--wr-cyan); outline-offset: 2px; }
+.wr-page .wr-run { display: none; min-height: 352px; }
+.wr-page .wr-run.is-on { display: block; animation: wr-run-in 0.32s ease both; }
+@keyframes wr-run-in { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: none; } }
+.wr-page .wr-run .wr-term-body { min-height: 352px; }
+.wr-page .wr-tok.wr-tbad { color: #fbbf24; }
+.wr-page .wr-tnote { margin-top: 10px; font-size: 10.5px; line-height: 1.5; color: var(--wr-dim); border-left: 2px solid rgba(251,191,36,0.55); padding-left: 8px; }
+@media (max-width: 640px) {
+  .wr-page .wr-run, .wr-page .wr-run .wr-term-body { min-height: 0; }
+  .wr-page .wr-run-tab { padding: 5px 8px; font-size: 9.5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wr-page .wr-run.is-on { animation: none; }
+}
+.wr-page pre.wr-tjson { text-align: left; }
+.wr-page .wr-run .wr-tjson { tab-size: 2; }

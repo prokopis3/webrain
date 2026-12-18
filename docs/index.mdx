@@ -147,30 +147,52 @@ mode: custom
           </g>
         </svg>
       </div>
-      <div className="wr-term">
-        <div className="wr-term-bar">
-          <span className="wr-term-dots" aria-hidden="true"><i /><i /><i /></span>
-          <span className="wr-term-title">webrain — recorded run</span>
-          <span className="wr-term-tag">REAL OUTPUT</span>
-        </div>
-        <div className="wr-term-body">
-          <div className="wr-tline"><span className="wr-tprompt">$</span><span className="wr-tcmd">{`webrain tool navigate '{"url":"https://news.ycombinator.com/"}'`}</span></div>
-          <div className="wr-tline wr-tout"><span className="wr-tok">✓</span><span>loaded · challenge: null</span></div>
-          <pre className="wr-tjson">{`{
-            "url": "https://news.ycombinator.com/",
-            "title": "Hacker News",
-            "challenge": null,
-            "elements": [ … ],
-            "text": "Hacker News new | past | comments …"
-          }`}</pre>
-          <div className="wr-tline"><span className="wr-tprompt">$</span><span className="wr-tcmd">{`webrain tool extract '{"mode":"schema", …}'`}</span></div>
-          <div className="wr-tline wr-tout"><span className="wr-tok">✓</span><span>30 typed rows · zero LLM tokens</span></div>
-          <pre className="wr-tjson">{`{ "rank": "1.", "title": "Stop the STOP CSAM Act", … }
-          { "rank": "2.", "title": "OpenFace — a permanent archive …" }`}</pre>
+      <div className="wr-runs" data-run="0" onTouchStart={(e)=>{e.currentTarget.dataset.x=e.changedTouches[0].clientX}} onTouchEnd={(e)=>{const b=e.currentTarget;const dx=e.changedTouches[0].clientX-Number(b.dataset.x||0);if(Math.abs(dx)<36)return;const n=b.querySelectorAll('.wr-run').length;const i=(Number(b.dataset.run||0)+(dx<0?1:n-1)+n)%n;const s=String(i);b.dataset.run=s;b.querySelectorAll('.wr-run-tab').forEach(t=>{const on=t.dataset.run===s;t.classList.toggle('is-on',on);t.setAttribute('aria-selected',on?'true':'false')});b.querySelectorAll('.wr-run').forEach(x=>x.classList.toggle('is-on',x.dataset.run===s))}}>
+        <div className="wr-term">
+          <div className="wr-term-bar">
+            <span className="wr-term-dots" aria-hidden="true"><i /><i /><i /></span>
+            <span className="wr-term-title">webrain — recorded run</span>
+            <span className="wr-term-tag">REAL OUTPUT</span>
+          </div>
+          <div className="wr-run-tabs" role="tablist" aria-label="Recorded webrain runs" onClick={(e)=>{const t=e.target.closest('.wr-run-tab');if(!t)return;const b=t.closest('.wr-runs');const s=t.dataset.run;b.dataset.run=s;b.querySelectorAll('.wr-run-tab').forEach(x=>{const on=x.dataset.run===s;x.classList.toggle('is-on',on);x.setAttribute('aria-selected',on?'true':'false')});b.querySelectorAll('.wr-run').forEach(x=>x.classList.toggle('is-on',x.dataset.run===s))}}>
+            <button type="button" className="wr-run-tab is-on" role="tab" aria-selected="true" data-run="0">Hacker News</button>
+            <button type="button" className="wr-run-tab" role="tab" aria-selected="false" data-run="1">GitHub Trending</button>
+            <button type="button" className="wr-run-tab" role="tab" aria-selected="false" data-run="2">Wikipedia</button>
+            <button type="button" className="wr-run-tab" role="tab" aria-selected="false" data-run="3">Reddit</button>
+          </div>
+          <div className="wr-run is-on" data-run="0" role="tabpanel">
+            <div className="wr-term-body">
+              <div className="wr-tline"><span className="wr-tprompt">$</span><span className="wr-tcmd">{`webrain tool navigate '{"url":"https://news.ycombinator.com/"}'`}</span></div>
+              <div className="wr-tline wr-tout"><span className="wr-tok">✓</span><span>loaded · challenge: null · 60 elements</span></div>
+              <pre className="wr-tjson">{`{\n  "status": "ok",\n  "url": "https://news.ycombinator.com/",\n  "title": "Hacker News",\n  "challenge": null,\n  "elements": [ … 60 items ],\n  "text": "1. Anna's Archive Torrent Swarm Triage\n           (624 pts, rendx) · 2. Redis Confirms GitHub\n           Breach: Hijacked Accounts Hit Signing Key\n           (47 pts) · 3. New versions of CockroachDB …"\n}`}</pre>
+            </div>
+          </div>
+          <div className="wr-run" data-run="1" role="tabpanel">
+            <div className="wr-term-body">
+              <div className="wr-tline"><span className="wr-tprompt">$</span><span className="wr-tcmd">{`webrain tool extract '{"mode":"schema","base_selector":"article.Box-row", …}' --url https://github.com/trending`}</span></div>
+              <div className="wr-tline wr-tout"><span className="wr-tok">✓</span><span>13 typed rows · zero LLM tokens</span></div>
+              <pre className="wr-tjson">{`{ "repo": "mattpocock / skills",\n  "description": "Skills for Real Engineers. …" }\n{ "repo": "Leonxlnx / cinetic",\n  "description": "Cinematic launch films and motion…" }\n{ "repo": "openai / plugins",\n  "description": "OpenAI Plugins" }`}</pre>
+            </div>
+          </div>
+          <div className="wr-run" data-run="2" role="tabpanel">
+            <div className="wr-term-body">
+              <div className="wr-tline"><span className="wr-tprompt">$</span><span className="wr-tcmd">{`webrain tool navigate '{"url":"https://en.wikipedia.org/wiki/Main_Page"}'`}</span></div>
+              <div className="wr-tline wr-tout"><span className="wr-tok">✓</span><span>loaded · challenge: null · 60 elements</span></div>
+              <pre className="wr-tjson">{`{\n  "status": "ok",\n  "url": "https://en.wikipedia.org/wiki/Main_Page",\n  "title": "Wikipedia, the free encyclopedia",\n  "challenge": null,\n  "elements": [ … 60 items ],\n  "text": "Welcome to Wikipedia… 248,840 active editors\n           · 7,281,229 articles · From today's featured\n           article: For Your Eyes Only …"\n}`}</pre>
+            </div>
+          </div>
+          <div className="wr-run" data-run="3" role="tabpanel">
+            <div className="wr-term-body">
+              <div className="wr-tline"><span className="wr-tprompt">$</span><span className="wr-tcmd">{`webrain tool navigate '{"url":"https://www.reddit.com/r/popular/"}'`}</span></div>
+              <div className="wr-tline wr-tout"><span className="wr-tok wr-tbad">!</span><span>gated · challenge: captcha — not read as content</span></div>
+              <pre className="wr-tjson">{`{\n  "status": "ok",\n  "url": "https://www.reddit.com/r/popular/",\n  "title": "Reddit - Prove your humanity",\n  "challenge": "captcha",\n  "elements": [ … 7 items ],\n  "text": "We're committed to safety and security.\n           But not for bots…"\n}`}</pre>
+              <div className="wr-tnote">A challenge page is reported, never extracted as the target content.</div>
+            </div>
+          </div>
         </div>
       </div>
       <p className="wr-term-cap">
-        Recorded 2026-12-11 · Chrome 158 · output trimmed for space.
+        Recorded 2026-12-18 · Chrome 159 · outputs trimmed, whitespace normalized. Swipe or tap a tab.
         <a href="/guides/agent-decision-guide">The agent decision guide →</a>
       </p>
     </div>
