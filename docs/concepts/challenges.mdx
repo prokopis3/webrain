@@ -93,14 +93,14 @@ driver before it could even read them. Both failure modes are now tool features:
   appears in the page's `Page.getFrameTree`, so the old lookup returned `null` for
   a frame that was right there. It now falls back to `Target.getTargets` plus a
   flattened `Target.attachToTarget`, and `pick:"largest"` (the default) chooses
-  the challenge (~520×570) over the checkbox (~302×76) — `webrain-mcp/src/tools.rs:927`.
+  the challenge (~520×570) over the checkbox (~302×76) — `webrain-mcp/src/tools.rs:971`.
   On the re-run the widget DOM came back in **one call** (735 nodes) instead of a
   hand-written WebSocket driver.
 - **Motion puzzles had no time series.** "Click the place where the dots are
   coming from" is unanswerable from a single screenshot. `observe`
   `what=pixel` takes `frames` + `gap_ms` and `clip`/`clip_space` and writes
   `frame_NN_tile_000.png` — three frames at 420 ms in one call
-  (`webrain-mcp/src/tools.rs:964-967`).
+  (`webrain-mcp/src/tools.rs:1008-1010`).
 
 The same flow then solved a grid-pattern drag puzzle with
 `interact` `drag` → Verify and returned a **2,494-character
@@ -124,7 +124,7 @@ webrain setcookies tmp/google_consent_cookies.json --port 9222
 
 ## Cross-browser cookie transfer
 
-Log in once in **real Chrome** (Turnstile/Cloudflare auto-solve), export, and
+Log in once in **real Chrome** (native login flow: best-effort Cloudflare wait + one widget claim — not an auto-solve), export, and
 replay into the batch browser:
 
 1. `session(op=cookies)` / `webrain cookies --port 9222 --out` — export

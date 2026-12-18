@@ -9,23 +9,23 @@ All 19 tools are discovered dynamically — `guide` lists them for the
 LLM. The surface is **intent-based** (firecrawl-style): each tool has a `what`
 / `action` / `op` / `mode` selector that routes to the legacy capability via
 `map_surface()`. This page is the authoritative reference; descriptions match
-`webrain-mcp/src/tools.rs`. Eleven page tools declare an optional `session_id`
-(`navigate`, `observe`, `interact`, `eval`, `eval_in_frame`, `extract`, `vision`,
-`pdf`, `crawl`, `search`, `serp`) that routes the call to a
-`webrain_open_session` pool. The browserless tools do not declare it, and
+`webrain-mcp/src/tools.rs`. Twelve page tools declare an optional `session_id`
+(`navigate`, `observe`, `network`, `interact`, `eval`, `eval_in_frame`, `extract`,
+`vision`, `pdf`, `crawl`, `search`, `serp`) that routes the call to a
+`session(op=open)` pool. The browserless tools do not declare it, and
 `batch` spreads across browsers with `cdp_urls` instead.
 
 Tool names carry **no `webrain_` prefix**: the MCP server advertises
 `navigate`, `observe`, `extract`, `batch`, … and the CLI takes the same bare
-names (`webrain tool navigate`). The old prefixed spelling (`webrain_navigate`)
+names (`webrain tool navigate`). The old prefixed spelling (`interact(action=nav)igate`)
 is still accepted by the dispatcher, so older prompts and saved clients keep
 working. From a terminal, `webrain tool <name> --help` prints the tool's
 arguments and copyable examples — see [CLI Reference](/reference/cli#webrain-tool-from-a-terminal).
 
-> The accordions below document the **legacy one-action tool names** (e.g.
-> `webrain_click`, `webrain_snapshot`) that still dispatch — they are the
-> executors `map_surface()` routes the consolidated selectors to, so they
-> remain the precise reference for each capability.
+> The accordions below document each capability under the consolidated tool and
+> selector that dispatches to it. The old prefixed legacy names (e.g.
+> `webrain_click`, `webrain_snapshot`) still dispatch through `map_surface()`,
+> but the current bare names and selectors are the reference to use.
 
 ## Tool-to-code map
 
@@ -120,11 +120,11 @@ The reply also carries `caps()`: `engine`, `version`, and tri-state `layout`, `s
 Optional request-quality params: `disable_resources` (block fonts/images/media), `network_idle`, `wait_selector` + `wait_selector_state`, `css_selector` (narrow returned text), `block_trackers`. `extra_headers` (object) and its `referer` shortcut are sent with `Network.setExtraHTTPHeaders` before every navigation, merged with the browser's own set — and cleared between pages, because CDP keeps them sticky per session, so one page's `Referer` cannot follow you to the next. Names or values containing CR/LF, a colon or spaces are dropped rather than forwarded.
 </Accordion>
 
-<Accordion title="webrain_snapshot">
+<Accordion title="observe(what=state)">
 Re-capture current page state WITHOUT navigating. D1 DOM-fingerprint skip: returns the cached state unchanged when the page hasn't mutated, saving tokens.
 </Accordion>
 
-<Accordion title="webrain_eval">
+<Accordion title="eval">
 Run arbitrary JavaScript in the current page and return the JSON result. Use for precise structured extraction (e.g. product schemas).
 
 ```json
@@ -132,25 +132,25 @@ Run arbitrary JavaScript in the current page and return the JSON result. Use for
 ```
 </Accordion>
 
-<Accordion title="webrain_page_info">
+<Accordion title="observe(what=page_info)">
 Just-in-time page context: viewport/page size, scroll position, pixels/pages above & below, position %. Tells you when to scroll before interacting. No DOM dump.
 </Accordion>
 
-<Accordion title="webrain_a11y">
-Accessibility-tree snapshot: `[{role, name, value, css_path}]`. Read-only — understand structure, then interact via `navigate`/`webrain_snapshot` element indices. Filters: `role`, `filter` (substring on name OR value OR css_path), `max_nodes`.
+<Accordion title="observe(what=a11y)">
+Accessibility-tree snapshot: `[{role, name, value, css_path}]`. Read-only — understand structure, then interact via `navigate`/`observe(what=state)` element indices. Filters: `role`, `filter` (substring on name OR value OR css_path), `max_nodes`.
 
 ARIA cheat-sheet: combobox (dropdown), option (menu item), tab, radio (segmented control), textbox, button. If `role=<x>` returns `[]`, drop the role filter and `filter` on the label text.
 </Accordion>
 
-<Accordion title="webrain_semantic_tree">
+<Accordion title="observe(what=semantic)">
 Semantic-tree text snapshot of the current page: `role "name"` lines for the LLM, plus the raw AX JSON.
 </Accordion>
 
-<Accordion title="webrain_get_html">
-**LAST RESORT** — full raw HTML (token-heavy, unreadable). Never use for page text: `webrain_snapshot`/`clean`/`eval`/`extract_json` return text/structure cheaper. Only when the task explicitly asks for HTML markup.
+<Accordion title="observe(what=html)">
+**LAST RESORT** — full raw HTML (token-heavy, unreadable). Never use for page text: `observe(what=state)`/`clean`/`eval`/`extract_json` return text/structure cheaper. Only when the task explicitly asks for HTML markup.
 </Accordion>
 
-<Accordion title="webrain_console">
+<Accordion title="observe(what=console)">
 Return captured page errors/warnings (uncaught errors + unhandled rejections) since the last call. Injects a listener on first call.
 </Accordion>
 
@@ -196,7 +196,7 @@ An empty log is reported with a `note` saying the page may have made no requests
 the engine may not emit Network events, because a bare `total: 0` reads as the wrong one.
 </Accordion>
 
-<Accordion title="webrain_screenshot">
+<Accordion title="observe(what=screenshot)">
 Take a screenshot of the current page. `full_page` captures the full scrollable page.
 
 `format`: `png` (default) | `jpeg` | `webp` | `avif`, plus `quality` (1-100,
@@ -238,8 +238,8 @@ base64 string. The same bytes are written to `dir` and the `path` is returned.
 </Note>
 </Accordion>
 
-<Accordion title="webrain_annotate">
-Annotated viewport screenshot: overlays numbered red boxes on interactive elements and returns a legend `[{n, index, tag, text}]`. The `index` maps to `webrain_click`/`webrain_type` indices. Built for vision models — read the labels, then click by index. Removes the overlay after capture.
+<Accordion title="observe(what=annotate)">
+Annotated viewport screenshot: overlays numbered red boxes on interactive elements and returns a legend `[{n, index, tag, text}]`. The `index` maps to `interact(action=click)`/`interact(action=type)` indices. Built for vision models — read the labels, then click by index. Removes the overlay after capture.
 </Accordion>
 
 </AccordionGroup>
@@ -248,7 +248,7 @@ Annotated viewport screenshot: overlays numbered red boxes on interactive elemen
 
 <AccordionGroup>
 
-<Accordion title="webrain_click">
+<Accordion title="interact(action=click)">
 Click an interactive element by its index (from `navigate` elements list).
 
 ```json
@@ -256,7 +256,7 @@ Click an interactive element by its index (from `navigate` elements list).
 ```
 </Accordion>
 
-<Accordion title="webrain_type">
+<Accordion title="interact(action=type)">
 Type text into an input element by its index.
 
 ```json
@@ -270,8 +270,8 @@ flag as non-human — `{"index": 5, "text": "hello", "ms": 60}` produces 5
 keydowns.
 </Accordion>
 
-<Accordion title="webrain_press">
-Press a key in the focused element. Use after `webrain_type` to submit forms.
+<Accordion title="interact(action=press)">
+Press a key in the focused element. Use after `interact(action=type)` to submit forms.
 
 Keys: `Enter` `Tab` `Escape` `Backspace` `Delete` `Space` `ArrowUp/Down/Left/Right`
 `Home` `End` `PageUp` `PageDown` `Insert`.
@@ -284,7 +284,7 @@ and what clears a prefilled captcha field or tabs through an audio challenge.
 not submit.
 </Accordion>
 
-<Accordion title="webrain_scroll">
+<Accordion title="interact(action=scroll)">
 Scroll the page up or down. `direction`: `up` | `down`.
 
 With `x`, `y` and an optional `delta` it wheels **the element under that point**
@@ -296,53 +296,53 @@ scrollable side panel. `delta` is signed (negative scrolls up); default ±500.
 ```
 </Accordion>
 
-<Accordion title="webrain_nav">
+<Accordion title="interact(action=nav)">
 Browser navigation: go `back`, `forward`, or `reload`.
 </Accordion>
 
-<Accordion title="webrain_tab">
+<Accordion title="interact(action=tab)">
 Manage browser tabs. `new` (url, returns id, becomes active) | `switch` (id) | `close` (id) | `list`.
 </Accordion>
 
-<Accordion title="webrain_dismiss_overlays">
+<Accordion title="interact(action=dismiss_overlays)">
 Remove visible fixed/sticky overlays (cookie banners, popups, modals) that block interaction.
 </Accordion>
 
-<Accordion title="webrain_select">
+<Accordion title="interact(action=select)">
 Select an option in a native `<select>` dropdown by index: matches by option value OR visible text, fires a real change event. No-match errors and lists the available options so the LLM self-corrects.
 </Accordion>
 
-<Accordion title="webrain_hover">
+<Accordion title="interact(action=hover)">
 Hover an element by index via trusted CDP `mouseMoved`. Triggers CSS `:hover` menus, tooltips, and lazy hover-reveal content.
 </Accordion>
 
-<Accordion title="webrain_check">
+<Accordion title="interact(action=check)">
 Set a checkbox/radio to a state by index: trusted click, verifies, falls back to JS label-retarget. Returns the ACTUAL checked state so the LLM can verify.
 </Accordion>
 
-<Accordion title="webrain_dialog">
+<Accordion title="interact(action=dialog)">
 Resolve a pending JavaScript dialog (`alert`/`confirm`/`prompt`). A sync `alert()` pauses the page — every click/eval hangs until this resolves it. `action`: `accept` | `dismiss` (optional `prompt_text`). Works even while the renderer is paused.
 </Accordion>
 
-<Accordion title="webrain_wait">
+<Accordion title="interact(action=wait)">
 Standalone wait after an action: wait a fixed `ms`, or poll until a `selector` or visible-`text` substring appears (default timeout 15s). `navigate` already waits internally — this is for click→AJAX→render steps. Returns `satisfied: bool`.
 </Accordion>
 
-<Accordion title="webrain_upload">
+<Accordion title="interact(action=upload)">
 Upload files to a file input by index via CDP `DOM.setFileInputFiles`. Index must be an `<input type=file>`.
 </Accordion>
 
-<Accordion title="webrain_click_coords">
-Trusted click at raw viewport coordinates. For cross-origin iframe content and reCAPTCHA checkboxes where JS clicks only focus the element. Get coords from a screenshot or `webrain_page_info`.
+<Accordion title="interact(action=click_coords)">
+Trusted click at raw viewport coordinates. For cross-origin iframe content and reCAPTCHA checkboxes where JS clicks only focus the element. Get coords from a screenshot or `observe(what=page_info)`.
 </Accordion>
 
-<Accordion title="webrain_drag">
+<Accordion title="interact(action=drag)">
 Trusted drag across viewport coordinates (`x1,y1` → `x2,y2`): approach the handle,
 press, dwell, trace an eased path with the button held, settle on the target,
 release — all via CDP Input events. Built for slider/drag CAPTCHAs ("slide to
 unlock", GeeTest, DataDome, AWS WAF) and it works across cross-origin iframes
 where synthetic JS events are ignored. Get coords from a screenshot
-(`observe what=screenshot`) or `webrain_page_info`.
+(`observe what=screenshot`) or `observe(what=page_info)`.
 
 `ms` sets how long the handle is held **before** the movement starts (default
 150). A zero-length drag (`x1==x2`, `y1==y2`) with `ms` is therefore a
@@ -357,7 +357,7 @@ between. This is what "draw the curve" / path-trace CAPTCHAs need (Baidu
 Read the path from one screenshot first.
 </Accordion>
 
-<Accordion title="webrain_frame_box">
+<Accordion title="interact(action=frame_box)">
 Resolve an iframe to its page-space `{x,y,width,height}` box, then click it with
 ordinary `click_coords`. The lookup uses the same pierced `resolve_css_node` path
 as click/upload, so it also reaches a CAPTCHA widget inside a closed shadow root
@@ -365,7 +365,7 @@ or a cross-origin OOPIF (verified on a Cloudflare Turnstile frame: 300×65 box).
 `frame_box` returns geometry, not a challenge verdict.
 </Accordion>
 
-<Accordion title="webrain_hold">
+<Accordion title="interact(action=hold)">
 Trusted press-and-hold at `(x, y)` for `ms`, then release — for "Press & Hold to
 confirm you are a human" widgets (PerimeterX/HUMAN). Those only fire after a
 multi-second mousedown, so a click or a short drag never registers. Default 6 s.
@@ -374,7 +374,7 @@ multi-second mousedown, so a click or a short drag never registers. Default 6 s.
 `drag` (`x1==x2`, `y1==y2`, `ms`).
 </Accordion>
 
-<Accordion title="webrain_pointer_down / pointer_move / pointer_up">
+<Accordion title="interact(action=pointer_down|pointer_move|pointer_up)">
 Trusted left-button holder across separate calls, for manual mid-drag steering
 (sliders, canvas widgets, CAPTCHAs). `interact {"action":"pointer_down","x":X,"y":Y}`
 moves to `(X,Y)` and presses; `interact {"action":"pointer_move","x":NEW_X,"y":Y}`
@@ -385,7 +385,7 @@ iframes. One held gesture per backend: `pointer_move`/`pointer_up` require an
 active `pointer_down`, and don't mix the gesture with click/drag/hold.
 </Accordion>
 
-<Accordion title="webrain_add_init_script">
+<Accordion title="interact(action=add_init_script)">
 Register a JS init script that runs before EVERY future navigation (`Page.addScriptToEvaluateOnNewDocument`). Use for closed-shadow-root piercing, API stubs, or route/UA overrides. Accumulates for the session.
 </Accordion>
 
@@ -395,11 +395,11 @@ Register a JS init script that runs before EVERY future navigation (`Page.addScr
 
 <AccordionGroup>
 
-<Accordion title="webrain_autoschema">
-Detect repeated container patterns on the page. Returns candidate base-selectors with occurrence counts for building a `webrain_extract_json` schema. Zero LLM. `min_occurrences` (default 3).
+<Accordion title="extract(mode=autoschema)">
+Detect repeated container patterns on the page. Returns candidate base-selectors with occurrence counts for building a `extract(mode=schema)` schema. Zero LLM. `min_occurrences` (default 3).
 </Accordion>
 
-<Accordion title="webrain_extract_json">
+<Accordion title="extract(mode=schema)">
 CSS-schema extraction: build a JSON array from a base selector + field selectors. Zero-LLM structured extraction.
 
 ```json
@@ -413,19 +413,19 @@ CSS-schema extraction: build a JSON array from a base selector + field selectors
 `type`: text | attr | html | xpath. `adaptive: true` auto-relocates the container when the base selector matches nothing (site redesigned).
 </Accordion>
 
-<Accordion title="webrain_extract_regex">
+<Accordion title="extract(mode=regex)">
 Regex pattern extraction over the current page: built-ins email/url/phone/price/date/time/ip/uuid + custom `[{label, re}]`. Scans page HTML (catches href/mailto).
 </Accordion>
 
-<Accordion title="webrain_table">
+<Accordion title="extract(mode=table)">
 Extract all HTML tables on the current page to JSON. Returns arrays of `{header: cell}` row objects per `<table>`. The header is the `<thead>` rows, or the first `<th>` row when there is no `<thead>`; `colspan`/`rowspan` are laid out into a real grid (a spanning body cell repeats into the rows/columns it covers) and a multi-row header flattens to `Parent / Child` (e.g. `Price / USD`). Tables without a header return row arrays keyed `column_1…`. Zero LLM.
 </Accordion>
 
-<Accordion title="webrain_get_jsonld">
+<Accordion title="extract(mode=jsonld)">
 Extract JSON-LD / microdata from the current page. Returns parsed `<script type="application/ld+json">` blocks plus schema.org microdata (`[itemscope]`/`[itemprop]`) walked into the same shape. Zero LLM, zero cost.
 </Accordion>
 
-<Accordion title="webrain_bm25">
+<Accordion title="extract(mode=bm25)">
 BM25 relevance filter: score a list of text items against a query, keep the top-k. Zero LLM. Use after extraction to keep only relevant results.
 
 ```json
@@ -433,15 +433,15 @@ BM25 relevance filter: score a list of text items against a query, keep the top-
 ```
 </Accordion>
 
-<Accordion title="webrain_clean">
+<Accordion title="observe(what=clean)">
 Clean page text: strip nav/footer/script/style/iframe, exclude social/ads links, filter by word length. Returns clean text blob (max 8KB). In-page JS, zero-LLM.
 </Accordion>
 
-<Accordion title="webrain_fit">
+<Accordion title="observe(what=fit)">
 Prune the current page to its dense content (crawl4ai PruningContentFilter): strips nav/footer/aside/form/header boilerplate and returns the meaty text, scored by text-vs-link density + tag importance. Use instead of raw innerText — fewer tokens, denser signal.
 </Accordion>
 
-<Accordion title="webrain_flatten">
+<Accordion title="observe(what=flatten)">
 Full composed page text including Shadow DOM (crawl4ai flatten_shadow_dom). Web-component sites (Lit/Stencil/Shoelace) render content in shadow roots that `querySelectorAll`/`innerText` miss. Resolves slots, recurses open shadow roots. Use when a page looks empty.
 </Accordion>
 
@@ -490,7 +490,7 @@ Every reply ends with `stats`, and the concurrency numbers are **measured, not a
 A browser that refuses new targets is **not** an error: `batch` attaches the page that browser already has and runs the queue there, so `single_target: true, effective_concurrency: 1` with `ok: total` is a pass (guest Chrome measured 8 URLs in 5.65 s vs 1.46 s on a real Chrome with `concurrency: 4`). Guest Chrome is for SERP + CAPTCHA, not batch — see the [agent decision guide](../guides/agent-decision-guide.mdx).
 </Accordion>
 
-<Accordion title="webrain_spider">
+<Accordion title="crawl(mode=spider)">
 Crawl a website from a seed URL (BFS / DFS / BestFirst). `allow`/`deny` URL-regex filters, `retry`, `delay_ms`, `autothrottle` (adaptive backoff), `crawldir` checkpoint/resume (persists `{queue, seen, results}` atomically; resume returns prior + new, never re-fetches; `max_pages` counts the whole crawldir), `concurrency` (parallel tabs on Chrome/obscura, default 4), `crawl_timeout_secs`. The frontier dedupes on path + sorted query params with the anchor fragment ignored and tracking parameters (`utm_*`, `fbclid`, `gclid`, …) stripped, so `?b=2&a=1#top` and `?a=1&b=2` are crawled once; a `#/` hash route is kept (it is a real page) and output URLs keep their original form. `dedupe_pages` (off by default) keeps the first page per visible-text hash and reports `duplicates` — it removes rows, so leave it off when every facet row matters. The politeness gate is per host, so two domains each get their own `delay_ms`.
 
 Two link-discovery fast paths: `http_only:true` fetches each page with the pooled HTTP agent and parses `<a>/<area>` with `scraper` — no tab, no JS, no settle, and **no CDP connection at all** (it runs on a machine with no browser; `mode=sitemap` is browserless too). Use it for static sites and browserless link audits. `seed_from_sitemap:true` seeds the frontier from robots.txt/sitemap.xml (child sitemaps fetched in parallel; a docs subpath falls back to the origin's robots/sitemap) before BFS, so a site with a sitemap does not have to rediscover its own pages. `no_content:true` skips text extraction and returns links only. `render_if_needed:true` fetches every page over HTTP and renders only the bodies that are JS shells. Use the browser path (omit `http_only`) for JS-rendered pages; both paths use the shared `PAGE_LINKS_JS` extractor (resolved, deduped http(s) `<a>/<area>`, external links kept for the domain filters).
@@ -502,22 +502,22 @@ The politeness knobs are per **origin**, not per crawl. `respect_robots:true` fe
 A fetched URL is routed by its `Content-Type` before any HTML parsing: `text/html`/XHTML parse normally, `application/pdf` goes through the PDF text layer (a PDF with no text layer is recorded as an error, not as mojibake), `text/*` and JSON/XML/feeds are kept as text with no links, and any other binary is recorded as `error: "skipped: content-type …"`. `<meta charset>` is a decode fallback after the transport charset. A `rel=canonical` target is queued once and counted in `stats.canonicalized`; a page that answers `meta robots noindex` is still fetched for its links but counted in `stats.noindex` instead of being promoted as a result.
 </Accordion>
 
-<Accordion title="webrain_sitemap">
+<Accordion title="crawl(mode=sitemap)">
 Discover crawlable URLs from a site's sitemap. Follows robots.txt `Sitemap:` → index → leaf sitemaps → every `<loc>`. Pure HTTP, no browser. Child sitemaps are fetched in small parallel batches, and when `url` is a docs subpath the walk falls back to the origin's robots.txt/sitemap.xml. Returns `{urls, count, sources}`.
 </Accordion>
 
-<Accordion title="webrain_scan">
+<Accordion title="crawl(mode=scan)">
 Auto-scroll the page to trigger infinite-scroll / load-more content. Returns `{scrolls, height}`. Run before extraction on SPA feeds.
 </Accordion>
 
-<Accordion title="webrain_validate_urls">
+<Accordion title="crawl(mode=validate)">
 Validate a list of URLs — alive vs dead. HEAD first, GET fallback. Each row is
 `{url, alive, status}`: 404/5xx/transport failures are dead, while 401/403/429 stay
 `alive:true` with their status (auth-gated, blocked or throttled is not gone), so a
 rate limiter cannot make a validate pass delete real pages.
 </Accordion>
 
-<Accordion title="webrain_fetch_http">
+<Accordion title="scrape">
 No-browser HTTP fetch: GET a URL, return `{url, status, text}`. No browser process, no render, no JS, zero memory — but no JS/SPA/auth. Use for static pages.
 </Accordion>
 
@@ -581,7 +581,7 @@ Also on the CLI: `webrain serp "query" [--engine …] [--limit N] [--page N] [--
 
 An explicit `proxy` always wins over `WEBRAIN_PROXIES`; the pool is only the fallback, and it is **process-global** — never share it between tenants. A browser tab's exit is fixed when its browser or context is created, so "change proxy on a live browser" means re-opening the `session_id` with a different `proxy` (new context + tab, same Chrome process) — not mutating the existing one. A new context is a **fresh profile**: `keep_identity:true` copies cookies only, so an SPA that keeps its token in localStorage/IndexedDB still logs out. Where an IP change is a fraud signal (banks, Google, Stripe), pin one exit per profile and relaunch with the same `<service>/<profile>` — the on-disk profile keeps the identity, and `--proxy-server` is the guaranteed path on every engine.
 
-**Real-browser fan-out: rotate lanes, not requests.** A browser's document, XHR, WebSocket, fonts, and images share one network stack, so there is no per-request proxy switch inside a page. Launch one browser process per exit (Chrome `--proxy-server`, obscura `WEBRAIN_OBSCURA_PROXY`, Lightpanda `WEBRAIN_LIGHTPANDA_PROXY`) and pass those endpoints to `batch` as `cdp_urls`: `url[i]` goes to backend `i % n`, so different URLs use different exits. `webrain proxy-lanes` prints that plan from `WEBRAIN_PROXIES` without launching anything. Repeating the same endpoint adds connections to one browser, **not** another IP. Tabs on one backend share its proxy, cookies, and profile, so use `per_backend_concurrency:1` for identity-bound lanes and group a domain's URLs onto one lane rather than blindly round-robining them. The HTTP pool's dead-exit cooldown does not apply to browser processes; retire a lane on 407/reset/repeated connect errors, not on a target 403 alone. Lightpanda's upstream `--http-proxy` is supported (optional `WEBRAIN_LIGHTPANDA_PROXY_BEARER_TOKEN`); if the proxy flag is refused, launch fails rather than falling back to a direct connection. Full recipe and anti-patterns: [`skills/webrain/references/proxies.md`](../../skills/webrain/references/proxies.md).
+**Real-browser fan-out: rotate lanes, not requests.** A browser's document, XHR, WebSocket, fonts, and images share one network stack, so there is no per-request proxy switch inside a page. Launch one browser process per exit (Chrome `--proxy-server`, obscura `WEBRAIN_OBSCURA_PROXY`, Lightpanda `WEBRAIN_LIGHTPANDA_PROXY`) and pass those endpoints to `batch` as `cdp_urls`: `url[i]` goes to backend `i % n`, so different URLs use different exits. `webrain proxy-lanes` prints that plan from `WEBRAIN_PROXIES` without launching anything. Repeating the same endpoint adds connections to one browser, **not** another IP. Tabs on one backend share its proxy, cookies, and profile, so use `per_backend_concurrency:1` for identity-bound lanes and group a domain's URLs onto one lane rather than blindly round-robining them. The HTTP pool's dead-exit cooldown does not apply to browser processes; retire a lane on 407/reset/repeated connect errors, not on a target 403 alone. Lightpanda's upstream `--http-proxy` is supported (optional `WEBRAIN_LIGHTPANDA_PROXY_BEARER_TOKEN`); if the proxy flag is refused, launch fails rather than falling back to a direct connection. Full recipe and anti-patterns: [`skills/webrain/references/proxies.md`](https://github.com/prokopis3/webrain/blob/main/skills/webrain/references/proxies.md).
 
 **Default (google) = warm persistent profile + session** — the real bypass path (see `skills/webrain/references/challenges.md`): the auto-launched Chrome stays alive on `9222` between runs, accumulating consent/session cookies until it becomes a *trusted* Google profile. `--fresh` opts OUT of the warm session: it always launches a **brand-new profile + cookies** on a free port, so the consent modal always renders and is always dismissed before the humanized flow — use it when you want deterministic consent (e.g. a suspect/stale profile). `--hold` keeps the launched Chrome open after the search so you can watch it (press Enter to close). `--pipe` (with `--fresh`) launches that Chrome via `--remote-debugging-pipe` (NO open debugging port — the open port is the automation fingerprint Google walls on `/sorry`; note Chrome's pipe CDP is broken on Windows, works on Linux/macOS). `--stealth` opts IN to the launch-flag stealth (`--disable-blink-features=AutomationControlled`); the default is a plain launch + CDP-level masking (patchright/browsemind's recommended combo). All google human-like actions are trusted CDP input (`Input.dispatchMouseEvent`/`Input.dispatchKeyEvent`), never JS-driven.
 </Accordion>
@@ -592,15 +592,15 @@ An explicit `proxy` always wins over `WEBRAIN_PROXIES`; the pool is only the fal
 
 <AccordionGroup>
 
-<Accordion title="webrain_pixel">
+<Accordion title="observe(what=pixel)">
 PixelRAG-style tile capture: split the current page into a grid of screenshot tiles (base64 PNGs) so a vision model can read regions — tables/charts/layout survive. `tile_width`/`tile_height` (800), `max_tiles` (16).
 </Accordion>
 
-<Accordion title="webrain_vision_index">
+<Accordion title="vision(op=index)">
 Capture the current page as vision tiles, embed each via `EMBED_URL` (OpenAI-compatible `/embeddings`), and add to a cosine index persisted to `vision/{tag}.jsonl`. With the bundled local vision model (`webrain install vision`), the response also includes `vision` — a Qwen3-VL-2B page caption via llama-server (real understanding).
 </Accordion>
 
-<Accordion title="webrain_vision_retrieve">
+<Accordion title="vision(op=retrieve)">
 Embed a text query and return the cosine top-k stored tile ids from a vision index — semantic page retrieval. `tag`, `query`, `k` (5).
 </Accordion>
 
@@ -613,7 +613,7 @@ Screenshot a viewport / clip region and ask a vision LLM an arbitrary prompt (ca
 </Accordion>
 
 <Accordion title="eval_in_frame">
-Run JS inside a specific cross-origin iframe (matched by `url_contains` src substring) via a CDP **isolated world** — the only way to read exact geometry inside reCAPTCHA/hCaptcha/Turnstile/2captcha challenge frames (grid tile rects, verify button, shared sprite data-URLs) that `webrain_eval` cannot reach. Returns the expression's JSON value (string results need parsing). Same-origin iframes can be reached with plain `webrain_eval` via `contentDocument`. See `workflows/captcha-solve.md` for the exact puzzle-geometry expressions.
+Run JS inside a specific cross-origin iframe (matched by `url_contains` src substring) via a CDP **isolated world** — the only way to read exact geometry inside reCAPTCHA/hCaptcha/Turnstile/2captcha challenge frames (grid tile rects, verify button, shared sprite data-URLs) that `eval` cannot reach. Returns the expression's JSON value (string results need parsing). Same-origin iframes can be reached with plain `eval` via `contentDocument`. See `workflows/captcha-solve.md` for the exact puzzle-geometry expressions.
 </Accordion>
 
 <Accordion title="watch">
@@ -627,19 +627,19 @@ Watch any video (URL or local file): timestamped transcript (yt-dlp captions →
 <AccordionGroup>
 
 <Accordion title="pdf">
-Save the current page as PDF (base64-encoded).
+PDF work — `op` is required: `page` saves the current page as base64 PDF, `extract` converts a PDF to Markdown, `render` renders pages to PNG tiles (pdfium feature), and `images` extracts embedded figures.
 </Accordion>
 
-<Accordion title="webrain_pdf_extract">
+<Accordion title="pdf(op=extract)">
 Convert a PDF to Markdown (pure Rust on lopdf). Returns page count, `pdf_type` (TextBased/Scanned/Mixed), confidence, layout (`is_complex`, pages with tables/columns), full `markdown`, and per-page `texts`. Proper ToUnicode CMap decoding fixes LaTeX/CID-font PDFs. Single `path` or batch `paths`.
 </Accordion>
 
-<Accordion title="webrain_pdf_render">
+<Accordion title="pdf(op=render)">
 Render PDF pages as base64 PNGs — the vision-model alternative to text extraction (bypasses font encoding issues). Optional `tile_size` splits each page into square tiles; every entry carries `page`, `x`, `y`, `w`, `h`. **Requires a `--features pdfium` build** *and* `pdfium.dll` / `libpdfium.so` on `PATH`. Prebuilt binaries ship without pdfium, so `op=render` errors there — use `op=extract` for text and tables, `op=images` for embedded figures, or open the PDF in Chrome and `observe` `what=screenshot` for a raster.
 </Accordion>
 
-<Accordion title="webrain_pdf_images">
-Extract embedded images/figures from a PDF as base64 PNGs — zero system deps. Handles DCTDecode (JPEG) and FlateDecode. Skips JPEG2000/CCITT/JBIG2 (use `webrain_pdf_render` for those). Works in the default build.
+<Accordion title="pdf(op=images)">
+Extract embedded images/figures from a PDF as base64 PNGs — zero system deps. Handles DCTDecode (JPEG) and FlateDecode. Skips JPEG2000/CCITT/JBIG2 (use `pdf(op=render)` for those). Works in the default build.
 </Accordion>
 
 <Accordion title="download">
@@ -654,11 +654,11 @@ Download single or many files/video/audio. `engine` `http` (plain streaming, opt
 ```
 </Accordion>
 
-<Accordion title="webrain_media">
+<Accordion title="observe(what=media)">
 Discover media URLs the page loads. With a `url`: CDP Network capture of the full load — catches JS-loaded `.m3u8`/`.mp4`/manifest/player-API requests. Without: Performance API + `<video>`/`<audio>`/`<source>` scan of the current page.
 </Accordion>
 
-<Accordion title="webrain_get_images">
+<Accordion title="observe(what=images)">
 List images on the current page: `[{src, alt, width, height}]`. Useful for product/photo URLs.
 </Accordion>
 
@@ -668,48 +668,48 @@ List images on the current page: `[{src, alt, width, height}]`. Useful for produ
 
 <AccordionGroup>
 
-<Accordion title="webrain_login">
+<Accordion title="session(op=login)">
 Fully-automatic login from the local vault (or `WEBRAIN_USER`/`WEBRAIN_PASS`): the server decrypts the secret in-process and injects it via CDP — the value never passes through the model. Auto-discovers login fields; on a 2FA gate it TOTP-injects if a seed is stored and returns `waiting_for_human: true`. Reply is status-only.
 </Accordion>
 
-<Accordion title="webrain_profiles">
+<Accordion title="session(op=profiles)">
 List vault profiles (service, profile, username, created_at) — names only, never secrets.
 </Accordion>
 
-<Accordion title="webrain_cookies">
-Read all cookies (incl. HttpOnly) from the session backend. Use with `webrain_setcookies` for cross-browser session migration.
+<Accordion title="session(op=cookies)">
+Read all cookies (incl. HttpOnly) from the session backend. Use with `session(op=setcookies)` for cross-browser session migration.
 Pass `url` or `domain` to export only that site's cookies (`scope` in the reply); without one the whole profile jar is
 returned (`scope: null`) — it can hold other sites' tokens, so scope it when you can.
 </Accordion>
 
-<Accordion title="webrain_setcookies">
+<Accordion title="session(op=setcookies)">
 Import cookies into the session backend for cross-browser auth. MUST be followed by `batch` WITHOUT `cdp_urls` so set + batch share one connection.
 The reply's `accepted` is how many of the sent cookies the jar actually holds (name + domain), while `readback` is the
 whole jar; `rejected` names the cookies Chrome will drop and why (`SameSite=None` without `Secure`, expired, missing
 name). Neither count proves authentication — confirm with an authenticated endpoint (200 vs 403).
 </Accordion>
 
-<Accordion title="webrain_save_state">
-Export the current browser's auth state (cookies + localStorage) to `<profiles_dir>/<service>/<profile>/state.json` so a login follows you across machines. Reachable from the shell too: `webrain tool webrain_save_state '{"service":"x","profile":"y"}'` (it manages its own `cdp_url`/`port`, so the CLI needs no default browser connection).
+<Accordion title="session(op=save_state)">
+Export the current browser's auth state (cookies + localStorage) to `<profiles_dir>/<service>/<profile>/state.json` so a login follows you across machines. Reachable from the shell too: `webrain tool session(op=save_state) '{"service":"x","profile":"y"}'` (it manages its own `cdp_url`/`port`, so the CLI needs no default browser connection).
 </Accordion>
 
-<Accordion title="webrain_restore_state">
-Import auth state from `<profiles_dir>/<service>/<profile>/state.json` into the current browser. Navigate to the target site first — localStorage is origin-scoped. Also reachable as `webrain tool webrain_restore_state '{"service":"x","profile":"y"}'`.
+<Accordion title="session(op=restore_state)">
+Import auth state from `<profiles_dir>/<service>/<profile>/state.json` into the current browser. Navigate to the target site first — localStorage is origin-scoped. Also reachable as `webrain tool session(op=restore_state) '{"service":"x","profile":"y"}'`.
 </Accordion>
 
-<Accordion title="webrain_open_session">
-Create a named browser session pool. Direct `batch`/`navigate` calls to it via `session_id` — use different sessions to isolate tasks or browsers (e.g. one per CDP_URL for parallel subagents).
+<Accordion title="session(op=open)">
+Create a named browser session pool. Direct `navigate`/`observe`/`interact`/`extract`/… calls to it via `session_id` (not `batch`, which fans out with `cdp_urls`) — use different sessions to isolate tasks or browsers (e.g. one per CDP_URL for parallel subagents).
 </Accordion>
 
-<Accordion title="webrain_close_session">
+<Accordion title="session(op=close)">
 Destroy a named session pool and its browser backend. The `default` session cannot be closed.
 </Accordion>
 
-<Accordion title="webrain_list_sessions">
+<Accordion title="session(op=list)">
 List all active session pools with their session IDs and CDP URLs — discover sessions for subagent routing.
 </Accordion>
 
-<Accordion title="webrain_close_launch">
+<Accordion title="session(op=close_launch)">
 Stop a Chrome launched by `webrain launch` (kills the browser process; the persistent profile + cookies remain for the next launch).
 </Accordion>
 

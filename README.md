@@ -70,7 +70,7 @@ status and usage are in [installation-npx](https://docs.webrayn.dev/installation
   "url": "https://news.ycombinator.com/",
   "title": "Hacker News",
   "challenge": null,
-  "elements": 60,
+  "elements": [ { "index": 0, "tag": "a", … } ],
   "text": "Hacker News new | past | comments | ask | show | jobs | submit …"
 }
 ```
@@ -103,9 +103,11 @@ pretending it loaded. 19 tools in total — [reference](https://docs.webrayn.dev
   (`pointer_down` → `pointer_move` → `pointer_up`); every interactive element comes with an index,
   so an agent does not guess coordinates.
 - **Extract, don't scrape-and-pray.** Schema-typed extraction, tables, JSON-LD, links and assets;
-  three tools (`autoschema`, `eval`, `extract`) discover a schema instead of hard-coding selectors.
+  `extract` `mode=autoschema` discovers the repeated container, then schema/regex/table/jsonld/bm25
+  return clean JSON with no LLM in the loop — and `eval` is there as the escape hatch.
 - **Scale locally.** Parallel batch over one connection, HTTP-only crawl (sitemap-seeded,
-  same-domain, robots-aware), and a browser crawl; revalidation caching so re-reads are cheap.
+  same-domain, robots-aware), and a browser crawl; `if_changed` conditional reads,
+  `render_if_needed` and `dedupe_pages` keep re-reads cheap.
 - **Stay in your session.** Persistent Chrome profiles, cookie import, saved auth state, proxy
   switching per browser context, and selectable engines: Chrome, Obscura,
   Lightpanda, or any CDP endpoint.
@@ -117,15 +119,16 @@ Honest scope — this is what the code does, and it is best-effort, not a bypass
 | Challenge | What WebRain does |
 |---|---|
 | Cloudflare interstitial | waits and retries in the **login/launch** flow (`wait_out_challenge`); navigation itself only reports the gate |
-| Cloudflare Turnstile | native widget interaction + token polling, one claim attempt |
-| reCAPTCHA | native handling; optional paid v2 solver for the token, which you inject |
-| hCaptcha | vision-assisted, agent- or human-driven — not an automatic solver |
+| Cloudflare Turnstile | one native widget claim in the **login/launch** flow, then token polling |
+| reCAPTCHA | native claim in the login/launch flow; optional paid v2 solver returns a token you inject |
+| hCaptcha | widget claim in the login/launch flow; puzzle reading is vision-assisted (agent or human) — not an automatic solver |
 | Image / drag / curve puzzles | trusted primitives (`drag`, `drag_path`, `hold`) plus a vision workflow |
 | 2FA / approval | human-in-the-loop with TOTP autofill |
 | Hard WAF / IP block | **detected and reported**, not cleared |
 
-**A cleared widget is not proof of success.** WebRain verifies challenge-gone, a non-empty token and
-the session cookie; it does not assert that the destination content you wanted is present.
+**A cleared widget is not proof of success.** The code treats any of these as evidence: the challenge
+classifier no longer matches, a non-empty response token (or the widget/block gone), or a login-host
+session cookie. It does not assert that the destination content you wanted is present.
 Read `challenge` on every navigation and check the page. Details, dates and measured runs:
 [capabilities](https://docs.webrayn.dev/concepts/capabilities) and
 [challenges](https://docs.webrayn.dev/concepts/challenges).
