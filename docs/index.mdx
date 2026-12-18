@@ -432,6 +432,67 @@ mode: custom
     </div>
   </section>
 
+  {/* ── Where it fits + FAQ ──────────────────────────────── */}
+  <section className="wr-wrap wr-section" id="fit">
+    <div className="wr-sec-head">
+      <span className="wr-kicker">Where it fits</span>
+      <h2>Honest about what it is — and what it isn't.</h2>
+    </div>
+    <div className="wr-fit">
+      <div className="wr-fit-card wr-fit-yes">
+        <span className="wr-fit-tag">Reach for webrain</span>
+        <b>An agent needs a real browser</b>
+        <p>Local execution, persistent logins, typed extraction at scale, and several engines behind one MCP surface — from Claude, Cursor, Copilot, Codex or your own loop.</p>
+      </div>
+      <div className="wr-fit-card">
+        <span className="wr-fit-tag">Reach for Playwright</span>
+        <b>You're writing tests or a hand-authored scraper</b>
+        <p>When the logic lives in code you own and runs in CI, a test framework is the right tool. webrain is built for an agent choosing tools at runtime.</p>
+      </div>
+      <div className="wr-fit-card">
+        <span className="wr-fit-tag">Reach for a hosted API</span>
+        <b>You can't run a browser on the machine</b>
+        <p>webrain runs the browser locally and keeps profiles, cookies and the vault on your disk. If nothing can run locally, a managed fetch service is the fit.</p>
+      </div>
+    </div>
+  </section>
+
+  <section className="wr-wrap wr-section">
+    <div className="wr-sec-head">
+      <span className="wr-kicker">Questions, answered plainly</span>
+      <h2>Say it plainly. The model picks the tool.</h2>
+      <p>These prompts go straight into any MCP client — no bespoke wrappers.</p>
+    </div>
+    <div className="wr-prompts">
+      <span>“scrape product prices from this store”</span>
+      <span>“log in once, then extract 12 authenticated pages”</span>
+      <span>“crawl the docs and return every API endpoint”</span>
+      <span>“watch this talk and summarize it with timestamps”</span>
+    </div>
+    <div className="wr-faq">
+      <div className="wr-faq-card">
+        <h3>Do I need Node.js?</h3>
+        <p>No. The MCP server and CLI are one static Rust binary. Node 18+ is only for the upcoming <code>@webrain/cli</code> npx wrapper (not yet published); <code>webrain chat</code> uses the Copilot runtime installed with <code>webrain install copilot</code>.</p>
+      </div>
+      <div className="wr-faq-card">
+        <h3>Does webrain solve any CAPTCHA?</h3>
+        <p>No. It detects gates and reports <code>challenge</code>; the login/launch flow makes a best-effort native wait and one widget claim; puzzle reading is vision-assisted; 2FA is human-in-the-loop; hard WAF/IP blocks are detect-only. Always verify the destination content.</p>
+      </div>
+      <div className="wr-faq-card">
+        <h3>Which browser should my agent use?</h3>
+        <p>Real Chrome for interactive pages, challenges and screenshots; Obscura for fast batch scraping of non-challenged pages; Lightpanda for a lightweight accessibility tree; or any CDP endpoint you already run. The engine is a per-task choice.</p>
+      </div>
+      <div className="wr-faq-card">
+        <h3>Is my data uploaded anywhere?</h3>
+        <p>No hosted API sits between the agent and the page. The browser, profiles, cookies and the encrypted vault live on your machine. Model access in <code>chat</code> is your own key (BYOK).</p>
+      </div>
+      <div className="wr-faq-card">
+        <h3>What tools does the MCP server expose?</h3>
+        <p>19 intent-based tools with bare names — <code>navigate</code>, <code>observe</code>, <code>interact</code>, <code>extract</code>, <code>batch</code>, <code>crawl</code>, <code>serp</code>, <code>session</code> and more. Run <code>webrain tool</code> to list them and <code>webrain tool &lt;name&gt; --help</code> for arguments and examples.</p>
+      </div>
+    </div>
+  </section>
+
   {/* ── CTA / install ────────────────────────────────────── */}
   <section className="wr-wrap wr-section">
     <div className="wr-band">
