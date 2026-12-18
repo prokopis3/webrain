@@ -8,7 +8,7 @@ description: Run the same webrain release binary through @webrain/cli — Node 1
 <Note>
   **Shipping in the next release.** `@webrain/cli` is in this repository
   (`integrations/npm/webrain-cli/`) and is **not yet published to npm** (checked
-  2026-12-11: the registry returns 404). Until it is published, use the
+  2026-12-18: the registry returns 404). Until it is published, use the
   [shell installer](/installation) or run the shim in place:
   `node integrations/npm/webrain-cli/bin/webrain.js --version`.
 </Note>
@@ -69,7 +69,7 @@ Always use the scope: `@webrain/cli`.
 | Variable | Effect |
 |---|---|
 | `WEBRAIN_INSTALL_DIR` | Put the binary in this directory instead of the per-version cache. It is the same variable the **Unix** installer uses; if a `webrain` binary is already there, it is used as-is (`bin/webrain.js:75-84`) |
-| `WEBRAIN_VERSION` | Pin a release, e.g. `WEBRAIN_VERSION=0.23.0 npx @webrain/cli --version`. A leading `v` is accepted; the default is the package's own version (`bin/webrain.js:27-33`) |
+| `WEBRAIN_VERSION` | Pin a release, e.g. `WEBRAIN_VERSION=0.24.3 npx @webrain/cli --version`. A leading `v` is accepted; the default is the package's own version (`bin/webrain.js:27-33`) |
 
 Default cache: `~/.cache/webrain/<version>/` — it uses `os.homedir()`, so on
 Windows that is `%USERPROFILE%\.cache\webrain\<version>\`, not

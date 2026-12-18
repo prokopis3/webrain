@@ -62,7 +62,7 @@ cannot replace a working install.
   default cache. It is the same variable `scripts/install.sh` uses. If a
   `webrain` binary is already there, it is used as-is.
 - `WEBRAIN_VERSION` — pin a release, for example
-  `WEBRAIN_VERSION=0.23.0 npx @webrain/cli --version`. A leading `v` is
+  `WEBRAIN_VERSION=0.24.3 npx @webrain/cli --version`. A leading `v` is
   accepted. The default is this package's own version.
 
 Default cache: `~/.cache/webrain/<version>/`.
