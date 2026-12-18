@@ -483,3 +483,35 @@
 .wr-page .wr-badge-2 rect { stroke: #7dd3fc; }
 .wr-page .wr-badge-2 path { stroke: #7dd3fc; }
 .wr-page .wr-badge-3 { opacity: 0.85; }
+/* ── darker palette + multiple roaming spiders ── */
+.wr-page .wr-earth-disc { background: radial-gradient(circle at 55% 45%, rgba(125,211,252,0.055), rgba(4,10,18,0.88) 62%, rgba(2,5,10,0.96) 100%); border-color: rgba(125,211,252,0.22); }
+.wr-page .wr-earth-dots { fill: #9fc96a; opacity: 0.42; }
+.wr-page .wr-earth-dots-ocean { fill: #5b8fa8; opacity: 0.07; }
+.wr-page .wr-grid-outline { stroke: rgba(125,211,252,0.36); }
+.wr-page .wr-grid-line { stroke: rgba(125,211,252,0.15); }
+.wr-page .wr-grid-mer { stroke: rgba(125,211,252,0.17); }
+.wr-page .wr-web-spoke { stroke: rgba(195,247,106,0.24); }
+.wr-page .wr-web-ring { stroke: rgba(125,211,252,0.22); }
+.wr-page .wr-web-ring-2 { stroke: rgba(195,247,106,0.16); }
+.wr-page .wr-web-node { fill: #9fc96a; opacity: 0.7; filter: drop-shadow(0 0 3px rgba(195,247,106,0.5)); }
+.wr-page .wr-netarc { stroke: rgba(195,247,106,0.34); }
+.wr-page .wr-netarc-2 { stroke: rgba(125,211,252,0.30); }
+.wr-page .wr-badge { opacity: 0.82; }
+.wr-page .wr-badge rect { fill: rgba(3,7,5,0.88); stroke-width: 1; }
+.wr-page .wr-prey { background: #6aa7c4; box-shadow: 0 0 7px rgba(125,211,252,0.7); }
+
+.wr-page .wr-spider { width: 16px; height: 16px; color: #8aa85e; opacity: 0.82;
+  filter: drop-shadow(0 0 3px rgba(163,199,106,0.35));
+  offset-path: none; animation: none; }
+.wr-page .wr-spider svg rect { fill: #b9d88e; }
+.wr-page .wr-spider-1 { width: 15px; height: 15px; offset-path: path("M 118 176 L 166 120 L 222 148 L 208 204 L 156 226 L 104 198 Z"); animation: wr-hunt 26s linear infinite; animation-delay: -3s; }
+.wr-page .wr-spider-2 { width: 13px; height: 13px; opacity: 0.7; offset-path: path("M 60 140 L 130 100 L 200 140 L 190 220 L 120 260 L 40 220 Z"); animation: wr-hunt 34s linear infinite; animation-delay: -14s; }
+.wr-page .wr-spider-3 { width: 17px; height: 17px; offset-path: path("M 30 300 L 100 250 L 180 290 L 170 370 L 90 400 L 20 360 Z"); animation: wr-hunt 30s linear infinite; animation-delay: -8s; }
+.wr-page .wr-spider-4 { width: 14px; height: 14px; opacity: 0.75; offset-path: path("M 140 60 L 215 80 L 235 160 L 175 190 L 110 150 Z"); animation: wr-hunt 28s linear infinite; animation-delay: -20s; }
+.wr-page .wr-spider-5 { width: 12px; height: 12px; opacity: 0.65; offset-path: path("M 10 120 L 80 70 L 160 90 L 150 170 L 70 190 L 10 160 Z"); animation: wr-hunt 32s linear infinite; animation-delay: -5s; }
+.wr-page .wr-spider-6 { width: 18px; height: 18px; offset-path: path("M 70 380 L 150 350 L 220 390 L 200 450 L 120 470 L 50 430 Z"); animation: wr-hunt 36s linear infinite; animation-delay: -26s; }
+.wr-page .wr-spider-7 { width: 14px; height: 14px; opacity: 0.8; offset-path: path("M 200 240 L 240 300 L 210 360 L 150 330 L 170 270 Z"); animation: wr-hunt 24s linear infinite; animation-delay: -11s; }
+.wr-page .wr-spider-8 { width: 12px; height: 12px; opacity: 0.65; offset-path: path("M 90 220 L 140 190 L 200 230 L 180 290 L 120 300 L 80 260 Z"); animation: wr-hunt 22s linear infinite; animation-delay: -17s; }
+@media (prefers-reduced-motion: reduce) {
+  .wr-page .wr-spider { animation: none; }
+}
