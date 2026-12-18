@@ -74,7 +74,7 @@ flate2 = "1"
 # Available memory for the tab budget (memory_tab_budget in backends/cdp.rs) and
 # for the soak example. host_stats() only knows /proc, so it answers
 # available:false on Windows and macOS; this is the cross-platform read.
-sysinfo = "0.33"
+sysinfo = "0.40"
 # agent-browser-style engine install: Chrome for Testing archives are .zip on
 # every platform, so no tar needed (see src/install.rs).
 zip = "9"
