@@ -6946,7 +6946,10 @@ fn http_get_body(url: &str) -> anyhow::Result<HttpBodyReply> {
         Ok((status, retry_after, content_type, bytes, gate))
     })();
     if let Ok(first_reply) = &first {
-        if first_reply.4.is_none() && (200..300).contains(&first_reply.0) {
+        // A non-gate reply belongs to the caller's own status policy: the crawl
+        // needs 429 + Retry-After to schedule its retry instead of being
+        // replaced by a second request here.
+        if first_reply.4.is_none() {
             return first;
         }
     }
