@@ -5361,8 +5361,8 @@ pub async fn batch_screenshot(
 /// Chrome 101+ actually ships.
 /// ponytail: TLS-layer JA3/JA4 byte parity needs a BoringSSL fork (obscura/
 /// wreq) — rustls can't emit Chrome's extensions/GREASE. This kills the
-/// HTTP-header/UA tells WAFs check first. Add BoringSSL only when a WAF
-/// starts failing past this layer.
+/// HTTP-header/UA tells WAFs check first. When a WAF gates past this layer,
+/// `impersonate_get` escalates to wreq's BoringSSL Chrome-145 fingerprint.
 // ponytail: static Chrome major, must agree with sec-ch-ua. Probe spawned a
 // visible Chrome; rustls TLS already gives the fingerprint away. Bump when Chrome drifts.
 const CHROME_UA_VER: &str = "145";
@@ -5411,6 +5411,209 @@ fn browser_req<B>(mut req: ureq::RequestBuilder<B>) -> ureq::RequestBuilder<B> {
         req = req.header(&k, &v);
     }
     req
+}
+
+/// wreq clients cache: one Chrome-145 BoringSSL agent per proxy (empty key =
+/// direct). The plain ureq path stays first; this is the WAF escalation, so
+/// ordinary fetches pay nothing for the extra TLS stack.
+fn impersonate_clients()
+-> &'static std::sync::Mutex<std::collections::HashMap<String, wreq::Client>> {
+    static CLIENTS: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, wreq::Client>>,
+    > = std::sync::OnceLock::new();
+    CLIENTS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+/// `WEBRAIN_PROXIES` may store `user:pass@host:port` without a scheme; ureq
+/// accepts that shape, wreq's URI parser does not, so normalize it and pass
+/// credentials through `Proxy::basic_auth` (never in the request URL).
+fn wreq_proxy(raw: &str) -> anyhow::Result<wreq::Proxy> {
+    let raw = raw.trim();
+    let normalized = if raw.contains("://") {
+        raw.to_string()
+    } else {
+        format!("http://{raw}")
+    };
+    let parsed = url::Url::parse(&normalized)?;
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| anyhow::anyhow!("proxy URL missing host"))?;
+    let port = parsed
+        .port_or_known_default()
+        .ok_or_else(|| anyhow::anyhow!("proxy URL missing port"))?;
+    let endpoint = format!("{}://{host}:{port}", parsed.scheme());
+    let mut proxy = wreq::Proxy::all(endpoint)?;
+    if !parsed.username().is_empty() {
+        proxy = proxy.basic_auth(parsed.username(), parsed.password().unwrap_or(""));
+    }
+    Ok(proxy)
+}
+
+fn impersonate_client(proxy: Option<&str>) -> anyhow::Result<wreq::Client> {
+    // Same exit rule as `http_agent`: explicit proxy wins, otherwise the pool
+    // rotates per call. The key is the exit, so a proxied client keeps its
+    // TLS/HTTP2 pool instead of handshaking per URL.
+    let pooled;
+    let proxy = match proxy {
+        Some(p) => Some(p),
+        None => {
+            pooled = crate::proxy::next_proxy();
+            pooled.as_deref()
+        }
+    };
+    let key = proxy.unwrap_or("").to_string();
+    let mut clients = impersonate_clients()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some(client) = clients.get(&key) {
+        return Ok(client.clone());
+    }
+    let mut builder = wreq::Client::builder()
+        .emulation(wreq_util::Emulation::Chrome145)
+        .cookie_store(true)
+        .timeout(std::time::Duration::from_secs(30));
+    if let Some(p) = proxy {
+        builder = builder.proxy(wreq_proxy(p)?);
+    }
+    let client = builder.build()?;
+    clients.insert(key, client.clone());
+    Ok(client)
+}
+
+/// Run a wreq future from a blocking helper. A synchronous handler already on
+/// a tokio worker cannot start a second runtime on that thread; a scoped helper
+/// thread owns the block_on instead (no new runtime per call: the static one
+/// is shared and wreq keeps its own connection pool).
+fn block_on_impersonate<F, T>(future: F) -> T
+where
+    F: std::future::Future<Output = T> + Send,
+    T: Send,
+{
+    static RT: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
+    let rt = RT.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .worker_threads(2)
+            .thread_name("webrain-impersonate")
+            .build()
+            .expect("build wreq impersonation runtime")
+    });
+    if tokio::runtime::Handle::try_current().is_ok() {
+        std::thread::scope(|scope| match scope.spawn(|| rt.block_on(future)).join() {
+            Ok(value) => value,
+            Err(_) => panic!("wreq impersonation worker panicked"),
+        })
+    } else {
+        rt.block_on(future)
+    }
+}
+
+struct ImpersonatedReply {
+    status: u16,
+    content_type: String,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+impl ImpersonatedReply {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+#[derive(Clone, Copy)]
+enum ImpersonateMethod {
+    Get,
+    Head,
+    Post,
+}
+
+async fn impersonated_reply(resp: wreq::Response) -> anyhow::Result<ImpersonatedReply> {
+    let status = resp.status().as_u16();
+    let headers: Vec<(String, String)> = resp
+        .headers()
+        .iter()
+        .filter_map(|(k, v)| {
+            v.to_str()
+                .ok()
+                .map(|s| (k.as_str().to_ascii_lowercase(), s.to_string()))
+        })
+        .collect();
+    let content_type = headers
+        .iter()
+        .find(|(k, _)| k == "content-type")
+        .map(|(_, v)| v.clone())
+        .unwrap_or_default();
+    let bytes = resp.bytes().await?;
+    anyhow::ensure!(
+        bytes.len() as u64 <= MAX_HTTP_BODY,
+        "HTTP response body exceeds {MAX_HTTP_BODY} bytes"
+    );
+    Ok(ImpersonatedReply {
+        status,
+        content_type,
+        headers,
+        body: bytes.to_vec(),
+    })
+}
+
+/// HTTP through the BoringSSL Chrome fingerprint (TLS JA3/JA4 + HTTP/2 settings
+/// + original header case). Returns raw bytes so every caller shares the same
+/// `encoding_rs` decode and body bound as the ureq path.
+fn impersonate_request(
+    method: ImpersonateMethod,
+    url: &str,
+    headers: &[(&str, &str)],
+    body: Option<&str>,
+    follow_redirects: bool,
+    proxy: Option<&str>,
+) -> anyhow::Result<ImpersonatedReply> {
+    guard_url(url)?;
+    let client = impersonate_client(proxy)?;
+    let url = url.to_string();
+    let headers: Vec<(String, String)> = headers
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+    let body = body.map(str::to_string);
+    block_on_impersonate(async move {
+        let mut req = match method {
+            ImpersonateMethod::Get => client.get(&url),
+            ImpersonateMethod::Head => client.head(&url),
+            ImpersonateMethod::Post => client.post(&url),
+        };
+        if !follow_redirects {
+            req = req.redirect(wreq::redirect::Policy::none());
+        }
+        for (k, v) in &headers {
+            req = req.header(k.as_str(), v.as_str());
+        }
+        if let Some(b) = body {
+            req = req.body(b);
+        }
+        let resp = req.send().await?;
+        impersonated_reply(resp).await
+    })
+}
+
+fn impersonate_get_headers(
+    url: &str,
+    headers: &[(&str, &str)],
+    proxy: Option<&str>,
+) -> anyhow::Result<ImpersonatedReply> {
+    impersonate_request(ImpersonateMethod::Get, url, headers, None, true, proxy)
+}
+
+fn impersonate_get(
+    url: &str,
+    accept: Option<&str>,
+    proxy: Option<&str>,
+) -> anyhow::Result<ImpersonatedReply> {
+    let headers: Vec<(&str, &str)> = accept.map(|a| vec![("accept", a)]).unwrap_or_default();
+    impersonate_get_headers(url, &headers, proxy)
 }
 
 /// Largest body the browserless extraction paths read. ureq's own default is
@@ -5537,7 +5740,29 @@ pub(crate) fn serp_http_get(url: &str, proxy: Option<&str>) -> anyhow::Result<(u
     } else {
         None
     };
-    let (status, etag, last_modified, text) = get_full(&agent, url, validators.as_ref())?;
+    let first = get_full(&agent, url, validators.as_ref());
+    let (status, etag, last_modified, text) = match first {
+        Ok(reply) if !should_impersonate(reply.0, &reply.3) => reply,
+        other => {
+            let extra = validator_headers(validators.as_ref());
+            match impersonate_get_headers(url, &extra, proxy) {
+                Ok(reply) => {
+                    let text = decode_http_text(&reply.body, &reply.content_type);
+                    if other.is_err() || !should_impersonate(reply.status, &text) {
+                        (
+                            reply.status,
+                            reply.header("etag").map(str::to_string),
+                            reply.header("last-modified").map(str::to_string),
+                            text,
+                        )
+                    } else {
+                        other?
+                    }
+                }
+                Err(_) => other?,
+            }
+        }
+    };
     if status == 304 {
         if let Some(body) = crate::httpcache::body(&ck) {
             crate::httpcache::touch(&ck);
@@ -5566,25 +5791,36 @@ pub(crate) fn serp_redirect_location(
     url: &str,
     proxy: Option<&str>,
 ) -> anyhow::Result<Option<String>> {
-    let agent = http_agent(proxy)?;
-    let resp = browser_req(
-        agent
-            .get(url)
-            .config()
-            .max_redirects(0)
-            .http_status_as_error(false)
-            .build(),
-    )
-    .call()?;
-    let status = resp.status().as_u16();
-    if !(300..400).contains(&status) {
-        return Ok(None);
+    let first = (|| -> anyhow::Result<Option<String>> {
+        let agent = http_agent(proxy)?;
+        let resp = browser_req(
+            agent
+                .get(url)
+                .config()
+                .max_redirects(0)
+                .http_status_as_error(false)
+                .build(),
+        )
+        .call()?;
+        let status = resp.status().as_u16();
+        if !(300..400).contains(&status) {
+            return Ok(None);
+        }
+        Ok(resp
+            .headers()
+            .get("location")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string))
+    })();
+    match first {
+        Ok(loc) => Ok(loc),
+        Err(e) => match impersonate_request(ImpersonateMethod::Get, url, &[], None, false, proxy) {
+            Ok(reply) if (300..400).contains(&reply.status) => {
+                Ok(reply.header("location").map(str::to_string))
+            }
+            _ => Err(e),
+        },
     }
-    Ok(resp
-        .headers()
-        .get("location")
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_string))
 }
 
 /// Like `serp_http_get`, but a non-2xx reply comes back as `(status, body)`
@@ -5597,11 +5833,28 @@ pub(crate) fn serp_http_get_allow_error(
     url: &str,
     proxy: Option<&str>,
 ) -> anyhow::Result<(u16, String)> {
-    let agent = http_agent(proxy)?;
-    let resp = browser_req(agent.get(url).config().http_status_as_error(false).build()).call()?;
-    let status = resp.status().as_u16();
-    let bytes = resp.into_body().read_to_vec()?;
-    Ok((status, String::from_utf8_lossy(&bytes).into_owned()))
+    let first = (|| -> anyhow::Result<(u16, String)> {
+        let agent = http_agent(proxy)?;
+        let resp =
+            browser_req(agent.get(url).config().http_status_as_error(false).build()).call()?;
+        let status = resp.status().as_u16();
+        let bytes = resp.into_body().read_to_vec()?;
+        Ok((status, String::from_utf8_lossy(&bytes).into_owned()))
+    })();
+    let retry = match &first {
+        Ok((status, body)) if !should_impersonate(*status, body) => false,
+        _ => true,
+    };
+    if !retry {
+        return first;
+    }
+    if let Ok(reply) = impersonate_get_headers(url, &[], proxy) {
+        let (status, body) = impersonated_status_text(&reply);
+        if first.is_err() || !should_impersonate(status, &body) {
+            return Ok((status, body));
+        }
+    }
+    first
 }
 
 /// Like `serp_http_get`, plus request headers — keyed SERP APIs authenticate
@@ -5612,15 +5865,30 @@ pub(crate) fn serp_http_get_auth(
     proxy: Option<&str>,
     headers: &[(&str, &str)],
 ) -> anyhow::Result<(u16, String)> {
-    let agent = http_agent(proxy)?;
-    let mut req = browser_req(agent.get(url));
-    for (k, v) in headers {
-        req = req.header(*k, *v);
+    let first = (|| -> anyhow::Result<(u16, String)> {
+        let agent = http_agent(proxy)?;
+        let mut req = browser_req(agent.get(url));
+        for (k, v) in headers {
+            req = req.header(*k, *v);
+        }
+        let resp = req.call()?;
+        let status = resp.status().as_u16();
+        let bytes = resp.into_body().read_to_vec()?;
+        Ok((status, String::from_utf8_lossy(&bytes).into_owned()))
+    })();
+    let retry = match &first {
+        Ok((status, body)) if !should_impersonate(*status, body) => false,
+        _ => true,
+    };
+    if retry {
+        if let Ok(reply) = impersonate_get_headers(url, headers, proxy) {
+            let (status, body) = impersonated_status_text(&reply);
+            if first.is_err() || !should_impersonate(status, &body) {
+                return Ok((status, body));
+            }
+        }
     }
-    let resp = req.call()?;
-    let status = resp.status().as_u16();
-    let bytes = resp.into_body().read_to_vec()?;
-    Ok((status, String::from_utf8_lossy(&bytes).into_owned()))
+    first
 }
 
 /// One GET, returning `(status, etag, last-modified, body)`. Validators are
@@ -5664,7 +5932,29 @@ pub fn http_fetch_if_changed_raw(
     let agent = http_agent(proxy)?;
     let ck = crate::httpcache::key(proxy, url);
     let validators = crate::httpcache::validators(&ck);
-    let (status, etag, last_modified, body) = get_full(&agent, url, validators.as_ref())?;
+    let first = get_full(&agent, url, validators.as_ref());
+    let (status, etag, last_modified, body) = match first {
+        Ok(reply) if !should_impersonate(reply.0, &reply.3) => reply,
+        other => {
+            let extra = validator_headers(validators.as_ref());
+            match impersonate_get_headers(url, &extra, proxy) {
+                Ok(reply) => {
+                    let text = decode_http_text(&reply.body, &reply.content_type);
+                    if other.is_err() || !should_impersonate(reply.status, &text) {
+                        (
+                            reply.status,
+                            reply.header("etag").map(str::to_string),
+                            reply.header("last-modified").map(str::to_string),
+                            text,
+                        )
+                    } else {
+                        other?
+                    }
+                }
+                Err(_) => other?,
+            }
+        }
+    };
     if status == 304 {
         // The origin vouches the stored copy is current.
         crate::httpcache::touch(&ck);
@@ -5725,14 +6015,40 @@ pub(crate) fn serp_http_post(
     form: &[(String, String)],
     proxy: Option<&str>,
 ) -> anyhow::Result<(u16, String)> {
-    let agent = http_agent(proxy)?;
-    let pairs: Vec<(&str, &str)> = form.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    // send_form consumes by-value tuples (Item = (K, V)), so use into_iter().
-    let resp = browser_req(agent.post(url)).send_form(pairs)?;
-    let status = resp.status().as_u16();
-    let bytes = resp.into_body().read_to_vec()?;
-    let text = String::from_utf8_lossy(&bytes).into_owned();
-    Ok((status, text))
+    let first = (|| -> anyhow::Result<(u16, String)> {
+        let agent = http_agent(proxy)?;
+        let pairs: Vec<(&str, &str)> = form.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        // send_form consumes by-value tuples (Item = (K, V)), so use into_iter().
+        let resp = browser_req(agent.post(url)).send_form(pairs)?;
+        let status = resp.status().as_u16();
+        let bytes = resp.into_body().read_to_vec()?;
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        Ok((status, text))
+    })();
+    let retry = match &first {
+        Ok((status, body)) if !should_impersonate(*status, body) => false,
+        _ => true,
+    };
+    if !retry {
+        return first;
+    }
+    let encoded: String = url::form_urlencoded::Serializer::new(String::new())
+        .extend_pairs(form.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+        .finish();
+    if let Ok(reply) = impersonate_request(
+        ImpersonateMethod::Post,
+        url,
+        &[("content-type", "application/x-www-form-urlencoded")],
+        Some(&encoded),
+        true,
+        proxy,
+    ) {
+        let body = String::from_utf8_lossy(&reply.body).into_owned();
+        if first.is_err() || !should_impersonate(reply.status, &body) {
+            return Ok((reply.status, body));
+        }
+    }
+    first
 }
 
 /// JSON-POST variant of `serp_http_post` — CapSolver's API takes a JSON body
@@ -5743,12 +6059,36 @@ pub(crate) fn serp_http_post_json(
     body: &serde_json::Value,
     proxy: Option<&str>,
 ) -> anyhow::Result<(u16, String)> {
-    let agent = http_agent(proxy)?;
-    let resp = browser_req(agent.post(url).header("content-type", "application/json"))
-        .send(body.to_string())?;
-    let status = resp.status().as_u16();
-    let bytes = resp.into_body().read_to_vec()?;
-    Ok((status, String::from_utf8_lossy(&bytes).into_owned()))
+    let payload = body.to_string();
+    let first = (|| -> anyhow::Result<(u16, String)> {
+        let agent = http_agent(proxy)?;
+        let resp = browser_req(agent.post(url).header("content-type", "application/json"))
+            .send(payload.clone())?;
+        let status = resp.status().as_u16();
+        let bytes = resp.into_body().read_to_vec()?;
+        Ok((status, String::from_utf8_lossy(&bytes).into_owned()))
+    })();
+    let retry = match &first {
+        Ok((status, text)) if !should_impersonate(*status, text) => false,
+        _ => true,
+    };
+    if !retry {
+        return first;
+    }
+    if let Ok(reply) = impersonate_request(
+        ImpersonateMethod::Post,
+        url,
+        &[("content-type", "application/json")],
+        Some(&payload),
+        true,
+        proxy,
+    ) {
+        let text = String::from_utf8_lossy(&reply.body).into_owned();
+        if first.is_err() || !should_impersonate(reply.status, &text) {
+            return Ok((reply.status, text));
+        }
+    }
+    first
 }
 
 /// Per-proxy agent cache. Building a fresh agent per proxied call threw away
@@ -5839,6 +6179,141 @@ pub fn http_fetch_capped_proxied(
     max_chars: usize,
     proxy: Option<&str>,
 ) -> anyhow::Result<Value> {
+    guard_url(url)?;
+    // The pure-Rust pooled ureq agent is the fast common path. Only a classified
+    // WAF gate escalates to the BoringSSL Chrome-fingerprinted wreq client; a
+    // transport error or ordinary status keeps its existing behaviour.
+    match http_fetch_capped_ureq(url, max_chars, proxy) {
+        Ok(v) => Ok(v),
+        Err(e) => match http_fetch_capped_wreq(url, max_chars, proxy) {
+            Ok(v) => Ok(v),
+            Err(_) => Err(e),
+        },
+    }
+}
+
+fn fetch_pagination_headers<'a>(
+    mut get: impl FnMut(&str) -> Option<&'a str>,
+) -> Vec<(String, String)> {
+    ["x-total-count", "link", "content-range", "x-next-page"]
+        .into_iter()
+        .filter_map(|name| get(name).map(|val| (name.to_string(), val.to_string())))
+        .collect()
+}
+
+fn extra_gate_kind(body: &str) -> Option<&'static str> {
+    let lower = body.to_ascii_lowercase();
+    // Baidu BIOC answers 200 with its own verification shell instead of a
+    // Cloudflare-style non-2xx; the title/host is the reliable signal.
+    if body.contains("安全验证码-独立验证")
+        || body.contains("百度安全验证")
+        || lower.contains("bioc-static.cdn.bcebos.com")
+        || lower.contains("wappass.baidu.com")
+    {
+        return Some("baidu_bioc");
+    }
+    // Yandex SmartCaptcha "Verification" / "Are you not a robot?" interstitials.
+    // Keep the captcha marker so an ordinary page titled Verification is not
+    // misclassified.
+    if lower.contains("are you not a robot") {
+        return Some("yandex_smartcaptcha");
+    }
+    if lower.contains("<title>verification</title>")
+        && (lower.contains("showcaptcha")
+            || lower.contains("tmgrdfrend")
+            || lower.contains("captcha"))
+    {
+        return Some("yandex_smartcaptcha");
+    }
+    None
+}
+
+/// WAF gate detection shared by the ureq fetch path, the wreq escalation and the
+/// HTML extract/autoschema error path: Cloudflare-style classifier first, then
+/// the HTTP-200 challenge shells that Baidu BIOC and Yandex SmartCaptcha use.
+pub(crate) fn classify_gate(status: u16, cf_mitigated: Option<&str>, body: &str) -> Option<String> {
+    crate::browser::classify_http_gate(status, cf_mitigated, body)
+        .or_else(|| extra_gate_kind(body).map(str::to_string))
+}
+
+/// A SERP/API reply worth retrying with the Chrome-fingerprinted client:
+/// an anti-bot shell (even on HTTP 200), or an explicit WAF throttle.
+fn should_impersonate(status: u16, body: &str) -> bool {
+    status != 304
+        && (classify_gate(status, None, body).is_some() || matches!(status, 403 | 429 | 503))
+}
+
+fn validator_headers(
+    validators: Option<&(Option<String>, Option<String>)>,
+) -> Vec<(&'static str, &str)> {
+    let mut headers = Vec::new();
+    if let Some((etag, last_modified)) = validators {
+        if let Some(e) = etag.as_deref() {
+            headers.push(("If-None-Match", e));
+        }
+        if let Some(l) = last_modified.as_deref() {
+            headers.push(("If-Modified-Since", l));
+        }
+    }
+    headers
+}
+
+/// Decode a wreq reply into the `(status, body)` shape the SERP helpers return.
+fn impersonated_status_text(reply: &ImpersonatedReply) -> (u16, String) {
+    (
+        reply.status,
+        decode_http_text(&reply.body, &reply.content_type),
+    )
+}
+
+fn finish_http_fetch(
+    url: &str,
+    max_chars: usize,
+    status: u16,
+    content_type: &str,
+    cf_mitigated: Option<&str>,
+    headers: Vec<(String, String)>,
+    text: String,
+) -> anyhow::Result<Value> {
+    if let Some(kind) = classify_gate(status, cf_mitigated, &text) {
+        anyhow::bail!(
+            "challenge: {kind} (HTTP {status}) - an anti-bot gate, not content; retry with navigate on real Chrome + a persistent profile"
+        );
+    }
+    if !(200..300).contains(&status) {
+        anyhow::bail!("http status: {status}");
+    }
+    let full_len = text.len();
+    let is_json = content_type.contains("json") || text.trim_start().starts_with(['{', '[']);
+    let out_text = if is_json || max_chars == 0 {
+        text
+    } else {
+        text.chars().take(max_chars).collect::<String>()
+    };
+    let truncated = out_text.len() < full_len;
+    let mut v = json!({
+        "url": url,
+        "status": status,
+        "content_type": content_type,
+        "text": out_text,
+        "bytes": full_len,
+        "truncated": truncated,
+    });
+    if !headers.is_empty() {
+        let hdrs: serde_json::Map<String, Value> = headers
+            .into_iter()
+            .map(|(k, v)| (k, Value::String(v)))
+            .collect();
+        v["headers"] = Value::Object(hdrs);
+    }
+    Ok(v)
+}
+
+fn http_fetch_capped_ureq(
+    url: &str,
+    max_chars: usize,
+    proxy: Option<&str>,
+) -> anyhow::Result<Value> {
     // Status as data, not as a ureq error: the block page's status AND body are
     // what tell a caller "this is an anti-bot gate" instead of "http status: 403".
     let resp = browser_req(http_agent(proxy)?.get(url))
@@ -5858,43 +6333,37 @@ pub fn http_fetch_capped_proxied(
         .get("cf-mitigated")
         .and_then(|v| v.to_str().ok())
         .map(str::to_string);
-    // Pagination / total signals, if the server exposes them (capture before
-    // consuming the body).
-    let mut hdrs = serde_json::Map::new();
-    for name in ["x-total-count", "link", "content-range", "x-next-page"] {
-        if let Some(val) = resp.headers().get(name).and_then(|v| v.to_str().ok()) {
-            hdrs.insert(name.to_string(), serde_json::Value::String(val.to_string()));
-        }
-    }
+    let headers =
+        fetch_pagination_headers(|name| resp.headers().get(name).and_then(|v| v.to_str().ok()));
     let text = http_body_text(resp, &content_type)?;
-    if let Some(kind) = crate::browser::classify_http_gate(status, cf_mitigated.as_deref(), &text) {
-        anyhow::bail!(
-            "challenge: {kind} (HTTP {status}) - an anti-bot gate, not content; retry with navigate on real Chrome + a persistent profile"
-        );
-    }
-    if !(200..400).contains(&status) {
-        anyhow::bail!("http status: {status}");
-    }
-    let full_len = text.len();
-    let is_json = content_type.contains("json") || text.trim_start().starts_with(['{', '[']);
-    let out_text = if is_json || max_chars == 0 {
-        text
-    } else {
-        text.chars().take(max_chars).collect::<String>()
-    };
-    let truncated = out_text.len() < full_len;
-    let mut v = json!({
-        "url": url,
-        "status": status,
-        "content_type": content_type,
-        "text": out_text,
-        "bytes": full_len,
-        "truncated": truncated,
-    });
-    if !hdrs.is_empty() {
-        v["headers"] = serde_json::Value::Object(hdrs);
-    }
-    Ok(v)
+    finish_http_fetch(
+        url,
+        max_chars,
+        status,
+        &content_type,
+        cf_mitigated.as_deref(),
+        headers,
+        text,
+    )
+}
+
+fn http_fetch_capped_wreq(
+    url: &str,
+    max_chars: usize,
+    proxy: Option<&str>,
+) -> anyhow::Result<Value> {
+    let reply = impersonate_get(url, None, proxy)?;
+    let headers = fetch_pagination_headers(|name| reply.header(name));
+    let text = decode_http_text(&reply.body, &reply.content_type);
+    finish_http_fetch(
+        url,
+        max_chars,
+        reply.status,
+        &reply.content_type,
+        reply.header("cf-mitigated"),
+        headers,
+        text,
+    )
 }
 
 /// Fetch a URL's FULL body, with status and content-type.
@@ -5918,7 +6387,7 @@ fn http_get_full(url: &str, proxy: Option<&str>) -> anyhow::Result<(u16, String,
 /// named (the caller can re-route to real Chrome), any other status keeps the
 /// old `http status: NNN` error instead of returning zero rows as success.
 fn html_gate_error(status: u16, body: &str) -> Option<anyhow::Error> {
-    if let Some(kind) = crate::browser::classify_http_gate(status, None, body) {
+    if let Some(kind) = classify_gate(status, None, body) {
         return Some(anyhow::anyhow!(
             "challenge: {kind} (HTTP {status}) - an anti-bot gate, not content; retry with navigate on real Chrome + a persistent profile"
         ));
@@ -5931,6 +6400,46 @@ pub fn http_get_accept(
     proxy: Option<&str>,
 ) -> anyhow::Result<(u16, String, String)> {
     guard_url(url)?;
+    let (status, content_type, body) = match http_get_accept_ureq(url, accept, proxy) {
+        Ok(reply) => reply,
+        Err(e) => {
+            // A transport/DNS/timeout error from ureq can be the WAF tarpitting
+            // the plain TLS client (or a transient resolver failure); give the
+            // Chrome-fingerprinted client one attempt before surfacing it.
+            if let Ok(reply) = impersonate_get(url, accept, proxy) {
+                let body = decode_http_text(&reply.body, &reply.content_type);
+                if classify_gate(reply.status, reply.header("cf-mitigated"), &body).is_none()
+                    && (200..300).contains(&reply.status)
+                {
+                    return Ok((reply.status, reply.content_type, body));
+                }
+            }
+            return Err(e);
+        }
+    };
+    // Headers alone cannot impersonate Chrome's TLS/HTTP2 signature. When the
+    // pooled ureq reply is a classified WAF gate (or a redirect/error the WAF
+    // returns instead of the negotiated body), retry once with wreq's BoringSSL
+    // Chrome-145 fingerprint before handing the reply to the caller.
+    let gate = classify_gate(status, None, &body);
+    if gate.is_some() || !(200..300).contains(&status) {
+        if let Ok(reply) = impersonate_get(url, accept, proxy) {
+            let body = decode_http_text(&reply.body, &reply.content_type);
+            if classify_gate(reply.status, reply.header("cf-mitigated"), &body).is_none()
+                && (200..300).contains(&reply.status)
+            {
+                return Ok((reply.status, reply.content_type, body));
+            }
+        }
+    }
+    Ok((status, content_type, body))
+}
+
+fn http_get_accept_ureq(
+    url: &str,
+    accept: Option<&str>,
+    proxy: Option<&str>,
+) -> anyhow::Result<(u16, String, String)> {
     // Same rule as every other HTTP path: an explicit exit wins, and the agent
     // pool keeps one keep-alive connection per proxy instead of one per call.
     let mut req = browser_req(http_agent(proxy)?.get(url));
@@ -6367,23 +6876,15 @@ mod autoschema_tests {
 /// `<a>/<area>`, no tab, no JS, no wait. Relative URLs are resolved against the
 /// page URL; duplicates are removed in page order.
 pub fn fetch_links_http(url: &str) -> anyhow::Result<Vec<String>> {
-    let agent = http_agent(None)?;
-    let resp = browser_req(agent.get(url))
-        .config()
-        .http_status_as_error(false)
-        .build()
-        .call()?;
-    let status = resp.status().as_u16();
+    // One shared path: ureq first, wreq Chrome-145 escalation on a classified
+    // WAF gate, then parse links from the winning body.
+    let (status, _content_type, body) = http_get_accept(url, None, None)?;
     if !(200..400).contains(&status) {
         anyhow::bail!("GET {url} -> {status}");
     }
-    let content_type = resp
-        .headers()
-        .get("content-type")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("")
-        .to_string();
-    let body = http_body_text(resp, &content_type)?;
+    if let Some(e) = html_gate_error(status, &body) {
+        return Err(e);
+    }
     parse_links_from_html(&body, url)
 }
 
@@ -6402,46 +6903,72 @@ pub fn fetch_links_http(url: &str) -> anyhow::Result<Vec<String>> {
 type HttpBodyReply = (u16, Option<u64>, String, Vec<u8>, Option<String>);
 
 fn http_get_body(url: &str) -> anyhow::Result<HttpBodyReply> {
-    let agent = http_agent(None)?;
-    let resp = browser_req(agent.get(url))
-        .config()
-        .http_status_as_error(false)
-        .build()
-        .call()?;
-    let status = resp.status().as_u16();
-    // RFC 9110 §10.2.3: delta-seconds is the common form; a date is legal too and
-    // is left to the caller's backoff rather than mis-parsed as 0.
-    let retry_after = resp
-        .headers()
-        .get("retry-after")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.trim().parse::<u64>().ok());
-    let content_type = resp
-        .headers()
-        .get("content-type")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("")
-        .to_string();
-    let cf_mitigated = resp
-        .headers()
-        .get("cf-mitigated")
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_string);
-    // Bytes, not text: a PDF must reach the extractor un-mangled. Only a textual
-    // body is decoded for gate classification (a gate marker in binary noise is
-    // meaningless).
-    let bytes = resp
-        .into_body()
-        .into_with_config()
-        .limit(MAX_HTTP_BODY)
-        .read_to_vec()?;
-    let gate_body = if is_textual_content_type(&content_type) {
-        decode_http_text(&bytes, &content_type)
-    } else {
-        String::new()
-    };
-    let gate = crate::browser::classify_http_gate(status, cf_mitigated.as_deref(), &gate_body);
-    Ok((status, retry_after, content_type, bytes, gate))
+    let first = (|| -> anyhow::Result<HttpBodyReply> {
+        let agent = http_agent(None)?;
+        let resp = browser_req(agent.get(url))
+            .config()
+            .http_status_as_error(false)
+            .build()
+            .call()?;
+        let status = resp.status().as_u16();
+        // RFC 9110 §10.2.3: delta-seconds is the common form; a date is legal too and
+        // is left to the caller's backoff rather than mis-parsed as 0.
+        let retry_after = resp
+            .headers()
+            .get("retry-after")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.trim().parse::<u64>().ok());
+        let content_type = resp
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+        let cf_mitigated = resp
+            .headers()
+            .get("cf-mitigated")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        // Bytes, not text: a PDF must reach the extractor un-mangled. Only a textual
+        // body is decoded for gate classification (a gate marker in binary noise is
+        // meaningless).
+        let bytes = resp
+            .into_body()
+            .into_with_config()
+            .limit(MAX_HTTP_BODY)
+            .read_to_vec()?;
+        let gate_body = if is_textual_content_type(&content_type) {
+            decode_http_text(&bytes, &content_type)
+        } else {
+            String::new()
+        };
+        let gate = classify_gate(status, cf_mitigated.as_deref(), &gate_body);
+        Ok((status, retry_after, content_type, bytes, gate))
+    })();
+    if let Ok(first_reply) = &first {
+        // A non-gate reply belongs to the caller's own status policy: the crawl
+        // needs 429 + Retry-After to schedule its retry instead of being
+        // replaced by a second request here.
+        if first_reply.4.is_none() {
+            return first;
+        }
+    }
+    if let Ok(reply) = impersonate_get(url, None, None) {
+        let retry_after = reply
+            .header("retry-after")
+            .and_then(|s| s.trim().parse::<u64>().ok());
+        let content_type = reply.content_type.clone();
+        let gate_body = if is_textual_content_type(&content_type) {
+            decode_http_text(&reply.body, &content_type)
+        } else {
+            String::new()
+        };
+        let gate = classify_gate(reply.status, reply.header("cf-mitigated"), &gate_body);
+        if gate.is_none() {
+            return Ok((reply.status, retry_after, content_type, reply.body, None));
+        }
+    }
+    first
 }
 
 /// `rel=canonical` target, resolved against the page URL. Only http(s); a
@@ -6661,20 +7188,30 @@ pub fn sitemap_urls_limited(
     // agent per proxy URL so the whole sitemap walk reuses one connection.
     let get_text = |url: &str| -> anyhow::Result<String> {
         use std::io::Read;
-        let resp = browser_req(http_agent(proxy)?.get(url))
-            .config()
-            .http_status_as_error(false)
-            .build()
-            .call()?;
-        let status = resp.status().as_u16();
-        let bytes = resp
-            .into_body()
-            .into_with_config()
-            .limit(MAX_HTTP_BODY)
-            .read_to_vec()?;
-        if !(200..300).contains(&status) {
-            return Err(anyhow::anyhow!("GET {url} -> {status}"));
-        }
+        let first = (|| -> anyhow::Result<(u16, Vec<u8>)> {
+            let resp = browser_req(http_agent(proxy)?.get(url))
+                .config()
+                .http_status_as_error(false)
+                .build()
+                .call()?;
+            let status = resp.status().as_u16();
+            let bytes = resp
+                .into_body()
+                .into_with_config()
+                .limit(MAX_HTTP_BODY)
+                .read_to_vec()?;
+            Ok((status, bytes))
+        })();
+        let bytes = match first {
+            Ok((status, bytes)) if (200..300).contains(&status) => bytes,
+            other => match impersonate_get_headers(url, &[], proxy) {
+                Ok(reply) if (200..300).contains(&reply.status) => reply.body,
+                _ => match other {
+                    Ok((status, _)) => return Err(anyhow::anyhow!("GET {url} -> {status}")),
+                    Err(e) => return Err(e),
+                },
+            },
+        };
         // Several generators publish `sitemap1.xml.gz`; gzip has magic bytes, so
         // sniff them instead of trusting the suffix. Without this the walk found
         // no <loc> and reported "site may not expose a sitemap".
@@ -6923,6 +7460,18 @@ pub fn validate_urls(urls: &[String], proxy: Option<&str>) -> Vec<Value> {
                 .collect();
         }
     };
+    let probe_wreq = |u: &str| -> Option<u16> {
+        let head = impersonate_request(ImpersonateMethod::Head, u, &[], None, true, proxy)
+            .ok()
+            .map(|r| r.status);
+        match head {
+            Some(s) if !matches!(s, 405 | 501) => Some(s),
+            _ => impersonate_get_headers(u, &[], proxy)
+                .ok()
+                .map(|r| r.status)
+                .or(head),
+        }
+    };
     urls.iter()
         .map(|u| {
             // Status as data (ureq's default turns 4xx/5xx into an error), so the
@@ -6938,6 +7487,14 @@ pub fn validate_urls(urls: &[String], proxy: Option<&str>) -> Vec<Value> {
                     .ok()
                     .map(|r| r.status().as_u16())
                     .or(head),
+            };
+            let status = if matches!(status, Some(s) if (200..300).contains(&s)) {
+                status
+            } else {
+                match probe_wreq(u) {
+                    Some(ws) if status.is_none() || (200..300).contains(&ws) => Some(ws),
+                    _ => status,
+                }
             };
             json!({"url": u, "alive": url_alive(status), "status": status})
         })
@@ -7230,7 +7787,27 @@ pub fn download_files(urls: &[String], dir: &str, proxy: Option<&str>) -> Vec<Ba
             // a lock + clone. A malformed proxy therefore fails THIS file instead
             // of silently downloading direct from an exit we never advertised.
             let agent = http_agent(proxy)?;
-            let resp = browser_req(agent.get(url)).call()?;
+            let (content_type, wreq_body, resp) = match browser_req(agent.get(url)).call() {
+                Ok(resp) => (
+                    resp.headers()
+                        .get("content-type")
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or("")
+                        .to_string(),
+                    None,
+                    Some(resp),
+                ),
+                Err(e) => {
+                    let reply = match impersonate_get_headers(url, &[], proxy) {
+                        Ok(reply) => reply,
+                        Err(_) => return Err(e.into()),
+                    };
+                    if !(200..300).contains(&reply.status) {
+                        anyhow::bail!("download failed: HTTP {}", reply.status);
+                    }
+                    (reply.content_type.clone(), Some(reply.body), None)
+                }
+            };
             // ponytail: CDN URLs carry ?sig&params — drop query/fragment or the
             // derived filename is invalid on Windows (os error 123).
             let name = url
@@ -7242,26 +7819,28 @@ pub fn download_files(urls: &[String], dir: &str, proxy: Option<&str>) -> Vec<Ba
             // An extensionless link (`arxiv.org/pdf/2408.09869`) saves a file no
             // pdf tool will accept by name, so take the type from the RESPONSE.
             let mut name = name.to_string();
-            if !name.to_ascii_lowercase().ends_with(".pdf")
-                && resp
-                    .headers()
-                    .get("content-type")
-                    .and_then(|v| v.to_str().ok())
-                    .is_some_and(|c| c.contains("pdf"))
-            {
+            if !name.to_ascii_lowercase().ends_with(".pdf") && content_type.contains("pdf") {
                 name.push_str(".pdf");
             }
             let path = format!("{dir}/{i}_{name}");
             let mut f = std::fs::File::create(&path)?;
-            let reader = resp.into_body().into_reader();
             // ponytail: bound the write. `Read::take` stops the READ, so the
             // excess is never written -- the file on disk is short, not
             // truncated after the fact. `n == cap` is reported as "capped"
             // rather than "truncated" because a source of EXACTLY `cap` bytes
             // takes the same branch and calling that truncated would be a lie.
             let cap = download_max_bytes();
-            let mut limited = std::io::Read::take(reader, cap);
-            let n = std::io::copy(&mut limited, &mut f)?;
+            let n = if let Some(bytes) = wreq_body {
+                let mut limited = std::io::Read::take(bytes.as_slice(), cap);
+                std::io::copy(&mut limited, &mut f)?
+            } else {
+                let reader = resp
+                    .expect("ureq response present")
+                    .into_body()
+                    .into_reader();
+                let mut limited = std::io::Read::take(reader, cap);
+                std::io::copy(&mut limited, &mut f)?
+            };
             Ok(BatchResult {
                 url: url.clone(),
                 title: path,
@@ -7327,9 +7906,21 @@ impl PdfSource {
                 temp: false,
             });
         }
-        let resp = browser_req(http_agent(None)?.get(src))
-            .call()
-            .map_err(|e| anyhow::anyhow!("pdf download failed for {src}: {e}"))?;
+        let (wreq_body, resp) = match browser_req(http_agent(None)?.get(src)).call() {
+            Ok(resp) => (None, Some(resp)),
+            Err(e) => {
+                let reply = match impersonate_get_headers(src, &[], None) {
+                    Ok(reply) => reply,
+                    Err(_) => {
+                        return Err(anyhow::anyhow!("pdf download failed for {src}: {e}"));
+                    }
+                };
+                if !(200..300).contains(&reply.status) {
+                    anyhow::bail!("pdf download failed for {src}: HTTP {}", reply.status);
+                }
+                (Some(reply.body), None)
+            }
+        };
         // Same filename hygiene as `download_files`: a CDN link carries
         // `?sig&params`, and an extensionless link (`arxiv.org/pdf/2408.09869`)
         // would otherwise save a file no pdf tool can identify.
@@ -7351,7 +7942,12 @@ impl PdfSource {
             .unwrap_or(0);
         let path = dir.join(format!("{stamp}-{name}"));
         let mut f = std::fs::File::create(&path)?;
-        let n = std::io::copy(&mut resp.into_body().into_reader(), &mut f)?;
+        let n = if let Some(bytes) = wreq_body {
+            std::io::copy(&mut bytes.as_slice(), &mut f)?
+        } else {
+            let resp = resp.expect("ureq response present");
+            std::io::copy(&mut resp.into_body().into_reader(), &mut f)?
+        };
         if n == 0 {
             let _ = std::fs::remove_file(&path);
             anyhow::bail!("{src} returned an empty body (not a PDF)");
@@ -8522,5 +9118,90 @@ mod pdf_image_tests {
         // 16-bit samples and predictor rows never match w*h*n: still skipped.
         assert!(flate_to_image(2, 2, vec![0; 8]).is_none());
         assert!(flate_to_image(2, 2, vec![0; 14]).is_none());
+    }
+}
+
+#[cfg(test)]
+mod impersonation_helpers_tests {
+    #[test]
+    fn wreq_proxy_accepts_schemeless_and_credentialed_urls() {
+        assert!(super::wreq_proxy("user:pass@proxy.example:8000").is_ok());
+        assert!(super::wreq_proxy("http://user:pass@proxy.example:8000").is_ok());
+        assert!(super::wreq_proxy("http://proxy.example:8000").is_ok());
+        assert!(super::wreq_proxy("not a url").is_err());
+    }
+
+    #[test]
+    fn serp_escalation_and_validator_headers_cover_waf_and_304() {
+        assert!(super::should_impersonate(403, "blocked"));
+        assert!(super::should_impersonate(429, ""));
+        assert!(super::should_impersonate(503, ""));
+        assert!(super::should_impersonate(
+            200,
+            "<title>安全验证码-独立验证</title>"
+        ));
+        assert!(!super::should_impersonate(304, ""));
+        assert!(!super::should_impersonate(200, "normal serp html"));
+        let validators = (Some("\"etag\"".to_string()), Some("date".to_string()));
+        let headers = super::validator_headers(Some(&validators));
+        assert_eq!(
+            headers,
+            vec![("If-None-Match", "\"etag\""), ("If-Modified-Since", "date")]
+        );
+        assert!(super::validator_headers(None).is_empty());
+    }
+
+    #[test]
+    fn extra_gate_detects_baidu_and_yandex_challenge_shells() {
+        assert_eq!(
+            super::extra_gate_kind("<title>安全验证码-独立验证</title>"),
+            Some("baidu_bioc")
+        );
+        assert_eq!(
+            super::extra_gate_kind("redirect https://wappass.baidu.com/static/captcha"),
+            Some("baidu_bioc")
+        );
+        assert_eq!(
+            super::extra_gate_kind("<title>Verification</title><script src=showcaptcha.js>"),
+            Some("yandex_smartcaptcha")
+        );
+        assert_eq!(
+            super::extra_gate_kind("<title>Are you not a robot?</title>"),
+            Some("yandex_smartcaptcha")
+        );
+        assert_eq!(super::extra_gate_kind("<title>Verification</title>"), None);
+        assert_eq!(
+            super::extra_gate_kind("<title>Normal</title> captcha docs"),
+            None
+        );
+    }
+
+    #[test]
+    fn finish_http_fetch_truncates_and_keeps_pagination_headers() {
+        let v = super::finish_http_fetch(
+            "https://example.com",
+            10,
+            200,
+            "text/html; charset=utf-8",
+            None,
+            vec![("x-total-count".to_string(), "42".to_string())],
+            "abcdefghijklmnopqrstuvwxyz".to_string(),
+        )
+        .unwrap();
+        assert_eq!(v["text"], "abcdefghij");
+        assert_eq!(v["truncated"], true);
+        assert_eq!(v["headers"]["x-total-count"], "42");
+        assert!(
+            super::finish_http_fetch(
+                "https://example.com",
+                10,
+                404,
+                "text/html",
+                None,
+                vec![],
+                "missing".to_string(),
+            )
+            .is_err()
+        );
     }
 }

@@ -33,8 +33,9 @@ pub fn tool_names() -> Vec<String> {
 /// The MCP dispatcher, for a caller that is not a transport: `webrain tool`
 /// reuses it so the CLI surface cannot drift from the MCP one.
 pub use tools::{
-    browserless_tool, call_tool, crawl_without_browser, fetch_http_from_args, is_known_tool,
-    missing_required, normalize_name, serp_from_args, tool_examples, tool_help, watch_from_args,
+    batch_http_from_args, browserless_tool, call_tool, crawl_without_browser, fetch_http_from_args,
+    is_known_tool, missing_required, normalize_name, search_from_args, serp_from_args,
+    tool_examples, tool_help, watch_from_args,
 };
 
 /// `(name, hint)` per tool, for a menu that has to fit on one row. The hint is
@@ -88,6 +89,18 @@ fn tool_error(id: Option<Value>, msg: &str) -> Value {
         "jsonrpc": "2.0",
         "id": id,
         "result": {"content": [{"type": "text", "text": text}], "isError": true}
+    })
+}
+
+fn tool_result(id: Option<Value>, result: Value) -> Value {
+    let is_err = result.get("status").and_then(|v| v.as_str()) == Some("error");
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "result": {
+            "content": [{"type": "text", "text": serde_json::to_string(&result).unwrap_or_else(|_| "{}".into())}],
+            "isError": is_err
+        }
     })
 }
 
@@ -527,46 +540,16 @@ async fn handle_tools_call(
     }
     // ponytail: webrain_search uses ureq (no browser), so skip CDP connect too.
     if tool_name == "webrain_search" {
-        let q = arguments.get("q").and_then(|v| v.as_str()).unwrap_or("");
-        if q.is_empty() {
-            return json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":r#"{"status":"error","message":"q required"}"#}],"isError":true}});
+        let result = crate::tools::search_from_args(&arguments).await;
+        return tool_result(id, result);
+    }
+    // `webrain_batch` op=scrape|read is pure HTTP and has no need for a CDP
+    // connection; serve it before the browser attach. Browser ops still fall
+    // through to the normal attached-batch path below.
+    if tool_name == "webrain_batch" {
+        if let Some(result) = crate::tools::batch_http_from_args(&arguments).await {
+            return tool_result(id, result);
         }
-        let engine = arguments
-            .get("engine")
-            .and_then(|v| v.as_str())
-            .unwrap_or("duckduckgo");
-        // Percent-encode the query — space→+ lets &/#/% inject params or
-        // truncate the query ("C++" became ambiguous "C+++").
-        let encoded: String = url::form_urlencoded::byte_serialize(q.as_bytes()).collect();
-        let url = match engine {
-            "bing" => format!("https://www.bing.com/search?q={encoded}"),
-            "brave" => format!("https://search.brave.com/search?q={encoded}"),
-            "google" => format!("https://www.google.com/search?q={encoded}"),
-            _ => format!("https://html.duckduckgo.com/html/?q={encoded}"),
-        };
-        let engine = engine.to_string();
-        // Explicit `proxy` wins and never rotates; otherwise the
-        // WEBRAIN_PROXIES pool -- the same rule serp follows. A launched
-        // browser's exit is separate: that one is baked into
-        // `--proxy-server` at launch and covers every browser-path tool.
-        let proxy = arguments
-            .get("proxy")
-            .and_then(|v| v.as_str())
-            .map(String::from)
-            .or_else(webrain_core::proxy::next_proxy);
-        let result = tokio::task::spawn_blocking(move || {
-                    match webrain_core::engines::http_fetch_proxied(&url, proxy.as_deref()) {
-                        Ok(v) => {
-                            json!({"status":"ok","engine":engine,"url":url,"text":v.get("text").cloned().unwrap_or_default()})
-                        }
-                        Err(e) => json!({"status":"error","message":e.to_string()}),
-                    }
-                })
-                .await
-                .unwrap_or_else(|e| {
-                    json!({"status":"error","message":format!("search task failed: {e}")})
-                });
-        return json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":serde_json::to_string(&result).unwrap_or_default()}],"isError":result.get("status").and_then(|v|v.as_str())==Some("error")}});
     }
     // ponytail: serp HTTP engines (duckduckgo/bing/auto) use ureq — no
     // browser, so skip CDP connect too. `google`/`brave` are JS-gated →
