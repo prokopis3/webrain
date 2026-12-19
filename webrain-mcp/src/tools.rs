@@ -1084,7 +1084,7 @@ pub fn list_tools() -> Vec<Value> {
         }),
         json!({
             "name": "scrape",
-            "description": "Fetch ONE URL's content over plain HTTP — no browser, 10-100x faster, zero memory. Returns {url, status, text, needs_js}. For static pages / quick probes / pagination probing. For JS/SPA pages use navigate.",
+            "description": "Fetch ONE URL's content over plain HTTP — no browser, 10-100x faster, zero memory. Returns {url, status, text, needs_js}. For static pages / quick probes / pagination probing. If a WAF gates the pure-Rust client, it retries once with a Chrome-145 TLS/HTTP2 fingerprint (BoringSSL) before reporting a challenge. For JS/SPA pages use navigate.",
             "inputSchema": {"type": "object", "properties": {
                 "url": {"type": "string"},
                 "base_selector": {"type": "string", "description": "optional CSS schema: selector per repeated item. With it the FULL page is fetched (no 3000-char probe cap) and parsed with the same field vocabulary as extract mode=schema -- no browser, so it runs on the shared pool."},
@@ -2594,6 +2594,165 @@ fn browserless_crawl<'a>(name: &'a str, args: &Value) -> Option<(&'a str, Value)
 /// to the normal browser path. `lib::handle_tools_call` uses it to skip the
 /// mandatory CDP connect for the advertised "no browser" modes, which used to
 /// refuse to run at all on a machine without Chrome.
+/// `webrain_search` over plain HTTP. Lives here so the MCP server and the
+/// offline `webrain tool` CLI share one implementation and both skip CDP.
+pub async fn search_from_args(arguments: &Value) -> Value {
+    let q = arguments.get("q").and_then(|v| v.as_str()).unwrap_or("");
+    if q.is_empty() {
+        return json!({"status":"error","message":"q required"});
+    }
+    let engine = arguments
+        .get("engine")
+        .and_then(|v| v.as_str())
+        .unwrap_or("duckduckgo");
+    // Percent-encode the query — space→+ lets &/#/% inject params or
+    // truncate the query ("C++" became ambiguous "C+++").
+    let encoded: String = url::form_urlencoded::byte_serialize(q.as_bytes()).collect();
+    let url = match engine {
+        "bing" => format!("https://www.bing.com/search?q={encoded}"),
+        "brave" => format!("https://search.brave.com/search?q={encoded}"),
+        "google" => format!("https://www.google.com/search?q={encoded}"),
+        _ => format!("https://html.duckduckgo.com/html/?q={encoded}"),
+    };
+    let engine = engine.to_string();
+    // Explicit `proxy` wins and never rotates; otherwise the WEBRAIN_PROXIES
+    // pool — the same rule serp follows.
+    let proxy = arguments
+        .get("proxy")
+        .and_then(|v| v.as_str())
+        .map(String::from)
+        .or_else(webrain_core::proxy::next_proxy);
+    tokio::task::spawn_blocking(move || {
+        match webrain_core::engines::http_fetch_proxied(&url, proxy.as_deref()) {
+            Ok(v) => json!({"status":"ok","engine":engine,"url":url,"text":v.get("text").cloned().unwrap_or_default()}),
+            Err(e) => json!({"status":"error","message":e.to_string()}),
+        }
+    })
+    .await
+    .unwrap_or_else(|e| json!({"status":"error","message":format!("search task failed: {e}")}))
+}
+
+/// Browserless batch ops (`scrape`, `read`): same engines and row shape as
+/// `webrain_batch`, callable before any CDP backend exists. Returns `None` for
+/// browser ops so the normal call_batch path handles them.
+pub async fn batch_http_from_args(args: &Value) -> Option<Value> {
+    let op = args.get("op").and_then(|v| v.as_str()).unwrap_or("fetch");
+    if !matches!(op, "scrape" | "read") {
+        return None;
+    }
+    let urls: Vec<String> = args
+        .get("urls")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(String::from))
+                .collect()
+        })
+        .unwrap_or_default();
+    if urls.is_empty() {
+        return Some(json!({"status": "error", "message": "urls required"}));
+    }
+    let concurrency = crate::clamp_concurrency_for(
+        args.get("concurrency")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(4)
+            .max(1) as usize,
+        1,
+    );
+    let proxy = args
+        .get("proxy")
+        .and_then(|v| v.as_str())
+        .filter(|p| !p.is_empty())
+        .map(String::from);
+    let t0 = std::time::Instant::now();
+    let results = match op {
+        "scrape" => {
+            let base = args
+                .get("base_selector")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let fields = args
+                .get("fields")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
+            batch_scrape(
+                &urls,
+                &base,
+                &fields,
+                concurrency,
+                proxy.as_deref(),
+                args.get("if_changed")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+            )
+            .await
+        }
+        "read" => {
+            let query = args
+                .get("query")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let top_k = args
+                .get("top_k")
+                .and_then(|v| v.as_i64())
+                .map(|n| n.max(0) as usize)
+                .unwrap_or(0);
+            let read = webrain_core::read::ReadOpts {
+                outline_only: args
+                    .get("outline")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false),
+                filter: args
+                    .get("filter")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(String::from),
+                max_chars: args
+                    .get("max_chars")
+                    .and_then(|v| v.as_i64())
+                    .map(|n| n.max(0) as usize)
+                    .unwrap_or(0),
+                proxy: None,
+            };
+            batch_read(&urls, concurrency, proxy.as_deref(), &query, top_k, &read).await
+        }
+        _ => unreachable!(),
+    };
+    let total = results.len();
+    let ok = results.iter().filter(|r| r.error.is_none()).count();
+    let errors = total.saturating_sub(ok);
+    let ms_total: u64 = results.iter().map(|r| r.ms as u64).sum();
+    let mut payload = json!({
+        "status": "ok",
+        "count": total,
+        "results": results,
+        "stats": {
+            "total": total,
+            "ok": ok,
+            "errors": errors,
+            "ms_total": ms_total,
+            "ms_wall": t0.elapsed().as_millis() as u64,
+            "requested_concurrency": concurrency,
+            "effective_concurrency": concurrency.min(urls.len()).max(1),
+        }
+    });
+    if let Some(path) = args.get("output").and_then(|v| v.as_str()) {
+        if let Ok(json) = serde_json::to_string_pretty(&payload) {
+            if let Some(parent) = std::path::Path::new(path).parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            match std::fs::write(path, json) {
+                Ok(_) => payload["written_to"] = json!(path),
+                Err(e) => payload["write_error"] = json!(e.to_string()),
+            }
+        }
+    }
+    Some(payload)
+}
+
 pub async fn crawl_without_browser(name: &str, args: &Value) -> Option<Value> {
     let name = normalize_name(name);
     let (n, a) = browserless_crawl(&name, args)?;

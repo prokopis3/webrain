@@ -1415,6 +1415,8 @@ fn main() -> anyhow::Result<()> {
                 "webrain_scrape" | "webrain_fetch_http" => {
                     Some(webrain_mcp::fetch_http_from_args(&tool_args))
                 }
+                "webrain_search" => Some(rt.block_on(webrain_mcp::search_from_args(&tool_args))),
+                "webrain_batch" => rt.block_on(webrain_mcp::batch_http_from_args(&tool_args)),
                 "webrain_watch" => Some(webrain_mcp::watch_from_args(&tool_args)),
                 "webrain_serp" => Some(rt.block_on(webrain_mcp::serp_from_args(&tool_args, None))),
                 // Auth state manages its own CDP target (cdp_url/port), so it
