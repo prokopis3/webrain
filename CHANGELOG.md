@@ -98,6 +98,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   panicking; the `soak` example and tab-budget callers remain coherent.
 - **Dependency refresh: `zip` 9.10.0.** Engine/archive extraction continues
   through the existing zip-slip guarded extractor with the refreshed crate.
+- **Dependency refresh: `htmd` 0.8.1.** HTML-to-Markdown conversion for
+  `webrain read` and batch markdown uses the refreshed converter.
 - **Dependency refresh: `copilot-sdk` 2.0.16.** The optional `chat` feature
   uses the refreshed SDK; its public API usage stays unchanged.
 
