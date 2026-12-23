@@ -100,6 +100,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   through the existing zip-slip guarded extractor with the refreshed crate.
 - **Dependency refresh: `htmd` 0.8.1.** HTML-to-Markdown conversion for
   `webrain read` and batch markdown uses the refreshed converter.
+- **Dependency refresh: `rusqlite` 0.44.0.** The `chat` feature's bundled
+  SQLite conversation store uses the refreshed driver.
 
 ## [0.24.3] - 2026-12-18
 
