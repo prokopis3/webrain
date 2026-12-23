@@ -93,6 +93,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   navigation** (was the 30s CDP/Obscura default unless explicitly overridden),
   so slow JS-heavy pages rendered by lightweight engines can finish instead of
   timing out.
+- **Dependency refresh: `rusqlite` 0.44.0.** The `chat` feature's bundled
+  SQLite conversation store uses the refreshed driver.
 
 ## [0.24.3] - 2026-12-18
 
