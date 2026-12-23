@@ -7,9 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
+### Changed
 
-_No unreleased changes yet._
+- **Landing “What shipped” cards synced to v0.25.0** — replaced the v0.24.3 headlines with the all-engine SERP sets and wreq Chrome-145 browserless fallback; README, docs and changelog version pins remain at 0.25.0.
 
 ## [0.25.0] - 2026-12-23
 
