@@ -348,6 +348,15 @@ pub fn read_url(raw: &str, opts: &ReadOpts) -> anyhow::Result<Value> {
         let md_candidate = cand != url;
         match crate::engines::http_get_accept(&cand, Some(ACCEPT), proxy) {
             Ok((status, ct, body)) if (200..300).contains(&status) && !body.trim().is_empty() => {
+                // A WAF can answer 200 with a verification shell (Cloudflare, Baidu
+                // BIOC, Yandex SmartCaptcha). Treat it as a gate, never as markdown.
+                if let Some(kind) = crate::engines::classify_gate(status, None, &body) {
+                    tried.push(json!({
+                        "url": cand, "status": status, "content_type": ct,
+                        "challenge": kind,
+                    }));
+                    break;
+                }
                 let source = if is_markdown(&ct) {
                     "markdown"
                 } else if is_plain(&ct) {
@@ -379,7 +388,7 @@ pub fn read_url(raw: &str, opts: &ReadOpts) -> anyhow::Result<Value> {
             Ok((status, ct, body)) => {
                 // 4xx is data now, not a transport error: name the gate and stop
                 // (the `.md`/`index.md` guesses would only collect the same block).
-                let challenge = crate::browser::classify_http_gate(status, None, &body);
+                let challenge = crate::engines::classify_gate(status, None, &body);
                 tried.push(json!({
                     "url": cand, "status": status, "content_type": ct,
                     "challenge": challenge,

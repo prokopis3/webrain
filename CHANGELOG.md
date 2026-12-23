@@ -29,6 +29,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   frontmatter on high-intent pages, keyword-rich comparison heading and four new FAQ entries.
 - **ARCHITECTURE / AGENTS** — MCP tool names corrected to bare names and the CLI-without-LLM surface
   and Docker image added as first-class entry points.
+### Added
+
+- **Rust wreq Chrome-145 HTTP/2 fallback for browserless HTTPS fetches.** `ureq`
+  still handles the fast pooled path first; when a WAF gates it (Cloudflare,
+  Baidu BIOC, Yandex SmartCaptcha), times out, or returns a transport/non-2xx
+  error, the request retries once through `wreq` with BoringSSL Chrome-145 TLS
+  and HTTP/2 fingerprinting (per-proxy client cache, cookie jar, proxy auth,
+  gzip/brotli/zstd). Covers scrape, schema/autoschema extraction, read,
+  SERP/HTTP search helpers, `if_changed`, `fetch_links_http`, crawl bodies,
+  sitemap discovery, URL validation, downloads and PDF URLs.
+
+### Fixed
+
+- **Browserless `webrain_batch` (`scrape`/`read`) and `webrain_search` work
+  without CDP** from both MCP and `webrain tool`; they no longer demand a
+  browser connection before reaching the HTTP engines.
+- **HTTP-200 challenge shells are classified instead of emitted as content.**
+  Baidu BIOC and Yandex SmartCaptcha pages are reported as explicit challenges
+  in scrape/read/batch paths; `read` no longer returns captcha HTML as markdown.
+- **`http_get_body` leaves non-gate statuses to the caller**, fixing the HTTP
+  crawl `Retry-After` handling (429 must reach the retry scheduler, not be
+  replaced by an imposter request).
 
 ## [0.24.3] - 2026-12-18
 

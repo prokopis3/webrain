@@ -41,6 +41,11 @@ base64 = "0.23"
 # with a jar 200/58 KB), and session cookies are what bing/baidu hand out on
 # their first reply. Behaviour for engines that never set a cookie is unchanged.
 ureq = { version = "3", features = ["json", "cookies"] }
+# Chrome TLS/HTTP2 fingerprint parity (BoringSSL + Grease/HTTP2 settings) for
+# WAF-gated pages: ureq's rustls path cannot emit Chrome's JA3/JA4. Kept as an
+# escalation so ordinary fetches stay on the pure-Rust pooled agent.
+wreq = { version = "0.16", features = ["gzip", "brotli", "deflate", "zstd", "cookies"] }
+wreq-util = "0.2"
 # HTTP bodies are decoded with the Content-Type charset instead of lossy UTF-8:
 # a Shift_JIS/GBK/windows-1252 page otherwise becomes silent mojibake. Already in
 # the lockfile through the HTML parser, so this is a direct-dependency change only.
