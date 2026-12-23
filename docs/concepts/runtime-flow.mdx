@@ -36,7 +36,7 @@ flowchart TD
   the binary and the non-MCP CLI (fetch, screenshot, spider, doctor, launch,
   login, vault, cookies, engine spawning).
 - **`webrain-mcp`** — the MCP server: stdio + HTTP transports, the JSON-RPC
-  dispatcher, and the 17 consolidated tool schemas + dispatch table.
+  dispatcher, and the 19 consolidated tool schemas + dispatch table.
 - **`webrain-core`** — the runtime: CDP client, engines, install, launch,
   vault, login, vision. Both `webrain-cli` and `webrain-mcp` call into it.
 
@@ -84,7 +84,7 @@ to these executors up front by `tools::map_surface()`.
   `webrain_core::engines`, `webrain_core::backends::cdp`, `webrain_core::login`,
   and `webrain_core::vision`.
 - **`store_launched()` / `close_launched()`** — the launched-browser registry,
-  keyed `"service:profile"`, so `webrain_login` can re-attach to a profile.
+  keyed `"service:profile"`, so `session(op=login)` can re-attach to a profile.
 
 ## Tool execution pipeline
 
@@ -139,7 +139,7 @@ Sessions pool browsers per `session_id` for parallel subagent isolation.
   Secrets are decrypted in-process and injected via CDP — never through the
   model.
 - **Login** (`webrain-core/src/login.rs`): `run_login()` is shared by the CLI
-  (`webrain login`) and the MCP `webrain_login` tool. It navigates, evaluates
+  (`webrain login`) and the MCP `session(op=login)` tool. It navigates, evaluates
   the login JS, then polls `has_session` / `gate_up` — TOTP auto-fill via the
   vault seed, a `waiting_for_human: true` reply on a 2FA gate, and a 15s
   timeout with a clear message (login.rs:96).

@@ -1192,20 +1192,20 @@ pub fn list_tools() -> Vec<Value> {
         }),
         json!({
             "name": "serp",
-            "description": "STRUCTURED search results as typed JSON (position/title/url/domain/snippet) — a SERP API for any LLM. engine: duckduckgo (default) | bing | google | brave | yahoo | baidu | yandex | auto. duckduckgo|bing|yahoo|baidu|yandex|auto are pure HTTP (no browser; yahoo needs the client cookie jar). baidu/yandex are captcha-walled on many IPs, so a refused HTTP attempt is retried in a browser (attached, else guest-launched) before falling back; a wall is never reported as an empty result. google|brave are JS-gated and auto-launch a guest Chrome (or attach to the connected CDP engine), then paginate the results page for more than 10. auto fetches duckduckgo+bing concurrently, then tops up from baidu, yandex and yahoo (yahoo last — it is the one that pages to a deep limit) until `limit` is met; google/brave join via the browser when one is attached, sequential. Relevance-filters junk pages, fuses engines with Reciprocal Rank Fusion over canonicalized URLs (tracking params stripped, AMP/mobile twins folded, `?v=` kept distinct). `engines: [..]` runs that set at once — HTTP engines on the pooled agent, browser engines in their own tabs — instead of one engine or the `auto` ladder. limit 1..=100. Features: provider fallback (fallback, default true), pagination (page), safe search (safe), region/locale (region, e.g. us-en/gb-en/gr-el), request_id + ms + per_engine breakdown + source (actual provider after a fallback) in the reply, retry with backoff. Returns {status, query, engine, source, results[], per_engine[], request_id, ms, skipped[]}.",
+            "description": "STRUCTURED search results as typed JSON (position/title/url/domain/snippet) — a SERP API for any LLM. engine: duckduckgo (default) | bing | google | brave | yahoo | baidu | yandex | auto | all. duckduckgo|bing|yahoo|baidu|yandex|auto are pure HTTP (no browser; yahoo needs the client cookie jar). baidu/yandex are captcha-walled on many IPs, so a refused HTTP attempt is retried in a browser (attached, else guest-launched) before falling back; a wall is never reported as an empty result. google|brave are JS-gated and use the connected CDP engine (CDP_URL or default 9222), or launch a persistent-profile Chrome on the configured loopback endpoint when none is attached, then paginate the results page for more than 10. auto fetches duckduckgo+bing concurrently, then tops up from baidu, yandex and yahoo (yahoo last — it is the one that pages to a deep limit) until `limit` is met; google/brave join via the browser when one is attached, sequential. Relevance-filters junk pages, fuses engines with Reciprocal Rank Fusion over canonicalized URLs (tracking params stripped, AMP/mobile twins folded, `?v=` kept distinct). `engines: [..]` runs that set at once — HTTP engines on the pooled agent, browser engines in their own tabs — instead of one engine or the `auto` ladder; `[\"all\"]` means every concrete engine. limit 1..=100. Features: provider fallback (fallback, default true), pagination (page), safe search (safe), region/locale (region, e.g. us-en/gb-en/gr-el), request_id + ms + per_engine breakdown + source (actual provider after a fallback) in the reply, retry with backoff. Returns {status, query, engine, source, results[], per_engine[], request_id, ms, skipped[]}.",
             "inputSchema": {"type": "object", "properties": {
                 "q": {"type": "string"},
-                "engine": {"type": "string", "enum": ["duckduckgo","bing","google","brave","yahoo","baidu","yandex","auto"], "default": "duckduckgo", "description": "duckduckgo|bing|yahoo|baidu|yandex|auto = HTTP (no browser); yahoo pages on b=11,21,...; baidu serves ~7 organic rows then a security check; yandex serves SmartCaptcha from datacenter IPs. brave = keyed API when BRAVE_API_KEY is set, else guest-browser flow; google = guest-browser flow"},
-                "engines": {"type": "array", "items": {"type": "string", "enum": ["duckduckgo","bing","google","brave","yahoo","baidu","yandex"]}, "description": "Run THESE engines at once and fuse them (RRF), e.g. [\"google\",\"brave\",\"yahoo\"] — overrides `engine`. HTTP engines run concurrently on the pooled agent, browser engines in their own tabs when the backend can address one; an engine that walls or has no backend is listed in `skipped` with the reason."},
+                "engine": {"type": "string", "enum": ["duckduckgo","bing","google","brave","yahoo","baidu","yandex","auto","all"], "default": "duckduckgo", "description": "duckduckgo|bing|yahoo|baidu|yandex|auto = HTTP (no browser); yahoo pages on b=11,21,...; baidu serves ~7 organic rows then a security check; yandex serves SmartCaptcha from datacenter IPs. brave = keyed API when BRAVE_API_KEY is set, else browser flow; google = browser flow; all = every concrete engine in one fused set."},
+                "engines": {"type": "array", "items": {"type": "string", "enum": ["duckduckgo","bing","google","brave","yahoo","baidu","yandex","all"]}, "description": "Run THESE engines at once and fuse them (RRF), e.g. [\"google\",\"brave\",\"yahoo\"] — overrides `engine`. HTTP engines run concurrently on the pooled agent, browser engines in their own tabs when the backend can address one; [\"all\"] expands to every concrete engine. An engine that walls or has no backend is listed in `skipped` with the reason."},
                 "limit": {"type": "integer", "default": 10, "description": "max results, 1..=100"},
                 "page": {"type": "integer", "default": 0, "description": "0-based results page"},
                 "safe": {"type": "boolean", "default": false},
                 "region": {"type": "string", "description": "locale/region, e.g. us-en, gb-en, gr-el, de-de"},
-                "browser": {"type": "boolean", "default": false, "description": "bing only: true attaches/launches a guest Chrome and paginates its results page for more than ~10 results. Default false keeps the pure-HTTP path (measured 2026-10-10: 11 results for duckduckgo, 10 for bing at limit=50). google always needs a browser; brave needs one only when BRAVE_API_KEY is unset. Both ignore this flag."},
+                "browser": {"type": "boolean", "default": false, "description": "bing only: true attaches/launches Chrome and paginates its results page for more than ~10 results. Default false keeps the pure-HTTP path (measured 2026-10-10: 11 results for duckduckgo, 10 for bing at limit=50). google always needs a browser; brave needs one only when BRAVE_API_KEY is unset. Both ignore this flag."},
                 "fallback": {"type": "boolean", "default": true, "description": "fall back to another provider when the requested engine errors or returns zero"},
                 "http": {"type": "boolean", "default": false, "description": "Never touch a browser: no render, no guest launch, even when one is attached. The plain-HTML engines still answer; a browser-only engine is reported in `skipped`. Use it for the fastest possible SERP (sub-second per HTTP engine)."},
                 "retries": {"type": "integer", "default": 2, "description": "transient-failure retries with backoff, 0..=5"},
-                "proxy": {"type": "string", "description": "HTTP(S)/SOCKS proxy URL (e.g. http://user:pass@host:port) for the HTTP engines (duckduckgo/bing/auto) and baked into the guest Chrome launch for google/brave. Omit to use the WEBRAIN_PROXIES rotation pool instead (round-robin across exits, auto-rotating off a 403/429/503 wall); an explicit URL here is honored as-is and never rotates."}
+                "proxy": {"type": "string", "description": "HTTP(S)/SOCKS proxy URL (e.g. http://user:pass@host:port) for the HTTP engines (duckduckgo/bing/auto) and baked into the auto-launched Chrome for google/brave. Omit to use the WEBRAIN_PROXIES rotation pool instead (round-robin across exits, auto-rotating off a 403/429/503 wall); an explicit URL here is honored as-is and never rotates."}
             }, "required": ["q"]}
         }),
         json!({
@@ -5678,7 +5678,8 @@ pub async fn serp_from_args(args: &Value, backend: Option<&CdpBackend>) -> Value
             .get("engine")
             .and_then(|v| v.as_str())
             .unwrap_or("duckduckgo")
-            .to_string(),
+            .trim()
+            .to_ascii_lowercase(),
         limit: args
             .get("limit")
             .and_then(|v| v.as_u64())
@@ -5710,32 +5711,40 @@ pub async fn serp_from_args(args: &Value, backend: Option<&CdpBackend>) -> Value
     };
     // `engines: ["google","brave","yahoo"]` — the caller's own set, run at the
     // same time and fused, instead of one engine (or the fixed `auto` ladder).
-    let set: Vec<String> = args
+    let raw_set: Vec<String> = args
         .get("engines")
         .and_then(|v| v.as_array())
         .map(|a| {
             a.iter()
                 .filter_map(|x| x.as_str().map(|s| s.trim().to_ascii_lowercase()))
                 .filter(|s| !s.is_empty())
-                .collect()
+                .collect::<Vec<String>>()
         })
         .unwrap_or_default();
+    let set = webrain_core::serp::normalize_engine_set(&raw_set);
+    let all_engines = opts.engine == "all" && set.is_empty();
+    let set: Vec<String> = if all_engines {
+        webrain_core::serp::normalize_engine_set(&["all".to_string()])
+    } else {
+        set
+    };
     // google/brave need a browser — the lib.rs short-circuit routes HTTP engines
     // around the backend; here (call_tool) a backend may or may not be attached,
     // and lib.rs auto-launches a guest browser when none is. brave is
     // browser-optional once its keyed API is configured.
-    let wants_browser = set.iter().any(|e| e == "google") || {
-        let brave = set.iter().any(|e| e == "brave") || opts.engine == "brave";
-        brave && !webrain_core::serp::brave_api_ready()
-    };
+    let single = set.is_empty();
+    let wants_browser = webrain_core::serp::engine_set_needs_browser(&set)
+        || (single && opts.engine == "brave" && !webrain_core::serp::brave_api_ready());
     // google needs a browser, and lib.rs auto-launches a guest for it, so the
     // backend must already be resolved here. An unkeyed brave is attach-only now
     // (lib.rs no longer guest-launches it: a one-page render left a CDP endpoint
     // running), so with no backend it goes through the core's fallback chain
     // instead of failing — brave's own HTTP page is a JS shell with no rows.
-    let single_brave = opts.engine == "brave" && set.is_empty();
-    if (opts.engine == "google" || (wants_browser && !single_brave)) && backend.is_none() {
-        return json!({"status": "error", "message": "engine 'google' (and 'brave' in an engines set) requires a connected browser (set CDP_URL or start Chrome with --remote-debugging-port=9222; webrain_serp auto-launches a guest browser when none is attached); duckduckgo|bing|yahoo|baidu|yandex|auto work without one"});
+    let single_brave = single && opts.engine == "brave";
+    if backend.is_none()
+        && ((single && opts.engine == "google") || (wants_browser && !single_brave))
+    {
+        return json!({"status": "error", "message": "engine 'google' (and 'brave' in an engines set) requires a connected browser (set CDP_URL or start Chrome with --remote-debugging-port=9222; webrain_serp auto-launches Chrome when none is attached); duckduckgo|bing|yahoo|baidu|yandex|auto work without one"});
     }
     let outcome = if set.is_empty() {
         webrain_core::serp::serp_search(&opts, backend).await

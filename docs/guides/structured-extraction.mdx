@@ -21,7 +21,7 @@ Zero LLM.
 ## 2. Probe the structure
 
 ```text
-webrain_eval   → probe descendant tags/classes + samples → pick fields
+eval   → probe descendant tags/classes + samples → pick fields
 ```
 
 Run small JavaScript to inspect what lives inside a container before you
@@ -61,7 +61,7 @@ the field selectors.
 
 <Warning>
   **Never reach for `observe` (what: `html`) for page text.**
-  `observe` (what: `state` / `clean`), `webrain_eval`, and the
+  `observe` (what: `state` / `clean`), `eval`, and the
   extractors return text/structure far cheaper. `html` is the **LAST resort** —
   only when the task explicitly asks for raw markup.
 </Warning>
@@ -70,11 +70,11 @@ the field selectors.
 
 ```text
 1. navigate(seed)         → read `links` + `challenge`
-2. webrain_eval                   → discover pagination hrefs structurally
+2. eval                   → discover pagination hrefs structurally
                                    (same-prefix numeric links + next/prev)
 3. derive urls (page range)
 4. extract(mode=autoschema) → container selector
-5. webrain_eval                   → descendant tags/classes + samples → fields
+5. eval                   → descendant tags/classes + samples → fields
 6. batch(op=extract, urls, base_selector, fields, concurrency=8)
 ```
 
