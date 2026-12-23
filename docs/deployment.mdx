@@ -10,14 +10,14 @@ dependencies beyond the browser engines it manages itself.
 ## Docker
 
 A published image lives at **`ghcr.io/prokopis3/webrain`** — `latest` plus bare
-version tags such as `0.24.3` — published by the Engine image workflow after each
+version tags such as `0.25.0` — published by the Engine image workflow after each
 successful release (linux/amd64; the Dockerfile can also be built for other platforms).
 Docker pulls it automatically on first run:
 
 ```bash
 # Published GHCR image — latest, or pin a release tag
 docker run --rm -it ghcr.io/prokopis3/webrain:latest mcp
-docker run --rm -it ghcr.io/prokopis3/webrain:0.24.3 mcp
+docker run --rm -it ghcr.io/prokopis3/webrain:0.25.0 mcp
 
 # Or build from source at the repo root and use that local tag
 docker build -f docker/Dockerfile -t webrain .

@@ -62,7 +62,7 @@ cannot replace a working install.
   default cache. It is the same variable `scripts/install.sh` uses. If a
   `webrain` binary is already there, it is used as-is.
 - `WEBRAIN_VERSION` — pin a release, for example
-  `WEBRAIN_VERSION=0.24.3 npx @webrain/cli --version`. A leading `v` is
+  `WEBRAIN_VERSION=0.25.0 npx @webrain/cli --version`. A leading `v` is
   accepted. The default is this package's own version.
 
 Default cache: `~/.cache/webrain/<version>/`.
@@ -94,7 +94,16 @@ The version in `package.json` is maintained by hand: bump it in the same commit
 as `[workspace.package].version` in the root `Cargo.toml`. The package must not
 claim a version whose release assets are not on GitHub yet.
 
-Maintainers publish with the workflow shipped next to this package (publish-npm.workflow.yml); copy it to `.github/workflows/publish-npm.yml` with a token that has the GitHub `workflow` scope
-(`workflow_dispatch`, `NPM_TOKEN` secret, `--provenance`). It is intentionally
-not triggered by a tag: `release.yml` uploads the binaries for the same tag, and
-npm must not announce a version while those assets are still building.
+Maintainers publish with the workflow shipped next to this package
+(`publish-npm.workflow.yml`). Copy it to `.github/workflows/publish-npm.yml` using
+a GitHub token that has the `workflow` scope; it then runs automatically after the
+`Release` workflow completes successfully and can also be dispatched manually once
+the release assets exist. It validates the shim,
+checks that `package.json` and `Cargo.toml` agree, skips a version already on the
+registry, and runs `npm publish --access public --provenance`.
+
+**Required repository secret:** `NPM_TOKEN` — an npm automation token (or a granular
+token with read/write permission and 2FA bypass) belonging to an account that can
+publish in the `@webrain` npm scope. The workflow uses the built-in OIDC
+`id-token` for provenance; a GitHub token cannot publish to npm. If the version is
+not yet on npm and `NPM_TOKEN` is unset, the token check fails with instructions.

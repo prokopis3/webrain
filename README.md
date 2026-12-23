@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <b>Latest release:</b> v0.24.3 (2026-12-18) ·
+  <b>Latest release:</b> v0.25.0 (2026-12-23) ·
   <a href="https://github.com/prokopis3/webrain/releases">Releases</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="https://github.com/prokopis3/webrain/pkgs/container/webrain">Docker image</a>
@@ -70,7 +70,7 @@ webrain doctor           # proves the install end to end
 claude mcp add webrain -- webrain mcp            # stdio; --http 9223 also supported
 ```
 
-Or run the published container (GHCR, linux/amd64 — pulls automatically; pin a tag such as `0.24.3`, or build locally with `docker build -f docker/Dockerfile -t webrain .`):
+Or run the published container (GHCR, linux/amd64 — pulls automatically; pin a tag such as `0.25.0`, or build locally with `docker build -f docker/Dockerfile -t webrain .`):
 
 ```bash
 docker run --rm -it ghcr.io/prokopis3/webrain:latest mcp
@@ -95,7 +95,7 @@ status and usage are in [installation-npx](https://docs.webrayn.dev/installation
 > `@webrain/cli` on npm is **not published yet** (the registry returns 404). Use the installers above or run the shim from a checkout; status and usage: [installation-npx](https://docs.webrayn.dev/installation-npx).
 
 > [!NOTE]
-> Docker is published at **`ghcr.io/prokopis3/webrain`** with `latest` and version tags such as `0.24.3` (linux/amd64). For loopback HTTP MCP with persistent volumes use `docker compose -f docker/docker-compose.yml up -d`; to build for another platform use `docker build -f docker/Dockerfile -t webrain .`.
+> Docker is published at **`ghcr.io/prokopis3/webrain`** with `latest` and version tags such as `0.25.0` (linux/amd64). For loopback HTTP MCP with persistent volumes use `docker compose -f docker/docker-compose.yml up -d`; to build for another platform use `docker build -f docker/Dockerfile -t webrain .`.
 
 ### Updating and from source
 

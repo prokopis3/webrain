@@ -1,25 +1,27 @@
-# Intended location: .github/workflows/publish-npm.yml
-# It ships here because the automation token used for this PR lacks the GitHub
-# `workflow` scope, which blocks creating or updating anything under `.github/`.
-# Move this file to .github/workflows/publish-npm.yml with a token that has it.
 # ============================================================================
 # Publish @webrain/cli to the npm registry.
 # ============================================================================
 # The package is a zero-dependency downloader shim: `npm publish` is the whole
 # build, so there is no `npm ci` and no build step.
 #
-# Manual on purpose. A tag trigger would race `release.yml`, which uploads the
-# binaries for that same tag; npm must not announce a version whose release
-# assets are still building. Run this after the release job finishes.
+# Triggered when the Release workflow completes successfully, so npm never
+# announces a version whose release assets are still building. Also available
+# through workflow_dispatch after assets exist. An already-published version
+# is skipped instead of failing.
 #
-# Required repository secret: NPM_TOKEN — an npm automation token allowed to
-# publish in the @webrain scope. Provenance needs the public repository and the
-# id-token permission below.
+# Required repository secret: NPM_TOKEN — an npm automation token (or granular
+# token with read/write + bypass 2FA) whose account can publish in the @webrain
+# scope. Provenance uses the built-in OIDC token via id-token: write, not a
+# GitHub token. If the version is not yet on npm and NPM_TOKEN is unset, the
+# token check fails with the exact setup instruction.
 # ============================================================================
 
 name: Publish @webrain/cli
 
 on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   workflow_dispatch:
 
 concurrency:
@@ -34,9 +36,14 @@ jobs:
   publish:
     name: Validate and publish @webrain/cli
     runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.ref }}
 
       - uses: actions/setup-node@v7
         with:
@@ -62,6 +69,7 @@ jobs:
           '
 
       - name: Keep the npm version in sync with Cargo.toml
+        id: version
         shell: bash
         run: |
           set -euo pipefail
@@ -77,18 +85,7 @@ jobs:
             exit 1
           fi
           echo "version=$PKG_VERSION" >> "$GITHUB_OUTPUT"
-        id: version
-
-      - name: Check the npm token
-        shell: bash
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [[ -z "${NODE_AUTH_TOKEN:-}" ]]; then
-            echo "::error::NPM_TOKEN is not set; add a token that can publish @webrain/cli, then re-run."
-            exit 1
-          fi
+          echo "Validated @webrain/cli@$PKG_VERSION against Cargo.toml"
 
       - name: Check the registry
         id: registry
@@ -103,6 +100,18 @@ jobs:
             echo "publish=false" >> "$GITHUB_OUTPUT"
           else
             echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check the npm token
+        if: steps.registry.outputs.publish == 'true'
+        shell: bash
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${NODE_AUTH_TOKEN:-}" ]]; then
+            echo "::error::NPM_TOKEN is not set; add an npm automation token (or granular token with publish rights and 2FA bypass) that can publish @webrain/cli in the @webrain npm scope, then re-run this workflow."
+            exit 1
           fi
 
       - name: Publish to the npm registry
