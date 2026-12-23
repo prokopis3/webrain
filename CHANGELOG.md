@@ -93,6 +93,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   navigation** (was the 30s CDP/Obscura default unless explicitly overridden),
   so slow JS-heavy pages rendered by lightweight engines can finish instead of
   timing out.
+- **Dependency refresh: `htmd` 0.8.1.** HTML-to-Markdown conversion for
+  `webrain read` and batch markdown uses the refreshed converter.
 
 ## [0.24.3] - 2026-12-18
 
