@@ -52,7 +52,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   crawl `Retry-After` handling (429 must reach the retry scheduler, not be
   replaced by an imposter request).
 - **Linux OpenSSL-backed `chat` builds link again:** wreq enables BoringSSL's
-  `prefix-symbols` so its SSL/crypto symbols no longer collide with OpenSSL.
+  `prefix-symbols` on Linux GNU, and the `webrain` build script passes the
+  shared OS `libssl.so`/`libcrypto.so` by absolute path when `chat` is enabled
+  so OS OpenSSL and prefixed BoringSSL can coexist in one binary.
 - **Static musl builds stay on the ureq-only fallback** instead of requiring a
   C++ musl cross-toolchain for BoringSSL; non-musl Linux/macOS/Windows keep the
   wreq Chrome-145 escalation.
