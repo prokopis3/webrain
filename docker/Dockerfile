@@ -40,12 +40,16 @@ ARG TARGETARCH
 # rasterisation); `chat` adds the ~135 MB Copilot runtime and links OS OpenSSL,
 # so it is opt-in:  docker build --build-arg FEATURES=pdfium,chat …
 ARG FEATURES=pdfium
-# Link-time build deps. The slim Rust image normally already carries these;
-# installing them explicitly means a future base change cannot remove one
+# Link-time/build-time deps. The slim Rust image normally already carries gcc,
+# but installing them explicitly means a future base change cannot remove one
 # silently and surface as an unexplained link error. `libssl-dev` is for the
 # optional `chat` feature, which links OS OpenSSL 3 rather than a vendored copy.
+# `git`, `cmake`, `make`, `g++` and `libclang-dev` are required by `btls-sys`
+# (wreq's BoringSSL backend): its build script runs git on the vendored
+# BoringSSL tree, builds it with CMake/make, and runs bindgen against libclang,
+# so the Linux image fails before linking without them.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends gcc libc6-dev pkg-config libssl-dev \
+    && apt-get install -y --no-install-recommends gcc g++ libc6-dev pkg-config libssl-dev git cmake make libclang-dev \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 # Copy only the workspace manifests + crate sources — the previous `COPY . .`

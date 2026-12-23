@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Landing “What shipped” cards synced to v0.25.0** — replaced the v0.24.3 headlines with the all-engine SERP sets and wreq Chrome-145 browserless fallback; README, docs and changelog version pins remain at 0.25.0.
 
+### Fixed
+
+- **Docker builder includes git and CMake for wreq/BoringSSL** — `btls-sys` runs git on its vendored BoringSSL tree and builds it with CMake; the Docker builder stage now installs `git`, `cmake`, `make`, `g++` and `libclang-dev`, fixing the v0.25.0 Engine image build.
+
 ## [0.25.0] - 2026-12-23
 
 This minor release adds one-shot **all-engine SERP sets** (`webrain serp --engine all` / `--engines all`, and MCP `engine: "all"`) with RRF fusion in one reply, plus a **Rust wreq Chrome-145 HTTP/2 fallback** for browserless HTTPS fetches. It fixes multi-Chrome SERP routing (reuse the live `CDP_URL` browser, per-endpoint profiles), browserless `batch`/`search` without CDP, classification of HTTP-200 challenge shells, Linux/musl `chat` builds, and read/obscura navigation timeouts. Dependencies were refreshed, docs updated, and this release ships the rebuilt README, CLI guide, expanded landing page with recorded-run logs, and the Mintlify SEO pass.
