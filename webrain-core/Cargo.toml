@@ -41,11 +41,6 @@ base64 = "0.23"
 # with a jar 200/58 KB), and session cookies are what bing/baidu hand out on
 # their first reply. Behaviour for engines that never set a cookie is unchanged.
 ureq = { version = "3", features = ["json", "cookies"] }
-# Chrome TLS/HTTP2 fingerprint parity (BoringSSL + Grease/HTTP2 settings) for
-# WAF-gated pages: ureq's rustls path cannot emit Chrome's JA3/JA4. Kept as an
-# escalation so ordinary fetches stay on the pure-Rust pooled agent.
-wreq = { version = "0.16", features = ["gzip", "brotli", "deflate", "zstd", "cookies"] }
-wreq-util = "0.2"
 # HTTP bodies are decoded with the Content-Type charset instead of lossy UTF-8:
 # a Shift_JIS/GBK/windows-1252 page otherwise becomes silent mojibake. Already in
 # the lockfile through the HTML parser, so this is a direct-dependency change only.
@@ -89,3 +84,19 @@ pdf-inspector = "1.14.1"
 # Zero-code alternative (the implemented path): `obscura serve --host 0.0.0.0
 # --stealth` in Docker maps :9222 — CdpBackend drives it via
 # CDP_URL=ws://127.0.0.1:9222/devtools/browser (raw ws:// passthrough in resolve_ws).
+
+# Chrome TLS/HTTP2 fingerprint parity (BoringSSL + GREASE/HTTP2 settings) for
+# WAF-gated pages: ureq's rustls path cannot emit Chrome's JA3/JA4. Kept as an
+# escalation so ordinary fetches stay on the pure-Rust pooled agent. musl
+# static builds use the ureq-only fallback (BoringSSL needs a C++ musl
+# cross-toolchain that musl-tools does not ship). `prefix-symbols` avoids
+# BoringSSL clashing with OpenSSL-linked features (chat/network-forwarding) on
+# Linux; btls-sys ignores it on macOS/Windows.
+[target.'cfg(not(target_env = "musl"))'.dependencies]
+wreq = { version = "0.16", features = ["gzip", "brotli", "deflate", "zstd", "cookies"] }
+wreq-util = "0.2"
+
+# The symbol prefixer only supports ELF targets; enabling it on Windows/macOS
+# would rename the Rust bindings while btls-sys skips the static archives.
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+wreq = { version = "0.16", features = ["prefix-symbols"] }

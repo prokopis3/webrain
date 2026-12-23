@@ -29,6 +29,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`http_get_body` leaves non-gate statuses to the caller**, fixing the HTTP
   crawl `Retry-After` handling (429 must reach the retry scheduler, not be
   replaced by an imposter request).
+- **Linux OpenSSL-backed `chat` builds link again:** wreq enables BoringSSL's
+  `prefix-symbols` so its SSL/crypto symbols no longer collide with OpenSSL.
+- **Static musl builds stay on the ureq-only fallback** instead of requiring a
+  C++ musl cross-toolchain for BoringSSL; non-musl Linux/macOS/Windows keep the
+  wreq Chrome-145 escalation.
+- **`webrain read --browser` and `webrain obscura` allow 60s for a page
+  navigation** (was the 30s CDP/Obscura default unless explicitly overridden),
+  so slow JS-heavy pages rendered by lightweight engines can finish instead of
+  timing out.
 
 ## [0.24.3] - 2026-12-18
 
