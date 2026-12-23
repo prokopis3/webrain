@@ -10,6 +10,10 @@ keywords: ["webrain changelog","webrain releases","MCP browser releases","webrai
 
 - **Landing “What shipped” cards synced to v0.25.0** — replaced the v0.24.3 headlines with the all-engine SERP sets and wreq Chrome-145 browserless fallback; README, docs and changelog version pins remain at 0.25.0.
 
+### Fixed
+
+- **Docker builder includes git and CMake for wreq/BoringSSL** — `btls-sys` runs git on its vendored BoringSSL tree and builds it with CMake; the Docker builder stage now installs `git`, `cmake`, `make`, `g++` and `libclang-dev`, fixing the v0.25.0 Engine image build.
+
 
 All notable changes, in reverse chronological order. The full version lives in
 [`CHANGELOG.md`](https://github.com/prokopis3/webrain/blob/main/CHANGELOG.md).
