@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   frontmatter on high-intent pages, keyword-rich comparison heading and four new FAQ entries.
 - **ARCHITECTURE / AGENTS** — MCP tool names corrected to bare names and the CLI-without-LLM surface
   and Docker image added as first-class entry points.
+
 ### Added
 
 - **Rust wreq Chrome-145 HTTP/2 fallback for browserless HTTPS fetches.** `ureq`
