@@ -94,11 +94,9 @@ The version in `package.json` is maintained by hand: bump it in the same commit
 as `[workspace.package].version` in the root `Cargo.toml`. The package must not
 claim a version whose release assets are not on GitHub yet.
 
-Maintainers publish with the workflow shipped next to this package
-(`publish-npm.workflow.yml`). Copy it to `.github/workflows/publish-npm.yml` using
-a GitHub token that has the `workflow` scope; it then runs automatically after the
-`Release` workflow completes successfully and can also be dispatched manually once
-the release assets exist. It validates the shim,
+Maintainers publish through [`.github/workflows/publish-npm.yml`](../../../.github/workflows/publish-npm.yml).
+It runs automatically after the `Release` workflow completes successfully, and can
+also be dispatched manually once the release assets exist. It validates the shim,
 checks that `package.json` and `Cargo.toml` agree, skips a version already on the
 registry, and runs `npm publish --access public --provenance`.
 
