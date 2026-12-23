@@ -1,0 +1,103 @@
+---
+title: Install with npx
+description: Run the same webrain release binary through @webrain/cli — Node 18+, SHA-256 verified, no bundled binary.
+---
+
+# Install with npx
+
+<Note>
+  **Shipping in the next release.** `@webrain/cli` is in this repository
+  (`integrations/npm/webrain-cli/`) and is **not yet published to npm** (checked
+  2026-12-18: the registry returns 404). Until it is published, use the
+  [shell installer](/installation) or run the shim in place:
+  `node integrations/npm/webrain-cli/bin/webrain.js --version`.
+</Note>
+
+`@webrain/cli` is the Node entry point to the same CLI and MCP server. It is a
+**downloader, not a bundled binary**: it fetches the prebuilt release asset for
+your platform, verifies it against the release's `checksums.txt`, caches it, and
+runs it with your arguments.
+
+## Requirements
+
+- **Node.js 18 or newer** (`integrations/npm/webrain-cli/package.json:11`).
+- Network access the first time a version is used; after that the binary is
+  cached and runs offline.
+- A platform with a published asset — Linux x86_64/aarch64 (glibc and musl),
+  macOS arm64/x64, Windows x86_64/aarch64. Anything else exits with a message
+  pointing at the shell installer (`integrations/npm/webrain-cli/bin/webrain.js:35`).
+
+There are no runtime dependencies, no postinstall script, and no telemetry. The
+shim's only network requests are the release binary and its checksums file, and
+only when that version is not already cached.
+
+## Use
+
+```bash
+npx @webrain/cli --version
+npx @webrain/cli install          # first run: downloads Chrome for Testing
+npx @webrain/cli doctor
+npx @webrain/cli mcp --http 9223
+```
+
+Or install it globally and keep the plain command:
+
+```bash
+npm install -g @webrain/cli
+webrain doctor
+```
+
+`npx webrain` is **not** this package — that name belongs to an unrelated project.
+Always use the scope: `@webrain/cli`.
+
+## What it does on first run
+
+1. Resolves the release asset for `process.platform` / `process.arch`, choosing
+   the musl build on a musl Linux (`bin/webrain.js:49-58`).
+2. Downloads `checksums.txt` and that asset from
+   `github.com/prokopis3/webrain/releases/download/v<version>/`
+   (`bin/webrain.js:137-149`).
+3. Computes SHA-256 and refuses to install on a missing checksum or a mismatch
+   (`bin/webrain.js:139-155`).
+4. Writes the verified file through a temporary file and renames it into place, so
+   an interrupted download cannot replace a working install (`bin/webrain.js:157-170`).
+5. `spawnSync`s the binary with your argv and exits with its status
+   (`bin/webrain.js:174-184`).
+
+## Cache and environment
+
+| Variable | Effect |
+|---|---|
+| `WEBRAIN_INSTALL_DIR` | Put the binary in this directory instead of the per-version cache. It is the same variable the **Unix** installer uses; if a `webrain` binary is already there, it is used as-is (`bin/webrain.js:75-84`) |
+| `WEBRAIN_VERSION` | Pin a release, e.g. `WEBRAIN_VERSION=0.24.3 npx @webrain/cli --version`. A leading `v` is accepted; the default is the package's own version (`bin/webrain.js:27-33`) |
+
+Default cache: `~/.cache/webrain/<version>/` — it uses `os.homedir()`, so on
+Windows that is `%USERPROFILE%\.cache\webrain\<version>\`, not
+`%LOCALAPPDATA%`. The shell installer puts the binary in `~/.local/bin`, so the
+two paths do not share a binary.
+
+## Compared with the shell installer
+
+| | `npx @webrain/cli` | Shell installer |
+|---|---|---|
+| Prerequisite | Node.js 18+ | a POSIX shell (or PowerShell on Windows) |
+| What is installed | the same release binary, downloaded and SHA-256 verified | the same release binary, SHA-256 verified |
+| Where it lands | `~/.cache/webrain/<version>/`, or `WEBRAIN_INSTALL_DIR` | Unix: `~/.local/bin` (or `WEBRAIN_INSTALL_DIR`); Windows: `%LOCALAPPDATA%\Programs\webrain` |
+| Offline after first run | yes | yes |
+| Unsupported targets | clear error, no fallback | native script picks the asset |
+| Browser engine | still needs `webrain install` once | still needs `webrain install` once |
+| Best for | a machine that already has Node, a locked-down shell, a one-off CI job | a durable install on PATH |
+
+## The caveat
+
+This path **adds Node as a prerequisite and is not self-contained**. It does not
+embed the binary, it cannot install on a platform with no published asset, and a
+`npx` invocation is a per-run entry point — for a command you use every day,
+install it globally or use the shell installer. The browser engine is a separate
+download in every path: `webrain install` fetches Chrome for Testing (~300 MB).
+
+## Next
+
+- [Installation](/installation) — one-liners, package managers, Linux libraries, updating
+- [Quickstart](/quickstart) — engine → MCP server → a live scrape
+- [CLI reference](/reference/cli) — every subcommand

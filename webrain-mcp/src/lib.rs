@@ -70,6 +70,11 @@ use std::sync::Arc;
 use webrain_core::backends::cdp::CdpBackend;
 use webrain_core::browser::BrowserBackend;
 
+/// Serialize SERP browser launch across HTTP sessions in this process: two
+/// agents cold-starting at once must attach the second connection to the first
+/// Chrome instead of racing two launches onto the same profile/port.
+static SERP_LAUNCH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Compact error envelope for no-browser tool short-circuits.
 /// Current-origin localStorage dump (agent-browser --state borrow).
 const SAVE_LS_JS: &str = r#"(() => { const o = {}; for (let i=0;i<localStorage.length;i++){ const k=localStorage.key(i); o[k]=localStorage.getItem(k); } return o; })()"#;
@@ -562,7 +567,9 @@ async fn handle_tools_call(
         let engine = arguments
             .get("engine")
             .and_then(|v| v.as_str())
-            .unwrap_or("duckduckgo");
+            .unwrap_or("duckduckgo")
+            .trim()
+            .to_ascii_lowercase();
         // Only google|brave REQUIRE a browser (JS-gated → they parse to
         // zero without one). bing CAN drive one for deeper paging, but the
         // browserless path is the DEFAULT: measured 2026-10-10, `limit=50`
@@ -578,20 +585,23 @@ async fn handle_tools_call(
         // keyed API needs no CDP engine).
         // `engines: [...]` (the parallel set) needs the same launch decision:
         // google in the list is as browser-bound as `engine: "google"`.
-        let set_engines: Vec<String> = arguments
+        let raw_set_engines: Vec<String> = arguments
             .get("engines")
             .and_then(|v| v.as_array())
             .map(|a| {
                 a.iter()
                     .filter_map(|x| x.as_str().map(|s| s.trim().to_ascii_lowercase()))
-                    .collect()
+                    .collect::<Vec<String>>()
             })
             .unwrap_or_default();
-        let needs_browser = engine == "google"
-            || (engine == "brave" && !webrain_core::serp::brave_api_ready())
-            || (engine == "bing" && wants_browser)
-            || set_engines.iter().any(|e| e == "google")
-            || (set_engines.iter().any(|e| e == "brave") && !webrain_core::serp::brave_api_ready());
+        let set_engines = webrain_core::serp::normalize_engine_set(&raw_set_engines);
+        let set_empty = set_engines.is_empty();
+        let needs_browser = (set_empty
+            && (engine == "google"
+                || engine == "all"
+                || (engine == "brave" && !webrain_core::serp::brave_api_ready())
+                || (engine == "bing" && wants_browser)))
+            || webrain_core::serp::engine_set_needs_browser(&set_engines);
         if !needs_browser {
             // `auto` also runs HTTP-only, but when a backend is already
             // attached it joins google/brave into the merge (the core's
@@ -611,7 +621,7 @@ async fn handle_tools_call(
             // browser retry below never fired). Force `fallback: false` for THIS
             // attempt only; the browser retry re-reads the caller's own arguments.
             let mut first_args = arguments.clone();
-            if matches!(engine, "yandex" | "baidu") {
+            if matches!(engine.as_str(), "yandex" | "baidu") {
                 if let Some(o) = first_args.as_object_mut() {
                     o.insert("fallback".into(), serde_json::json!(false));
                 }
@@ -648,7 +658,9 @@ async fn handle_tools_call(
                             .any(|s| s.starts_with("yandex") || s.starts_with("baidu"))
                     })
                     .unwrap_or(false);
-            if !((matches!(engine, "yandex" | "baidu") && (is_err || empty)) || walled_in_set) {
+            if !((matches!(engine.as_str(), "yandex" | "baidu") && (is_err || empty))
+                || walled_in_set)
+            {
                 return json!({
                     "jsonrpc": "2.0", "id": id,
                     "result": {
@@ -668,7 +680,11 @@ async fn handle_tools_call(
         // finished. Attach-only, like the CLI: with a browser already up brave
         // renders; with none, the HTTP fallback chain answers instead of
         // leaving a browser behind.
-        if backend.is_none() && engine == "brave" && !webrain_core::serp::brave_api_ready() {
+        if backend.is_none()
+            && set_empty
+            && engine == "brave"
+            && !webrain_core::serp::brave_api_ready()
+        {
             let result = crate::tools::serp_from_args(&arguments, None).await;
             let is_err = result.get("status").and_then(|v| v.as_str()) == Some("error");
             return json!({
@@ -687,38 +703,65 @@ async fn handle_tools_call(
         // attach to CDP_URL/9222 if one is up, else guest-launch Chrome
         // (warm session kept alive between calls).
         if backend.is_none() {
-            let res = if let Some(url) = cdp_url {
-                CdpBackend::connect_with_url(url).await
-            } else {
-                CdpBackend::connect_default().await
-            };
+            let _launch_guard = SERP_LAUNCH_LOCK.lock().await;
+            let env_url = std::env::var("CDP_URL")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            let target_url = cdp_url
+                .map(str::to_string)
+                .or_else(|| env_url.clone())
+                .unwrap_or_else(|| "http://127.0.0.1:9222".to_string());
+            let res = CdpBackend::connect_with_url(&target_url).await;
             match res {
                 Ok(b) => *backend = Some(b),
-                Err(_) => {
+                Err(connect_err) => {
                     // Guest-launch on the port the CALLER's endpoint is on.
                     // Hardcoding 9222 made every routed session that points
                     // anywhere else die with "port 9222 already has a CDP
                     // endpoint" — a Chrome the caller never asked for,
                     // squatting a port they never named.
-                    let port = match cdp_url.map(parse_loopback_port) {
-                        Some(Some(p)) => p,
-                        Some(None) => {
+                    let explicit = cdp_url.is_some() || env_url.is_some();
+                    let port = match parse_loopback_port(&target_url) {
+                        Some(p) => p,
+                        None => {
                             return tool_error(
                                 id,
                                 &format!(
-                                    "cannot connect to {}; not guest-launching for a non-loopback endpoint",
-                                    cdp_url.unwrap_or_default()
+                                    "cannot connect to {target_url}; not guest-launching for a non-loopback endpoint"
                                 ),
                             );
                         }
-                        None => 9222,
                     };
-                    let base = match engine {
-                        "google" => "google",
-                        "bing" => "bing",
-                        "yandex" => "yandex",
-                        "baidu" => "baidu",
-                        _ => "brave",
+                    let port = if !explicit
+                        && port == 9222
+                        && std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
+                    {
+                        webrain_core::launch::pick_free_port(9230)
+                    } else {
+                        port
+                    };
+                    if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
+                        return tool_error(
+                            id,
+                            &format!(
+                                "cannot connect to {target_url}: {connect_err}; port {port} is already in use"
+                            ),
+                        );
+                    }
+                    let base = if engine == "google"
+                        || engine == "all"
+                        || set_engines.iter().any(|e| e == "google")
+                    {
+                        "google"
+                    } else if engine == "bing" {
+                        "bing"
+                    } else if engine == "yandex" {
+                        "yandex"
+                    } else if engine == "baidu" {
+                        "baidu"
+                    } else {
+                        "brave"
                     };
                     // Chrome hands a second launch off to whichever
                     // instance already owns the user-data-dir and exits 0,
@@ -735,7 +778,7 @@ async fn handle_tools_call(
                         .get("proxy")
                         .and_then(|v| v.as_str())
                         .map(String::from);
-                    match webrain_core::launch::launch_chrome_guest(
+                    match webrain_core::launch::launch_chrome(
                         "serp",
                         &prof,
                         port,
@@ -770,7 +813,7 @@ async fn handle_tools_call(
                         // hard-error (serp_from_args with None is never
                         // reached from the needs_browser branch otherwise).
                         // google/brave NEED a browser, so they error out.
-                        Err(e) if matches!(engine, "bing" | "yandex" | "baidu") => {
+                        Err(e) if matches!(engine.as_str(), "bing" | "yandex" | "baidu") => {
                             tracing::debug!(
                                 "no Chrome for bing browser path ({e}); running pure HTTP"
                             );
@@ -1329,10 +1372,7 @@ async fn handle_tools_call(
 /// serp guest-launch must then not fire at all rather than start a Chrome the
 /// caller's endpoint will never use.
 fn parse_loopback_port(u: &str) -> Option<u16> {
-    if !(u.contains("127.0.0.1:") || u.contains("localhost:")) {
-        return None;
-    }
-    u.rsplit(':').next()?.trim_end_matches('/').parse().ok()
+    webrain_core::launch::loopback_cdp_port(u)
 }
 
 #[test]

@@ -43,4 +43,31 @@ fn main() {
     out.push_str("];\n");
     let dest = Path::new(&std::env::var("OUT_DIR").expect("OUT_DIR")).join("chat_ui_manifest.rs");
     std::fs::write(&dest, out).expect("write chat_ui_manifest.rs");
+    link_chat_openssl_on_linux();
+}
+
+/// `chat`'s network-forwarding links OS OpenSSL while wreq links prefixed
+/// BoringSSL. A bare `-lssl -lcrypto` resolves to BoringSSL's static archives
+/// in the link search order, leaving OpenSSL symbols undefined; pass the
+/// shared OS libraries by absolute path and keep BoringSSL's static archives
+/// untouched for btls.
+fn link_chat_openssl_on_linux() {
+    if std::env::var_os("CARGO_FEATURE_CHAT").is_none()
+        || std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("linux")
+        || std::env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("gnu")
+    {
+        return;
+    }
+    let arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+    let multiarch = match arch.as_str() {
+        "x86_64" => "x86_64-linux-gnu",
+        "aarch64" => "aarch64-linux-gnu",
+        _ => return,
+    };
+    for lib in ["ssl", "crypto"] {
+        let path = format!("/usr/lib/{multiarch}/lib{lib}.so");
+        if Path::new(&path).exists() {
+            println!("cargo:rustc-link-arg={path}");
+        }
+    }
 }
