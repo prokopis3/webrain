@@ -785,3 +785,7 @@
 .wr-page .wr-engines::before { content: ""; position: absolute; inset: -22px -18px; border-radius: 22px; background: url("/images/landing/engines-art.webp") center/cover no-repeat; opacity: 0.24; -webkit-mask-image: linear-gradient(180deg, transparent, #000 24%, #000 76%, transparent); mask-image: linear-gradient(180deg, transparent, #000 24%, #000 76%, transparent); pointer-events: none; z-index: 0; }
 .wr-page .wr-engines > * { position: relative; z-index: 1; }
 .wr-page .wr-engine { background: rgba(7,12,20,0.78); backdrop-filter: blur(4px); }
+
+/* expanded Works with your agent strip */
+.wr-page .wr-clients-list .wr-codex { color: #f5f5f4; gap: 0; }
+.wr-page .wr-clients-list .wr-codex svg { height: 18px; width: auto; opacity: 0.9; flex: none; }
