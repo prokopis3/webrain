@@ -96,6 +96,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Dependency refresh: `sysinfo` 0.40.5.** Memory probes now handle the
   fallible `System::new()` constructor and report unknown (`0` MB) instead of
   panicking; the `soak` example and tab-budget callers remain coherent.
+- **Dependency refresh: `zip` 9.10.0.** Engine/archive extraction continues
+  through the existing zip-slip guarded extractor with the refreshed crate.
 - **Dependency refresh: `copilot-sdk` 2.0.16.** The optional `chat` feature
   uses the refreshed SDK; its public API usage stays unchanged.
 
