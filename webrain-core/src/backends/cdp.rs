@@ -1464,11 +1464,7 @@ impl CdpBackend {
     /// blank) falls back to the default — otherwise a warm 9222 session is never
     /// re-attached and callers wrongly re-launch into a busy port.
     pub async fn connect_default() -> anyhow::Result<Self> {
-        let cdp_url = std::env::var("CDP_URL")
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "http://127.0.0.1:9222".to_string());
+        let cdp_url = crate::launch::configured_cdp_url();
         Self::connect_with_url(&cdp_url).await
     }
 

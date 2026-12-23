@@ -11,9 +11,6 @@ metadata:
   author: prokopis3
   argument-hint: "<what to scrape> [from <url>] [auth?] [whole site?]"
   user-invocable: "true"
-  openclaw:
-    requires:
-      bins: ["webrain"]
 ---
 
 # /webrain
@@ -194,17 +191,15 @@ evidence: `references/profiles.md`; batch procedure and measured numbers:
 For an obscura/lightpanda identity, `--storage-dir` persists cookies across a
 server restart (it does NOT give a live jar to another connection).
 
-**The ephemeral Chrome ("guest") is a purpose tool, and it is SERP-only**: `serp`
-engine=google|brave and interactive CAPTCHA/Turnstile are the only callers — its
-profile (`serp/<profile>`, persisted unless `--fresh`) is what keeps the clearance
-for the next call; a fresh profile gets re-captcha'd every launch. It is launched
-with `--incognito` (it used to be `--guest`, which cannot open a tab at all:
-measured 2026-11-07 on Chrome 151 and 156, `Target.createTarget` answers `-32000
-"Failed to open new tab - no browser is open"` because Browse-as-Guest has no
-Browser in Chrome's BrowserList, while `--incognito` succeeds on both
-`createTarget` and `createBrowserContext`). The tab limit is gone, but that does
-not make it an engine: bulk work stays on real Chrome / obscura / lightpanda, on a
-profile you control.
+**The dedicated SERP Chrome is a purpose browser**: it attaches to the live
+`CDP_URL` (default 9222) Chrome or launches normal Chrome on that loopback port
+with a per-endpoint profile (`serp/google` on 9222, `serp/google-<port>`
+otherwise; fresh with `--fresh`). Its profile is what keeps the clearance for
+the next call; a fresh profile gets re-captcha'd every launch. It no longer uses
+`--incognito`: `Target.createTarget` inside an incognito Chrome creates a tab in
+the default context and opens a second real Chrome window. Tabs work in the
+normal profile. Bulk work still stays on real Chrome / obscura / lightpanda, on
+a profile you control.
 Do not re-read the Rust source to learn any of this — it is documented here and in
 `guide`; read source only to change behavior.
 
@@ -331,7 +326,7 @@ Three places a proxy can be set. Picking the wrong one is the usual bug.
 
 | Where | How | Applies to | Use when |
 |---|---|---|---|
-| **Launch** (process-wide) | `webrain launch <svc> <profile> [url] --proxy URL` (CLI), `proxy` on a guest launch | every browser tool on that CDP endpoint | default, and the only guaranteed path on any engine |
+| **Launch** (process-wide) | `webrain launch <svc> <profile> [url] --proxy URL` (CLI), `proxy` on an auto-launched SERP Chrome | every browser tool on that CDP endpoint | default, and the only guaranteed path on any engine |
 | **Session** (browser context) | `session{op:"open", session_id, proxy}` | every browser tool routed to that `session_id` | Chrome only; parallel exits without extra processes |
 | **Per call** (HTTP only) | `proxy` argument on `serp`, `search`, `scrape`, `download`, `crawl{mode:"sitemap"\|"validate"}` | that one request | no browser in the path |
 | **Batch fan-out** (one browser per exit) | `cdp_urls` on `batch` | `url[i]` → backend `i % n` | many exits without switching a live session |
@@ -390,7 +385,7 @@ the old one and the change looks ignored.
 | `WEBRAIN_NO_STEALTH=1` | Drop all injected stealth JS — a diagnostic for "is our shim the problem?", not a challenge workaround. `webrain serp` sets it for itself: delete it before starting a server or every later call runs identity-less. |
 | `WEBRAIN_NO_STATE=1` | Shared instance: vault/launch/login/session are disabled by design. Report, don't retry. |
 | `WEBRAIN_HTTP_TOKEN` | Bearer token for `mcp --http`. Auth errors are deployment, not the site. |
-| `WEBRAIN_PROXIES` | Proxy rotation for the HTTP engines + guest Chrome; **not a browser-lane pool** (see `references/proxies.md`); a per-call `proxy` overrides it. |
+| `WEBRAIN_PROXIES` | Proxy rotation for the HTTP engines + auto-launched SERP Chrome; **not a browser-lane pool** (see `references/proxies.md`); a per-call `proxy` overrides it. |
 | `WEBRAIN_OBSCURA_PROXY` / `WEBRAIN_LIGHTPANDA_PROXY` | Launch-time browser proxy for obscura/lightpanda; Lightpanda also honors `WEBRAIN_LIGHTPANDA_PROXY_BEARER_TOKEN`. |
 | `WEBRAIN_PROFILES_DIR` / `WEBRAIN_VAULT_DIR` | Persistent profiles + encrypted vault — what keeps a challenge solved. A changed root reads as "logged out". |
 | `WEBRAIN_BROWSERS_DIR` / `WEBRAIN_CHROME` / `WEBRAIN_LIGHTPANDA` / `WEBRAIN_OBSCURA` | Engine discovery; `engine not found` means install it or point the path. |

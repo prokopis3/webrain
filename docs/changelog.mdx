@@ -8,6 +8,95 @@ description: Version history for webrain — the 19-tool MCP surface, watch/vide
 All notable changes, in reverse chronological order. The full version lives in
 [`CHANGELOG.md`](https://github.com/prokopis3/webrain/blob/main/CHANGELOG.md).
 
+## Unreleased
+
+### Changed — docs & landing (PR #194)
+
+- **README captcha video now plays inline** — replaced the poster image link with the uploaded GitHub user attachment (`https://github.com/user-attachments/assets/dd0caca3-a6b6-4526-9def-1ef1fedd30cd`), which GitHub renders as a native video player; the repository MP4 stays as a fallback download. Poster image removed from the README.
+- **README rebuilt as a landing page** — a local browser your agent can keep; install paths,
+  no-LLM terminal recipes, prompt→tool→output examples, honest challenge table, comparison table and
+  emoji-icon quick reference. Every docs link is live or lands with this PR; npx and Docker scope
+  are called out explicitly.
+- **README restored essentials from main** — the redesign had condensed away sections existing on main; added back compact docs-linked coverage for built-in agent chat/local UI, local video watch, updating/from-source, the browser-engine matrix, environment variables, MCP client setup and skills, the prompt-injection security model, testing/CI/contributing and troubleshooting.
+- **README captcha-solve video (real OBS capture)** — the top recording is now a 1:52 cut (1:28→3:20) of the real OBS Studio desktop capture with the top Brave browser chrome removed: DSH chat on the left and real Chrome on a new profile on the right, showing MCP `webrain interact drag_path` solving Baidu's draw-the-curve CAPTCHA and the verified `svcp_stk` redirect to the Baidu SERP. Timing and content unchanged; `docs/images/video/captcha-solve.mp4` is muted (1600×790) and `captcha-solve-poster.png` links to it.
+- **CLI guide: scrape from the terminal without an LLM** (`docs/reference/cli.mdx`) — quick start,
+  which-command matrix and worked recipes for `webrain read`, `tool scrape`, `tool extract`,
+  `serp`, `spider`/`crawl`, `pdf`, `screenshot`, `watch`, `diff`, `batch`, logged-in
+  sessions and raw CDP control.
+- **Landing page refresh** — hero with Agent-prompt-first install tabs (macOS/Linux, Windows,
+  Dockerfile pulling the published GHCR image), Mintlify-style syntax-coloured code views, typed
+  command lines with a green caret, auto-switching typed Workflow windows, rotating dot-matrix
+  Earth + spider scene as a fixed left background, swipeable recorded-run carousel, structured
+  search, local-by-design, real-terminal proof, first-run steps, comparison table and expanded FAQ.
+- **Docker / GHCR documented** — `ghcr.io/prokopis3/webrain:latest` and version tags (linux/amd64)
+  in README, deployment and the landing Dockerfile tab; local `docker build` kept as the source path.
+- **SEO pass** — title/description refreshed, custom 1200×630 OG/Twitter cover at
+  `docs/images/landing/og-cover.png` served absolutely from `https://docs.webrayn.dev`, keyword
+  frontmatter on high-intent pages, keyword-rich comparison heading and four new FAQ entries.
+- **ARCHITECTURE / AGENTS** — MCP tool names corrected to bare names and the CLI-without-LLM surface
+  and Docker image added as first-class entry points.
+
+### Added
+
+- **One-shot all-engine SERP sets.** `webrain serp --engine all` / `--engines all`
+  (and MCP `engine: "all"` / `engines: ["all"]`) expands to every concrete engine
+  (`duckduckgo`, `bing`, `google`, `brave`, `yahoo`, `baidu`, `yandex`) in one
+  RRF-fused reply. The CLI launches one Chrome when a browser-bound engine is in
+  the set and closes it after the search; single-engine `google` keeps its warm
+  session.
+- **Rust wreq Chrome-145 HTTP/2 fallback for browserless HTTPS fetches.** `ureq`
+  still handles the fast pooled path first; when a WAF gates it (Cloudflare,
+  Baidu BIOC, Yandex SmartCaptcha), times out, or returns a transport/non-2xx
+  error, the request retries once through `wreq` with BoringSSL Chrome-145 TLS
+  and HTTP/2 fingerprinting (per-proxy client cache, cookie jar, proxy auth,
+  gzip/brotli/zstd). Covers scrape, schema/autoschema extraction, read,
+  SERP/HTTP search helpers, `if_changed`, `fetch_links_http`, crawl bodies,
+  sitemap discovery, URL validation, downloads and PDF URLs.
+
+### Fixed
+
+- **SERP multi-Chrome routing — reuse the live `CDP_URL` browser, never launch a
+  second Chrome onto a busy port.** `webrain serp --engine google` (and browser
+  sets/brave) attaches to the live endpoint selected by `CDP_URL` (default
+  `http://127.0.0.1:9222`); if none is live it launches on that loopback port
+  with a per-endpoint profile (`google`, `google-<port>`), so several Chrome
+  CDPs stay isolated. A default 9222 occupied by a non-CDP listener falls back to
+  a free 9230+ port instead of failing with "port already has a CDP endpoint";
+  an explicit busy `CDP_URL` reports the attach error. The launch no longer uses
+  `--incognito`: inside an incognito Chrome, `Target.createTarget` created tabs
+  in the default context and opened a second real Chrome window. One-shot
+  `brave`/sets hold and kill their launched Chrome; `--http` never connects a
+  browser at all. Concurrent MCP sessions serialize cold launches through one
+  process-wide lock, and a Chrome launch that hands off to an existing
+  same-profile instance now adopts that instance's CDP endpoint instead of
+  failing. Verified live: four concurrent CLI agents on one warm Chrome (all 5
+  rows, 8.4 s wall, tabs back to baseline), four concurrent MCP sessions on one
+  server (5.1 s wall), three concurrent MCP sessions cold-starting one endpoint
+  (all 3 rows, one Chrome, one page), one 9222 Chrome across repeated Google runs,
+  `CDP_URL=http://127.0.0.1:9455` launching/attaching its own profile,
+  `--engines google,brave,yahoo` returning 10/10/10 rows, and `--engines all`
+  returning 10 rows from five contributing engines in one command.
+- **Browserless `webrain_batch` (`scrape`/`read`) and `webrain_search` work
+  without CDP** from both MCP and `webrain tool`; they no longer demand a
+  browser connection before reaching the HTTP engines.
+- **HTTP-200 challenge shells are classified instead of emitted as content.**
+  Baidu BIOC and Yandex SmartCaptcha pages are reported as explicit challenges
+  in scrape/read/batch paths; `read` no longer returns captcha HTML as markdown.
+- **`http_get_body` leaves non-gate statuses to the caller**, fixing the HTTP
+  crawl `Retry-After` handling (429 must reach the retry scheduler, not be
+  replaced by an imposter request).
+- **Linux OpenSSL-backed `chat` builds link again:** wreq enables BoringSSL's
+  `prefix-symbols` on Linux GNU, and the `webrain` build script passes the
+  shared OS `libssl.so`/`libcrypto.so` by absolute path when `chat` is enabled
+  so OS OpenSSL and prefixed BoringSSL can coexist in one binary.
+- **Static musl builds stay on the ureq-only fallback** instead of requiring a
+  C++ musl cross-toolchain for BoringSSL; non-musl Linux/macOS/Windows keep the
+  wreq Chrome-145 escalation.
+- **`webrain read --browser` and `webrain obscura` allow 60s for a page
+  navigation** (was the 30s CDP/Obscura default unless explicitly overridden),
+  so slow JS-heavy pages rendered by lightweight engines can finish instead of
+  timing out.
+
 ## v0.24.3 - 2026-12-18
 
 This patch closes the gaps exposed after 0.24.0: Google result cards with
@@ -59,6 +148,13 @@ monitoring is a conditional GET.
 
 ### Added
 
+- **docs**: the README is a ~170-line landing page now, with a recorded run (`docs/images/demo-run.gif`,
+  real `navigate` + `extract` output captured 2026-12-11), install in one command, one captured MCP
+  input→output, the honest implemented/best-effort/detect-only challenge table, dated numbers and a
+  docs map. New pages: `concepts/architecture`, `concepts/capabilities`, `benchmarks`, `installation-npx`.
+  The second chat screenshot was removed; the real chat recording moved into the chat guide. Corrected
+  claims: navigation does not wait out interstitials (login/launch does), "no Node.js" was wrong for the
+  `copilot` runtime, and widget-cleared is not destination-content-verified.
 - **mcp**: `webrain_interact action=drag_path` draws one trusted stroke through `points:[[x,y],…]`
   (single press → interpolated moves → release at the last point) for draw-the-curve CAPTCHAs such
   as Baidu's `svcp_stk`; multi-stroke and JS-dispatched attempts are rejected by those widgets.

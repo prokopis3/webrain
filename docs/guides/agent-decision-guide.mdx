@@ -154,7 +154,7 @@ Read the reply's `stats` before re-running. `challenged`, `retries` and the
 | "Draw the curve / press and hold" | `interact` | `action=drag_path` / `action=hold` |
 | "Slide, check, adjust, release" | `interact` | `action=pointer_down` → `pointer_move` → `pointer_up` |
 | "Crawl a static site cheaply" | `crawl` | `http_only`, `render_if_needed`, `dedupe_pages` |
-| "Search several engines at once" | `serp` | `engines:[...]`, RRF-fused |
+| "Search several engines at once" | `serp` | `engines:[...]` or `["all"]`, RRF-fused; reuses `CDP_URL` |
 
 ## Related
 
