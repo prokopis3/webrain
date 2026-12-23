@@ -678,34 +678,20 @@ structuredData:
     </div>
   </section>
 
-  {/* ── Real terminal proof ──────────────────────────────── */}
+  {/* ── Proven on real jobs — the runs behind the numbers ── */}
   <section className="wr-wrap wr-section" id="proof-run">
-    <div className="wr-proof-split">
-      <div className="wr-term wr-proof-term">
-        <div className="wr-term-bar">
-          <span className="wr-term-dots" aria-hidden="true"><i /><i /><i /></span>
-          <span className="wr-term-title">webrain · shell</span>
-          <span className="wr-term-tag">REAL OUTPUT</span>
-        </div>
-        <div className="wr-term-body">
-          <div className="wr-tline"><span className="wr-tprompt">$</span><span className="wr-tcmd"><span className="wr-typed"><span className="wr-cmdw">{"webrain"}</span>{" "}<span className="wr-k">{"tool"}</span>{" "}<span className="wr-k">{"navigate"}</span>{" "}<span className="wr-s">{"'{\"url\":\"https://news.ycombinator.com/\"}'"}</span></span><span className="wr-caret" aria-hidden="true"></span></span></div>
-          <div className="wr-tline wr-tout"><span className="wr-tok">✓</span><span>loaded · challenge: null · 60 elements</span></div>
-          <pre className="wr-tjson"><span className="wr-p">{"{"}</span>{" "}<span className="wr-k">{"\"status\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"ok\""}</span><span className="wr-p">{","}</span>{" "}<span className="wr-k">{"\"title\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"Hacker News\""}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"challenge\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-b">{"null"}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"elements\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-p">{"["}</span>{" "}<span className="wr-tv">{"…"}</span>{" "}<span className="wr-n">{"60"}</span>{" "}<span className="wr-tv">{"items"}</span>{" "}<span className="wr-p">{"]"}</span>{" "}<span className="wr-p">{"}"}</span></pre>
-          <div className="wr-tnote">Recorded 2026-12-18 · Chrome 159 · same JSON the MCP surface returns — no model, no client.</div>
-        </div>
-      </div>
-      <div className="wr-proof-copy">
-        <span className="wr-kicker">Proven on real jobs</span>
-        <h2>A real terminal, not a mock.</h2>
-        <p>Recorded on this machine: <code>webrain doctor</code> reports engines, CDP ports, vault and MCP server, then <code>webrain tool navigate</code> loads a page and returns its elements with <code>challenge: null</code>.</p>
-        <div className="wr-proof-points">
-          <div><b>Every tool from the shell</b><span>Same JSON the MCP surface returns — no model, no client.</span></div>
-          <div><b>Zero-LLM extraction</b><span>Schema, table, JSON-LD and regex modes run without a model.</span></div>
-          <div><b>Measured, with caveats</b><span>Dates, commands and full method in the benchmarks doc.</span></div>
-        </div>
-        <a className="wr-proof-link" href="/benchmarks">See the numbers and method →</a>
-      </div>
+    <div className="wr-sec-head">
+      <span className="wr-kicker">Proven on real jobs</span>
+      <h2>The runs behind the numbers.</h2>
+      <p>Measured on live sites, with the method written down. Every figure has a benchmark entry behind it — and the zero-token claim reproduces with one command.</p>
     </div>
+    <div className="wr-stats">
+      <div className="wr-stat"><b>407</b><span>unique products from a live store in ~17 tool calls, ~46K tokens · undated run</span></div>
+      <div className="wr-stat"><b>132</b><span>products in one parallel batch call · zero logins</span></div>
+      <div className="wr-stat"><b>5.2 s</b><span>PDF text layer → 48 KB markdown, 10 table rows · 9-page paper</span></div>
+      <div className="wr-stat"><b>157.9 s</b><span>same PDF via render + tiles + local vision → 17,330 chars, fewer than the text layer</span></div>
+    </div>
+    <p className="wr-proof-note">Reproduce the zero-LLM claim on any site: <code>extract · mode=autoschema</code> → <code>mode=schema</code>. No LLM, no tokens. <a href="/benchmarks">Method, commands and caveats →</a> · <a href="/comparisons/performance">Performance comparison →</a></p>
   </section>
 
   {/* ── Where it fits + FAQ ──────────────────────────────── */}
