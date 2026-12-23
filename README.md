@@ -30,16 +30,16 @@
 
 <p align="center">
   <a href="#install">🚀 Install</a> · <a href="#scrape-from-the-terminal--no-llm-required">💻 CLI, no LLM</a> ·
-  <a href="#one-real-run-input--output">🎬 Real run</a> · <a href="#what-you-get">✨ What you get</a> ·
+<a href="#what-you-get">✨ What you get</a> ·
   <a href="#where-it-fits">🧭 Where it fits</a> · <a href="#challenge-and-anti-bot-handling">🛡️ Challenges</a> ·
   <a href="#numbers-from-real-runs">📊 Numbers</a> · <a href="#architecture-in-three-lines">🏗️ Architecture</a> ·
   <a href="#documentation">📚 Docs</a>
 </p>
 
-![A recorded webrain run: navigate on Hacker News, then extract returning 30 typed rows](docs/images/demo-run.gif)
+![Real recorded run: webrain serp on Baidu with a fresh profile returns five structured rows](docs/images/demo-run.gif)
 
-<sub>One recorded run, 2026-12-11, Chrome 158 on a laptop: `webrain tool navigate` then
-`webrain tool extract`. Real output, trimmed. No API key, no hosted service.</sub>
+<sub>Real recorded run, 2026-12-23, webrain 0.24.3: `webrain serp "rust async runtime" --engine baidu --limit 5 --fresh --json`
+→ 5 structured rows (41.7 s). Output trimmed for the frame · [MP4](docs/images/demo-run.mp4) · no API key, no hosted service.</sub>
 
 <a id="install"></a>
 
@@ -170,47 +170,6 @@ Exit codes: `0` ok, `1` the tool reported an error, `2` bad invocation.
 shapes, browserless tools, CDP setup, exit codes and the full command index — is
 [CLI Guide: scrape from the terminal](https://docs.webrayn.dev/reference/cli).
 
-<a id="one-real-run-input--output"></a>
-
-## 🎬 One real run, input → output
-
-```
-❯ webrain tool navigate '{"url":"https://news.ycombinator.com/"}'
-{
-  "url": "https://news.ycombinator.com/",
-  "title": "Hacker News",
-  "challenge": null,
-  "elements": [ { "index": 0, "tag": "a", … } ],
-  "text": "Hacker News new | past | comments | ask | show | jobs | submit …"
-}
-```
-
-```
-❯ webrain tool extract '{"mode":"schema","base_selector":".athing",
-    "fields":[{"name":"rank","selector":".rank"},
-              {"name":"title","selector":".titleline a"},
-              {"name":"url","selector":".titleline a","type":"attr","attr":"href"}]}'
-{
-  "count": 30,
-  "data": [
-    { "rank": "1.", "title": "Stop the STOP CSAM Act",
-      "url": "https://blog.cryptographyengineering.com/2026/12/11/…" },
-    { "rank": "2.", "title": "OpenFace – a permanent archive for open-source AI models",
-      "url": "https://openface.co/" },
-    … 28 more rows
-  ]
-}
-```
-
-Every MCP tool returns typed JSON, and a page that is gated says so in `challenge` instead of
-pretending it loaded. 19 tools in total — [reference](https://docs.webrayn.dev/reference/tools).
-
-**How to read this output**
-- `challenge: null` means the classifier detected no gate on this load — not a guarantee about every future load. Check the page content before trusting an extraction.
-- `elements[]` indices belong to that page snapshot; re-run `observe` after the DOM changes before clicking by index.
-- `extract` rows are deterministic and produced with **zero LLM tokens**; `autoschema` finds the repeated container, then `schema` types the fields.
-- A non-null `challenge` (`cloudflare_challenge`, `captcha`, `blocked`) is reported as a gate, never extracted as target content.
-
 <a id="what-you-get"></a>
 
 ## ✨ What you get
@@ -271,6 +230,12 @@ session cookie. It does not assert that the destination content you wanted is pr
 Read `challenge` on every navigation and check the page. Details, dates and measured runs:
 [capabilities](https://docs.webrayn.dev/concepts/capabilities) and
 [challenges](https://docs.webrayn.dev/concepts/challenges).
+
+**Reading tool output**
+- `challenge: null` means the classifier detected no gate on this load — not a guarantee about every future load. Check the page content before trusting an extraction.
+- `elements[]` indices belong to that page snapshot; re-run `observe` after the DOM changes before clicking by index.
+- `extract` rows are deterministic and produced with **zero LLM tokens**; `autoschema` finds the repeated container, then `schema` types the fields.
+- A non-null `challenge` (`cloudflare_challenge`, `captcha`, `blocked`) is reported as a gate, never extracted as target content.
 
 <a id="numbers-from-real-runs"></a>
 

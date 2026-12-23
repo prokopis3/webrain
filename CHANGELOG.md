@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   no-LLM terminal recipes, prompt→tool→output examples, honest challenge table, comparison table and
   emoji-icon quick reference. Every docs link is live or lands with this PR; npx and Docker scope
   are called out explicitly.
+- **README hyperframe** — the top recording is now a real 2026-12-23 Baidu SERP run on a fresh profile (`--engine baidu --limit 5 --fresh --json`, 5 structured rows, 41.7 s), shipped as `docs/images/demo-run.gif` + `demo-run.mp4`. The duplicate textual recorded-run block was removed from the README; output-reading notes moved into the challenge section.
 - **CLI guide: scrape from the terminal without an LLM** (`docs/reference/cli.mdx`) — quick start,
   which-command matrix and worked recipes for `webrain read`, `tool scrape`, `tool extract`,
   `serp`, `spider`/`crawl`, `pdf`, `screenshot`, `watch`, `diff`, `batch`, logged-in
