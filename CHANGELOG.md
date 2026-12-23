@@ -100,6 +100,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   navigation** (was the 30s CDP/Obscura default unless explicitly overridden),
   so slow JS-heavy pages rendered by lightweight engines can finish instead of
   timing out.
+- **MCP guide and reference docs now match current SERP/browser behavior.** The
+  embedded `guide` and `serp` tool descriptions no longer claim an ephemeral
+  incognito/guest Chrome; they describe normal per-endpoint Chrome, list
+  parallel engine sets and `all`, include `network`/`autoschema` batch ops, and
+  document `--engines`/`--http`, non-stealth launch, the additional
+  Lightpanda/install environment variables, and refreshed dependency entries in
+  the docs changelog.
 - **Dependency refresh: `sysinfo` 0.40.5.** Memory probes now handle the
   fallible `System::new()` constructor and report unknown (`0` MB) instead of
   panicking; the `soak` example and tab-budget callers remain coherent.

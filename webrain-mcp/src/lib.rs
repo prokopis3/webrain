@@ -728,7 +728,7 @@ async fn handle_tools_call(
                             return tool_error(
                                 id,
                                 &format!(
-                                    "cannot connect to {target_url}; not guest-launching for a non-loopback endpoint"
+                                    "cannot connect to {target_url}; not auto-launching Chrome for a non-loopback endpoint"
                                 ),
                             );
                         }
@@ -800,9 +800,7 @@ async fn handle_tools_call(
                                 Err(e) => {
                                     return tool_error(
                                         id,
-                                        &format!(
-                                            "guest-launched browser at {url} but attach failed: {e}"
-                                        ),
+                                        &format!("launched Chrome at {url} but attach failed: {e}"),
                                     );
                                 }
                             }
@@ -832,7 +830,7 @@ async fn handle_tools_call(
                             return tool_error(
                                 id,
                                 &format!(
-                                    "cannot connect to a browser and guest-launch failed: {e}. Set CDP_URL or start Chrome with --remote-debugging-port=9222."
+                                    "cannot connect to a browser and Chrome launch failed: {e}. Set CDP_URL or start Chrome with --remote-debugging-port=9222."
                                 ),
                             );
                         }
