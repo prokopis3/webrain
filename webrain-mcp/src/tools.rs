@@ -96,9 +96,11 @@ pub const AGENT_GUIDE: &str = r#"webrain — agent decision guide (call this fir
                  pagination row must come back.
   search         web search (duckduckgo|google|bing|brave)
   serp           STRUCTURED SERP JSON (position/title/url/domain/snippet) — any
-                 engine; duckduckgo|bing|auto are pure HTTP (no browser),
-                 google|brave render in the connected CDP engine (auto-launched
-                 guest Chrome); relevance-filtered + deduped + paginated + falls back
+                 engine; duckduckgo|bing|yahoo|baidu|yandex|auto are HTTP-first
+                 (no browser), google|brave attach to live CDP_URL or launch
+                 normal Chrome with a per-endpoint profile; engine sets and
+                 `all` run in parallel and fuse with RRF; relevance-filtered,
+                 deduped, paginated
   pdf            pdf work (op: page|extract|render|images) — extract takes a
                  path or http(s) URL (paths[] batches); render = PNG tiles and
                  needs a --features pdfium build + pdfium.dll/libpdfium.so on PATH
@@ -173,17 +175,15 @@ BROWSER / PROFILE / SESSION / CHALLENGE MODEL
   the binary directly from WEBRAIN_BROWSERS_DIR for those. obscura refuses a
   0.0.0.0 bind without OBSCURA_CDP_TOKEN (>=32 bytes). Its /json/version keeps
   advertising the built-in UA — check navigator.userAgent after navigate instead.
-- THE EPHEMERAL ("GUEST") CHROME IS A PURPOSE TOOL WITH TWO CALLERS — this SERP
-  fallback and the interactive CAPTCHA/Turnstile solve. Its profile
-  (`serp/<profile>`, persisted unless `--fresh`) is what makes the clearance stick
-  for the NEXT call. It is launched with `--incognito`, not `--guest`: measured
-  2026-11-07 on Chrome 151 and 156, `--guest` answers `Target.createTarget` with
-  `-32000 "Failed to open new tab - no browser is open"` (Browse-as-Guest has no
-  Browser in Chrome's BrowserList), while `--incognito` accepts both
-  `createTarget` and `createBrowserContext`, so the old serial-tab caveat is gone.
-  It is still not an engine: bulk `batch` / `crawl` belong on real
-  Chrome, obscura or lightpanda — a queue in the clearance profile is how the
-  clearance gets burned.
+- THE SERP CHROME IS A PURPOSE BROWSER, NOT AN ENGINE — it attaches to the live
+  CDP_URL endpoint (default 9222) Chrome, or launches normal Chrome on that
+  loopback port with a per-endpoint profile (`serp/google` for 9222,
+  `serp/google-<port>` otherwise; a new profile with `--fresh`). That profile is
+  what keeps consent/login clearance for the NEXT call; a fresh profile gets
+  re-captcha'd every launch. It no longer uses `--incognito` or `--guest`: an
+  incognito Chrome's Target.createTarget opens tabs in the default context and a
+  second real Chrome window. Bulk `batch` / `crawl` belong on real Chrome,
+  obscura or lightpanda — a queue in the clearance profile burns the clearance.
 - obscura will NEVER pass an INTERACTIVE Turnstile/Cloudflare challenge — upstream
   lists "Cloudflare interactive challenges" under "what stealth does not handle".
   Its stealth TLS is a fixed wreq Profile::Chrome145 while navigator reports
@@ -251,15 +251,20 @@ EXTRACTION MATRIX
 - infinite scroll / load-more      -> crawl(mode=scan) then extract; or interact(scroll)
 - search                           -> search (navigate to results page)
 - typed SERP results                -> serp (structured JSON; engine:
-                                      duckduckgo|bing|google|brave|yahoo|baidu|yandex|auto.
+                                      duckduckgo|bing|google|brave|yahoo|baidu|yandex|auto|all,
+                                      or engines:[...] for a parallel fused set.
                                       duckduckgo/bing/yahoo/baidu/yandex answer over plain
                                       HTTP with no browser; yahoo needs the client cookie
-                                      jar. baidu/yandex are walled by a JS captcha on many
-                                      IPs, so a refused attempt is retried in a browser
-                                      (attached, else guest-launched) before anything
-                                      falls back — never reported as an empty result. auto
-                                      merges ddg+bing then tops up from baidu/yandex/yahoo —
-                                      yahoo last, it is the one that pages deep)
+                                      jar. google/brave attach to CDP_URL or launch normal
+                                      Chrome on that loopback port with a per-endpoint profile;
+                                      CLI browser sets are one-shot except single-engine google
+                                      keeps its warm session. baidu/yandex are walled by a JS
+                                      captcha on many IPs; MCP retries in a browser (attached,
+                                      else auto-launched normal Chrome), while the CLI only
+                                      attaches to an existing browser before falling back.
+                                      auto merges ddg+bing then tops up from
+                                      baidu/yandex/yahoo — yahoo last, it is the one that
+                                      pages deep)
 - relevance filter                 -> extract(mode=bm25)
 - PDF (path or URL)                -> pdf(op=extract, path|paths[]) — text + pipe
                                       tables + layout flags, no browser, ~5 s for 9 pages.
@@ -403,7 +408,7 @@ ENVIRONMENT — read at PROCESS START, a tool call cannot change them
     HTTP transport; the second permits a non-loopback bind without a token. An
     auth rejection is a deployment fact, never a page problem.
   - WEBRAIN_PROXIES — proxy rotation pool (comma/newline list) for the HTTP
-    engines and the google/brave guest Chrome. A per-call `proxy` overrides it
+    engines and the google/brave auto-launched SERP Chrome. A per-call `proxy` overrides it
     and never rotates.
   - WEBRAIN_SKILLS_DIR — operator .md skills, read here via topic="skills" or
     topic="skill:<name>". Unset means the feature is off.
@@ -1192,7 +1197,7 @@ pub fn list_tools() -> Vec<Value> {
         }),
         json!({
             "name": "serp",
-            "description": "STRUCTURED search results as typed JSON (position/title/url/domain/snippet) — a SERP API for any LLM. engine: duckduckgo (default) | bing | google | brave | yahoo | baidu | yandex | auto | all. duckduckgo|bing|yahoo|baidu|yandex|auto are pure HTTP (no browser; yahoo needs the client cookie jar). baidu/yandex are captcha-walled on many IPs, so a refused HTTP attempt is retried in a browser (attached, else guest-launched) before falling back; a wall is never reported as an empty result. google|brave are JS-gated and use the connected CDP engine (CDP_URL or default 9222), or launch a persistent-profile Chrome on the configured loopback endpoint when none is attached, then paginate the results page for more than 10. auto fetches duckduckgo+bing concurrently, then tops up from baidu, yandex and yahoo (yahoo last — it is the one that pages to a deep limit) until `limit` is met; google/brave join via the browser when one is attached, sequential. Relevance-filters junk pages, fuses engines with Reciprocal Rank Fusion over canonicalized URLs (tracking params stripped, AMP/mobile twins folded, `?v=` kept distinct). `engines: [..]` runs that set at once — HTTP engines on the pooled agent, browser engines in their own tabs — instead of one engine or the `auto` ladder; `[\"all\"]` means every concrete engine. limit 1..=100. Features: provider fallback (fallback, default true), pagination (page), safe search (safe), region/locale (region, e.g. us-en/gb-en/gr-el), request_id + ms + per_engine breakdown + source (actual provider after a fallback) in the reply, retry with backoff. Returns {status, query, engine, source, results[], per_engine[], request_id, ms, skipped[]}.",
+            "description": "STRUCTURED search results as typed JSON (position/title/url/domain/snippet) — a SERP API for any LLM. engine: duckduckgo (default) | bing | google | brave | yahoo | baidu | yandex | auto | all. duckduckgo|bing|yahoo|baidu|yandex|auto are pure HTTP (no browser; yahoo needs the client cookie jar). baidu/yandex are captcha-walled on many IPs, so a refused HTTP attempt is retried in a browser (attached, else auto-launched normal Chrome) before falling back; a wall is never reported as an empty result. google|brave are JS-gated and use the connected CDP engine (CDP_URL or default 9222), or launch a persistent-profile Chrome on the configured loopback endpoint when none is attached, then paginate the results page for more than 10. auto fetches duckduckgo+bing concurrently, then tops up from baidu, yandex and yahoo (yahoo last — it is the one that pages to a deep limit) until `limit` is met; google/brave join via the browser when one is attached, sequential. Relevance-filters junk pages, fuses engines with Reciprocal Rank Fusion over canonicalized URLs (tracking params stripped, AMP/mobile twins folded, `?v=` kept distinct). `engines: [..]` runs that set at once — HTTP engines on the pooled agent, browser engines in their own tabs — instead of one engine or the `auto` ladder; `[\"all\"]` means every concrete engine. limit 1..=100. Features: provider fallback (fallback, default true), pagination (page), safe search (safe), region/locale (region, e.g. us-en/gb-en/gr-el), request_id + ms + per_engine breakdown + source (actual provider after a fallback) in the reply, retry with backoff. Returns {status, query, engine, source, results[], per_engine[], request_id, ms, skipped[]}.",
             "inputSchema": {"type": "object", "properties": {
                 "q": {"type": "string"},
                 "engine": {"type": "string", "enum": ["duckduckgo","bing","google","brave","yahoo","baidu","yandex","auto","all"], "default": "duckduckgo", "description": "duckduckgo|bing|yahoo|baidu|yandex|auto = HTTP (no browser); yahoo pages on b=11,21,...; baidu serves ~7 organic rows then a security check; yandex serves SmartCaptcha from datacenter IPs. brave = keyed API when BRAVE_API_KEY is set, else browser flow; google = browser flow; all = every concrete engine in one fused set."},
@@ -1203,7 +1208,7 @@ pub fn list_tools() -> Vec<Value> {
                 "region": {"type": "string", "description": "locale/region, e.g. us-en, gb-en, gr-el, de-de"},
                 "browser": {"type": "boolean", "default": false, "description": "bing only: true attaches/launches Chrome and paginates its results page for more than ~10 results. Default false keeps the pure-HTTP path (measured 2026-10-10: 11 results for duckduckgo, 10 for bing at limit=50). google always needs a browser; brave needs one only when BRAVE_API_KEY is unset. Both ignore this flag."},
                 "fallback": {"type": "boolean", "default": true, "description": "fall back to another provider when the requested engine errors or returns zero"},
-                "http": {"type": "boolean", "default": false, "description": "Never touch a browser: no render, no guest launch, even when one is attached. The plain-HTML engines still answer; a browser-only engine is reported in `skipped`. Use it for the fastest possible SERP (sub-second per HTTP engine)."},
+                "http": {"type": "boolean", "default": false, "description": "Never touch a browser: no render, no browser launch, even when one is attached. The plain-HTML engines still answer; a browser-only engine is reported in `skipped`. Use it for the fastest possible SERP (sub-second per HTTP engine)."},
                 "retries": {"type": "integer", "default": 2, "description": "transient-failure retries with backoff, 0..=5"},
                 "proxy": {"type": "string", "description": "HTTP(S)/SOCKS proxy URL (e.g. http://user:pass@host:port) for the HTTP engines (duckduckgo/bing/auto) and baked into the auto-launched Chrome for google/brave. Omit to use the WEBRAIN_PROXIES rotation pool instead (round-robin across exits, auto-rotating off a 403/429/503 wall); an explicit URL here is honored as-is and never rotates."}
             }, "required": ["q"]}
