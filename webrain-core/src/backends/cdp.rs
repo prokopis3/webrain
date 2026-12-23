@@ -735,7 +735,9 @@ type Pending = Arc<Mutex<HashMap<u64, tokio::sync::oneshot::Sender<Value>>>>;
 /// Memory the OS says is free right now, in MB. 0 when the probe fails, which
 /// callers treat as "no memory information" and fall back to the core count.
 pub fn memory_available_mb() -> u64 {
-    let mut sys = sysinfo::System::new();
+    let Ok(mut sys) = sysinfo::System::new() else {
+        return 0;
+    };
     sys.refresh_memory();
     sys.available_memory() / (1024 * 1024)
 }
@@ -743,7 +745,9 @@ pub fn memory_available_mb() -> u64 {
 /// Total physical memory in MB, 0 when unknown. Only `webrain_stats` needs the
 /// pair, and it needs it on Windows and macOS too, where there is no /proc.
 pub fn memory_total_mb() -> u64 {
-    let mut sys = sysinfo::System::new();
+    let Ok(mut sys) = sysinfo::System::new() else {
+        return 0;
+    };
     sys.refresh_memory();
     sys.total_memory() / (1024 * 1024)
 }
