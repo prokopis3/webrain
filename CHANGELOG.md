@@ -63,7 +63,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--incognito`: inside an incognito Chrome, `Target.createTarget` created tabs
   in the default context and opened a second real Chrome window. One-shot
   `brave`/sets hold and kill their launched Chrome; `--http` never connects a
-  browser at all. Verified live: one 9222 Chrome across repeated Google runs,
+  browser at all. Concurrent MCP sessions serialize cold launches through one
+  process-wide lock, and a Chrome launch that hands off to an existing
+  same-profile instance now adopts that instance's CDP endpoint instead of
+  failing. Verified live: four concurrent CLI agents on one warm Chrome (all 5
+  rows, 8.4 s wall, tabs back to baseline), four concurrent MCP sessions on one
+  server (5.1 s wall), three concurrent MCP sessions cold-starting one endpoint
+  (all 3 rows, one Chrome, one page), one 9222 Chrome across repeated Google runs,
   `CDP_URL=http://127.0.0.1:9455` launching/attaching its own profile,
   `--engines google,brave,yahoo` returning 10/10/10 rows, and `--engines all`
   returning 10 rows from five contributing engines in one command.

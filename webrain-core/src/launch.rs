@@ -272,6 +272,20 @@ fn spawn_and_wait(
             .try_wait()
             .with_context(|| format!("wait {name}"))?
         {
+            // Chrome hands a concurrent launch with the same profile off to
+            // the existing instance and exits 0. Adopt the endpoint that
+            // owner is bringing up instead of failing the second agent.
+            if status.success() && verify_by_cdp_signature(name) {
+                while Instant::now() < deadline {
+                    if cdp_ready(port) {
+                        return Ok(launched);
+                    }
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+                anyhow::bail!(
+                    "{name} handed off to an existing instance but no CDP endpoint appeared on port {port}"
+                );
+            }
             anyhow::bail!(
                 "{name} exited during startup with {status} (did not open CDP on port {port})"
             );

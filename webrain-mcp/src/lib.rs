@@ -70,6 +70,11 @@ use std::sync::Arc;
 use webrain_core::backends::cdp::CdpBackend;
 use webrain_core::browser::BrowserBackend;
 
+/// Serialize SERP browser launch across HTTP sessions in this process: two
+/// agents cold-starting at once must attach the second connection to the first
+/// Chrome instead of racing two launches onto the same profile/port.
+static SERP_LAUNCH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Compact error envelope for no-browser tool short-circuits.
 /// Current-origin localStorage dump (agent-browser --state borrow).
 const SAVE_LS_JS: &str = r#"(() => { const o = {}; for (let i=0;i<localStorage.length;i++){ const k=localStorage.key(i); o[k]=localStorage.getItem(k); } return o; })()"#;
@@ -698,11 +703,16 @@ async fn handle_tools_call(
         // attach to CDP_URL/9222 if one is up, else guest-launch Chrome
         // (warm session kept alive between calls).
         if backend.is_none() {
-            let res = if let Some(url) = cdp_url {
-                CdpBackend::connect_with_url(url).await
-            } else {
-                CdpBackend::connect_default().await
-            };
+            let _launch_guard = SERP_LAUNCH_LOCK.lock().await;
+            let env_url = std::env::var("CDP_URL")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            let target_url = cdp_url
+                .map(str::to_string)
+                .or_else(|| env_url.clone())
+                .unwrap_or_else(|| "http://127.0.0.1:9222".to_string());
+            let res = CdpBackend::connect_with_url(&target_url).await;
             match res {
                 Ok(b) => *backend = Some(b),
                 Err(connect_err) => {
@@ -711,31 +721,31 @@ async fn handle_tools_call(
                     // anywhere else die with "port 9222 already has a CDP
                     // endpoint" — a Chrome the caller never asked for,
                     // squatting a port they never named.
-                    let port = match cdp_url.map(parse_loopback_port) {
-                        Some(Some(p)) => p,
-                        Some(None) => {
+                    let explicit = cdp_url.is_some() || env_url.is_some();
+                    let port = match parse_loopback_port(&target_url) {
+                        Some(p) => p,
+                        None => {
                             return tool_error(
                                 id,
                                 &format!(
-                                    "cannot connect to {}; not guest-launching for a non-loopback endpoint",
-                                    cdp_url.unwrap_or_default()
+                                    "cannot connect to {target_url}; not guest-launching for a non-loopback endpoint"
                                 ),
                             );
                         }
-                        None => {
-                            if std::net::TcpStream::connect(("127.0.0.1", 9222)).is_ok() {
-                                webrain_core::launch::pick_free_port(9230)
-                            } else {
-                                9222
-                            }
-                        }
+                    };
+                    let port = if !explicit
+                        && port == 9222
+                        && std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
+                    {
+                        webrain_core::launch::pick_free_port(9230)
+                    } else {
+                        port
                     };
                     if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
                         return tool_error(
                             id,
                             &format!(
-                                "cannot connect to {}: {connect_err}; port {port} is already in use",
-                                cdp_url.unwrap_or("http://127.0.0.1:9222")
+                                "cannot connect to {target_url}: {connect_err}; port {port} is already in use"
                             ),
                         );
                     }
@@ -1362,10 +1372,7 @@ async fn handle_tools_call(
 /// serp guest-launch must then not fire at all rather than start a Chrome the
 /// caller's endpoint will never use.
 fn parse_loopback_port(u: &str) -> Option<u16> {
-    if !(u.contains("127.0.0.1:") || u.contains("localhost:")) {
-        return None;
-    }
-    u.rsplit(':').next()?.trim_end_matches('/').parse().ok()
+    webrain_core::launch::loopback_cdp_port(u)
 }
 
 #[test]
