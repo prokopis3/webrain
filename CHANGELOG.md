@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   no-LLM terminal recipes, prompt→tool→output examples, honest challenge table, comparison table and
   emoji-icon quick reference. Every docs link is live or lands with this PR; npx and Docker scope
   are called out explicitly.
-- **README captcha-solve video (real OBS capture)** — the top recording is now a 1:52 cut (1:28→3:20) of the real OBS Studio desktop capture: real Chrome on a new profile, MCP `interact drag_path` solving Baidu's draw-the-curve CAPTCHA, then the verified `svcp_stk` redirect to the Baidu SERP. The published `docs/images/video/captcha-solve.mp4` is cropped to the captcha pane and muted so private chat text and the clearance token never enter the repo; `captcha-solve-poster.png` links to it.
+- **README captcha-solve video (real OBS capture)** — the top recording is now a 1:52 cut (1:28→3:20) of the real OBS Studio desktop capture: the DSH chat pane only (top Brave browser chrome removed) showing the agent driving MCP `webrain interact drag_path` to solve Baidu's draw-the-curve CAPTCHA and the verified `svcp_stk` redirect to the Baidu SERP. Timing and content are unchanged; `docs/images/video/captcha-solve.mp4` is muted and `captcha-solve-poster.png` links to it.
 - **CLI guide: scrape from the terminal without an LLM** (`docs/reference/cli.mdx`) — quick start,
   which-command matrix and worked recipes for `webrain read`, `tool scrape`, `tool extract`,
   `serp`, `spider`/`crawl`, `pdf`, `screenshot`, `watch`, `diff`, `batch`, logged-in

@@ -36,9 +36,9 @@
   <a href="#documentation">📚 Docs</a>
 </p>
 
-[![Watch the real Baidu CAPTCHA solve — real OBS desktop capture of the draw-the-curve trace on a fresh Chrome profile, ending on the Baidu SERP](docs/images/video/captcha-solve-poster.png)](docs/images/video/captcha-solve.mp4)
+[![Watch the real Baidu CAPTCHA solve — real OBS desktop capture of the DSH chat showing the MCP webrain solve and the verified Baidu SERP redirect](docs/images/video/captcha-solve-poster.png)](docs/images/video/captcha-solve.mp4)
 
-<sub>▶ **[Watch the CAPTCHA-solve video (MP4, 1:52, muted)](docs/images/video/captcha-solve.mp4)** — real OBS Studio desktop capture, 2026-12-23, cut 1:28→3:20: real Chrome on a new profile, MCP `interact drag_path` traces Baidu's draw-the-curve challenge, verified `svcp_stk` redirect to the Baidu SERP. Cropped to the captcha pane; no API key, no hosted service.</sub>
+<sub>▶ **[Watch the CAPTCHA-solve video (MP4, 1:52, muted)](docs/images/video/captcha-solve.mp4)** — real OBS Studio desktop capture, 2026-12-23, cut 1:28→3:20: the DSH chat pane only (top Brave browser chrome removed), real Chrome on a new profile, MCP `interact drag_path` traces Baidu's draw-the-curve challenge, verified `svcp_stk` redirect to the Baidu SERP.</sub>
 
 <a id="install"></a>
 
