@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed — SEO
 
-- **Full Mintlify SEO pass** — global `seo.metatags` OG/Twitter cover on `docs.webrayn.dev` (replaces 38 auto-OG URLs on `webrain.mintlify.site`); removed 37 duplicate body H1s and aligned five title/H1 pairs; rewrote 20 meta descriptions into the 70–160 character range; added keywords to 31 pages; added `SoftwareApplication` + `FAQPage` structured data to the homepage.
+- **Full Mintlify SEO pass** — global `seo.metatags` OG/Twitter cover on `docs.webrayn.dev` (replaces 38 auto-OG URLs on `webrain.mintlify.site`); removed 37 duplicate body H1s and aligned five title/H1 pairs; rewrote 21 meta descriptions into the 70–160 character range; added keywords to 31 pages; added `SoftwareApplication` + `FAQPage` structured data to the homepage.
 
 ### Changed — docs & landing (PR #194)
 
