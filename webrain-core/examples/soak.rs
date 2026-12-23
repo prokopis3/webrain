@@ -143,7 +143,9 @@ impl Sampler {
         let peak_browser = Arc::new(AtomicU64::new(0));
         let (s, p, pb) = (stop.clone(), peak.clone(), peak_browser.clone());
         let handle = std::thread::spawn(move || {
-            let mut sys = System::new();
+            let Ok(mut sys) = System::new() else {
+                return;
+            };
             while !s.load(Ordering::Relaxed) {
                 p.fetch_max(rss_bytes(&mut sys), Ordering::Relaxed);
                 pb.fetch_max(browser_rss_bytes(&mut sys), Ordering::Relaxed);
@@ -196,7 +198,7 @@ async fn main() -> anyhow::Result<()> {
         .map(|i| format!("http://127.0.0.1:{port}/page?i={i}"))
         .collect();
 
-    let mut sys = System::new();
+    let mut sys = System::new()?;
     sys.refresh_memory();
     let (total, available) = (sys.total_memory(), sys.available_memory());
     println!(
