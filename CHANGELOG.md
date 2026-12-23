@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — docs & landing (PR #194)
+
+- **README rebuilt as a landing page** — a local browser your agent can keep; install paths,
+  no-LLM terminal recipes, prompt→tool→output examples, honest challenge table, comparison table and
+  emoji-icon quick reference. Every docs link is live or lands with this PR; npx and Docker scope
+  are called out explicitly.
+- **README restored essentials from main** — the redesign had condensed away sections existing on main; added back compact docs-linked coverage for built-in agent chat/local UI, local video watch, updating/from-source, the browser-engine matrix, environment variables, MCP client setup and skills, the prompt-injection security model, testing/CI/contributing and troubleshooting.
+- **README captcha-solve video (real OBS capture)** — the top recording is now a 1:52 cut (1:28→3:20) of the real OBS Studio desktop capture with the top Brave browser chrome removed: DSH chat on the left and real Chrome on a new profile on the right, showing MCP `webrain interact drag_path` solving Baidu's draw-the-curve CAPTCHA and the verified `svcp_stk` redirect to the Baidu SERP. Timing and content unchanged; `docs/images/video/captcha-solve.mp4` is muted (1600×790) and `captcha-solve-poster.png` links to it.
+- **CLI guide: scrape from the terminal without an LLM** (`docs/reference/cli.mdx`) — quick start,
+  which-command matrix and worked recipes for `webrain read`, `tool scrape`, `tool extract`,
+  `serp`, `spider`/`crawl`, `pdf`, `screenshot`, `watch`, `diff`, `batch`, logged-in
+  sessions and raw CDP control.
+- **Landing page refresh** — hero with Agent-prompt-first install tabs (macOS/Linux, Windows,
+  Dockerfile pulling the published GHCR image), Mintlify-style syntax-coloured code views, typed
+  command lines with a green caret, auto-switching typed Workflow windows, rotating dot-matrix
+  Earth + spider scene as a fixed left background, swipeable recorded-run carousel, structured
+  search, local-by-design, real-terminal proof, first-run steps, comparison table and expanded FAQ.
+- **Docker / GHCR documented** — `ghcr.io/prokopis3/webrain:latest` and version tags (linux/amd64)
+  in README, deployment and the landing Dockerfile tab; local `docker build` kept as the source path.
+- **SEO pass** — title/description refreshed, custom 1200×630 OG/Twitter cover at
+  `docs/images/landing/og-cover.png` served absolutely from `https://docs.webrayn.dev`, keyword
+  frontmatter on high-intent pages, keyword-rich comparison heading and four new FAQ entries.
+- **ARCHITECTURE / AGENTS** — MCP tool names corrected to bare names and the CLI-without-LLM surface
+  and Docker image added as first-class entry points.
+
 ### Added
 
 - **Rust wreq Chrome-145 HTTP/2 fallback for browserless HTTPS fetches.** `ureq`
@@ -126,6 +151,21 @@ conditional GET.
 
 ### Added
 
+- **The README is now a landing page; the docs do the explaining.** It was 968 lines covering install,
+  CLI, engines, captchas, benchmarks, env vars and architecture — everything a new reader needs *later*
+  and nothing they need first. It is now ~170 lines: the one-sentence positioning, a real recorded run
+  (`docs/images/demo-run.gif` — actual `webrain_navigate` + `webrain_extract` output captured
+  2026-12-11 on Chrome 158, timed 1.9 s / 0.09 s), install in one command, one captured MCP
+  input→output pair, the honest challenge table, four dated numbers and a docs map. The removed
+  material lives in `concepts/architecture`, `concepts/capabilities`, `benchmarks`, `installation`,
+  `reference/cli`, `reference/environment`, `concepts/browsers` and `guides/chat`. Three claims were
+  corrected against the code while moving: navigation does **not** wait out an interstitial (only the
+  login/launch flow does), "no Node.js" was false for the `copilot` runtime, and the capability table
+  now separates implemented / best-effort / detect-only with a "widget cleared ≠ destination content"
+  caveat. The static chat screenshot (`docs/images/chat-html-answer.png`) was removed; the real chat
+  recording (`chat-turn.gif`) moved into the chat guide. Adds the `@webrain/cli` npx wrapper
+  (`integrations/npm/webrain-cli`) — a zero-dependency downloader that SHA-256-verifies the release
+  binary — with a manual publish workflow.
 - **`observe{what:"pixel"}` honours `format`/`quality`.** Tiles were hard-wired to PNG: `format`
   was documented as screenshot-only because a *cropped* tile has to be re-encoded in-process (CDP's
   `Page.captureScreenshot` only encodes a capture it makes itself), and the payload field is still
