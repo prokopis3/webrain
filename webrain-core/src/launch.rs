@@ -121,6 +121,37 @@ pub fn profiles_dir() -> PathBuf {
     PathBuf::from("webrain/profiles")
 }
 
+/// The CDP endpoint selected by `CDP_URL`, or the loopback default.
+/// Empty/blank `CDP_URL` is treated as unset, matching `connect_default`.
+pub fn configured_cdp_url() -> String {
+    std::env::var("CDP_URL")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "http://127.0.0.1:9222".to_string())
+}
+
+/// Explicit port of a loopback CDP URL (`http://127.0.0.1:9224` → `Some(9224)`).
+/// Remote endpoints and URLs without an explicit port return `None` — SERP
+/// must not launch a local Chrome for a target that would never use it.
+pub fn loopback_cdp_port(url: &str) -> Option<u16> {
+    let parsed = url::Url::parse(url.trim()).ok()?;
+    match parsed.host_str()? {
+        "127.0.0.1" | "localhost" | "::1" | "[::1]" => parsed.port(),
+        _ => None,
+    }
+}
+
+/// First TCP port from `start` with nothing listening on loopback.
+pub fn pick_free_port(start: u16) -> u16 {
+    for p in start..start.saturating_add(40) {
+        if TcpStream::connect(("127.0.0.1", p)).is_err() {
+            return p;
+        }
+    }
+    start
+}
+
 /// A launched Chrome process; kills Chrome on drop (no orphans on normal exit).
 pub struct Launched {
     pub port: u16,
@@ -211,11 +242,19 @@ fn spawn_and_wait(
     // Detach stdio: a warm browser/engine outlives this process, and an
     // inherited stdout/stderr pipe keeps a piped caller (`| jq`, Node spawn,
     // CI capture) waiting for EOF long after webrain itself exits.
-    let child = std::process::Command::new(bin)
+    let mut command = std::process::Command::new(bin);
+    command
         .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    // Obscura's 30s Page.navigate deadline is shorter than a heavy JS page can
+    // take under a fresh local profile; match the browser-read 60s cap unless
+    // the operator set an explicit budget.
+    if name == "obscura" && std::env::var_os("OBSCURA_NAV_TIMEOUT_MS").is_none() {
+        command.env("OBSCURA_NAV_TIMEOUT_MS", "60000");
+    }
+    let child = command
         .spawn()
         .with_context(|| format!("failed to spawn {name} at {}", bin.display()))?;
     let mut launched = Launched {
@@ -233,6 +272,20 @@ fn spawn_and_wait(
             .try_wait()
             .with_context(|| format!("wait {name}"))?
         {
+            // Chrome hands a concurrent launch with the same profile off to
+            // the existing instance and exits 0. Adopt the endpoint that
+            // owner is bringing up instead of failing the second agent.
+            if status.success() && verify_by_cdp_signature(name) {
+                while Instant::now() < deadline {
+                    if cdp_ready(port) {
+                        return Ok(launched);
+                    }
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+                anyhow::bail!(
+                    "{name} handed off to an existing instance but no CDP endpoint appeared on port {port}"
+                );
+            }
             anyhow::bail!(
                 "{name} exited during startup with {status} (did not open CDP on port {port})"
             );
@@ -264,7 +317,6 @@ fn launch_chrome_opt(
     port: u16,
     headed: bool,
     proxy: Option<&str>,
-    guest: bool,
 ) -> anyhow::Result<Launched> {
     if port_open(port) {
         anyhow::bail!("port {port} already has a CDP endpoint — another Chrome is running there");
@@ -296,18 +348,6 @@ fn launch_chrome_opt(
         "--disable-background-timer-throttling".to_string(),
         "--disable-renderer-backgrounding".to_string(),
     ];
-    if guest {
-        // `--incognito`, NOT `--guest`. Browse-as-Guest builds a window with no
-        // Browser in Chrome's BrowserList, so CDP `Target.createTarget` answers
-        // `-32000 "Failed to open new tab - no browser is open"` — the tab can
-        // never exist, which is why guest Chrome was documented as single-tab
-        // only. Measured 2026-11-07, Chrome 151, same args otherwise: guest
-        // fails both `newWindow` variants, incognito succeeds on both
-        // createTarget and createBrowserContext. Incognito is the same
-        // ephemerality (cookies/history dropped when the window closes) with a
-        // real Browser, so an ephemeral profile can run more than one tab.
-        args.push("--incognito".to_string());
-    }
     if let Some(p) = proxy {
         reject_browser_proxy_auth(p)?;
         args.push(format!("--proxy-server={p}"));
@@ -338,28 +378,7 @@ pub fn launch_chrome(
     headed: bool,
     proxy: Option<&str>,
 ) -> anyhow::Result<Launched> {
-    launch_chrome_opt(service, profile, port, headed, proxy, false)
-}
-
-/// Spawn Chrome in the EPHEMERAL ("guest") mode — a fresh session with no
-/// persisted profile state (no cookies/history/sign-in leak between runs).
-///
-/// **Only two callers exist**: `webrain_serp`'s google/brave flow and the
-/// interactive CAPTCHA solve. Nothing else may route here — batch/crawl belong on
-/// a real profile you control, because this one must keep looking human.
-///
-/// `--proxy` still bakes `--proxy-server` when set.
-/// ponytail: guest is ephemeral, so there's no warm-profile trust to accumulate
-/// — add a persistent guest session (keep Chrome alive across runs) if the
-/// wall returns.
-pub fn launch_chrome_guest(
-    service: &str,
-    profile: &str,
-    port: u16,
-    headed: bool,
-    proxy: Option<&str>,
-) -> anyhow::Result<Launched> {
-    launch_chrome_opt(service, profile, port, headed, proxy, true)
+    launch_chrome_opt(service, profile, port, headed, proxy)
 }
 
 /// Open Chrome in GUEST MODE like launching a fresh guest window: `--guest` — a
@@ -587,7 +606,7 @@ pub fn launch_obscura(port: u16) -> anyhow::Result<Launched> {
 
 #[cfg(test)]
 mod tests {
-    use super::{reject_browser_proxy_auth, verify_by_cdp_signature};
+    use super::{loopback_cdp_port, reject_browser_proxy_auth, verify_by_cdp_signature};
 
     /// The caller spells it "Chrome"; the old case-sensitive compare skipped the
     /// CDP-signature check for exactly the engine that has one.
@@ -605,6 +624,21 @@ mod tests {
         assert!(reject_browser_proxy_auth("socks5://user@proxy:1080").is_err());
         assert!(reject_browser_proxy_auth("http://proxy:8080").is_ok());
         assert!(reject_browser_proxy_auth("socks5://proxy:1080").is_ok());
+    }
+
+    #[test]
+    fn only_explicit_loopback_cdp_ports_are_launchable() {
+        assert_eq!(loopback_cdp_port("http://127.0.0.1:9224"), Some(9224));
+        assert_eq!(loopback_cdp_port("http://localhost:9300/"), Some(9300));
+        assert_eq!(
+            loopback_cdp_port("ws://127.0.0.1:9321/devtools/browser/x"),
+            Some(9321)
+        );
+        assert_eq!(loopback_cdp_port("http://127.0.0.1"), None);
+        assert_eq!(
+            loopback_cdp_port("wss://chrome.browserless.io?token=x"),
+            None
+        );
     }
 
     // The extras are what the retry path keys on: an empty vec must mean "no

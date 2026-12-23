@@ -25,33 +25,30 @@ state. Never pick an engine from memory — read the `challenge` field after eve
 | obscura ≤ v0.2.5 | ✅ | ❌ (hydration crash: `HTMLTemplateElement.prototype === Element.prototype`) | ✅ render builds | partial | ❌ | ✅ parallel connections, but SPA data unavailable |
 | lightpanda | ✅ | ❌ | ✅ v1.0.6+ from its layout engine (text-only placeholder before) | ✅ real AX tree | ❌ | 1.0.7+ parallel tabs; older builds sequential (single target) |
 | Moli 1.1.29+ (external) | ✅ | ✅ data + bundle mounting; interactive Material not validated | ✅ in `--lazy` **and** experimental `--realtime` (`renderer layout is disabled` is the default `--mock` mode) | ✅ | ❌ | ✅ parallel tabs; `--lazy`/`--realtime` for coordinates, `--resource` for optional resources |
-| ephemeral ("guest") Chrome | ✅ | ✅ | ✅ | ✅ | ✅ — that is its job | tabs work (`--incognito`), but serp/CAPTCHA only |
+| dedicated SERP Chrome | ✅ | ✅ | ✅ | ✅ | ✅ — that is its job | normal per-endpoint profile, tabs work; serp only |
 | `fetch_http` | ❌ | ❌ | ❌ | ❌ | ❌ | N/A |
 
-## The ephemeral Chrome is a purpose tool, not an engine
+## The dedicated SERP Chrome is a purpose browser, not an engine
 
-It exists for two jobs: the JS-gated SERP engines (`serp`
-`engine=google|brave`) and solving an interactive CAPTCHA/Turnstile. Its profile is
-the point — a persistent `serp/<profile>` unless `--fresh`, which is what keeps the
-solved clearance for the next call (a fresh profile gets re-captcha'd every launch).
+It exists for the JS-gated SERP engines (`serp engine=google|brave`). Its profile
+is the point — a persistent `serp/google` on 9222, `serp/google-<port>` for other
+CDP endpoints, unless `--fresh`, which is what keeps the solved clearance for
+the next call (a fresh profile gets re-captcha'd every launch). It attaches to
+the live `CDP_URL` Chrome first, and launches normal Chrome on that loopback port
+only when none is live.
 
-**It used to be `--guest`, and `--guest` cannot open a tab at all.** Verified
-2026-11-07 on Chrome 151 *and* 156, same launch otherwise: `Target.createTarget`
-answers `-32000 "Failed to open a new tab"` (and `"Failed to open new tab - no
-browser is open"` with `newWindow:false`) because Browse-as-Guest builds a window
-with no Browser in Chrome's BrowserList. `--incognito` — the same ephemerality,
-cookies discarded when the window closes — accepts **both** `Target.createTarget`
-and `Target.createBrowserContext`, so the launcher now passes `--incognito` and a
-batch there runs parallel tabs.
+It no longer uses `--incognito` or `--guest`: an incognito Chrome's
+`Target.createTarget` creates a tab in the default browser context and opens a
+second real Chrome window. The normal per-endpoint profile keeps tabs in one
+window and preserves the warm session.
 
-The remaining reason to keep bulk work off it is not a tab limit: it is a clearance
-browser, so mixing a 200-URL queue into the profile that is supposed to look human
-is how the clearance gets burned.
+The reason to keep bulk work off it is that it is a clearance browser, so mixing
+a 200-URL queue into the profile that is supposed to look human is how the
+clearance gets burned.
 
-
-So: guest Chrome for SERP + challenges, **real Chrome / obscura / lightpanda / an external Moli endpoint for
-`batch`, `crawl` and general navigation**. "It completes" on guest
-Chrome is not a reason to route work there.
+So: dedicated SERP Chrome for SERP, **real Chrome / obscura / lightpanda / an external Moli endpoint for
+`batch`, `crawl` and general navigation**. "It completes" on the SERP browser is
+not a reason to route work there.
 
 ## Golden rule
 Don't guess the browser. `navigate` returns `challenge` — read it, then
