@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   no-LLM terminal recipes, prompt→tool→output examples, honest challenge table, comparison table and
   emoji-icon quick reference. Every docs link is live or lands with this PR; npx and Docker scope
   are called out explicitly.
+- **README restored essentials from main** — the redesign had condensed away sections existing on main; added back compact docs-linked coverage for built-in agent chat/local UI, local video watch, updating/from-source, the browser-engine matrix, environment variables, MCP client setup and skills, the prompt-injection security model, testing/CI/contributing and troubleshooting.
 - **README captcha-solve video (real OBS capture)** — the top recording is now a 1:52 cut (1:28→3:20) of the real OBS Studio desktop capture with the top Brave browser chrome removed: DSH chat on the left and real Chrome on a new profile on the right, showing MCP `webrain interact drag_path` solving Baidu's draw-the-curve CAPTCHA and the verified `svcp_stk` redirect to the Baidu SERP. Timing and content unchanged; `docs/images/video/captcha-solve.mp4` is muted (1600×790) and `captcha-solve-poster.png` links to it.
 - **CLI guide: scrape from the terminal without an LLM** (`docs/reference/cli.mdx`) — quick start,
   which-command matrix and worked recipes for `webrain read`, `tool scrape`, `tool extract`,
