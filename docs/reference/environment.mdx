@@ -25,6 +25,7 @@ scripts live as long as the tab.
 | `WEBRAIN_OBSCURA_PROXY` | `--proxy` for `webrain obscura` — HTTP/SOCKS5 egress for the engine. CDP `proxyServer` is Chrome-only, so this is the only way to proxy obscura | — |
 | `WEBRAIN_LIGHTPANDA_PROXY` | Lightpanda's global `--http-proxy` at launch, covering all HTTP requests including `serve`. No per-context proxy | — |
 | `WEBRAIN_LIGHTPANDA_PROXY_BEARER_TOKEN` | `--proxy-bearer-token` paired with `WEBRAIN_LIGHTPANDA_PROXY`; setting it without the proxy fails the launch | — |
+| `WEBRAIN_LIGHTPANDA_OBEY_ROBOTS` | Set `1` for `--obey-robots` on lightpanda's own navigation | off |
 | `WEBRAIN_OBSCURA_USER_AGENT` | `--user-agent` for `webrain obscura`. Required when importing a `cf_clearance` minted by a Chrome with a different UA | — |
 | `WEBRAIN_OBSCURA_STORAGE_DIR` | `--storage-dir` for `webrain obscura` — persist cookies/storage across runs | — |
 | `WEBRAIN_OBSCURA_ALLOW_PRIVATE_NETWORK` | Set `1` for `--allow-private-network`: obscura blocks loopback/RFC1918/link-local by default (SSRF guard), which also blocks local dev servers | off |
@@ -60,6 +61,8 @@ scripts live as long as the tab.
 | `WEBRAIN_HTTP_TOKEN` | Bearer token for the HTTP transport, compared in constant time. Required on a non-loopback bind | unset (open on loopback) |
 | `WEBRAIN_ALLOW_UNAUTHENTICATED` | Set `1` to permit a non-loopback HTTP bind with no token — otherwise startup refuses | off |
 | `WEBRAIN_NO_STATE` | Set `1` to refuse the vault / launch / login / session tools and clamp fan-out (shared-instance mode) | off |
+| `WEBRAIN_INSTALL_DIR` | Installer / npx wrapper only: directory to install the `webrain` binary into instead of the default (`~/.local/bin` on Unix, or the npx per-version cache) | unset (default location) |
+| `WEBRAIN_VERSION` | npx wrapper only: release version to download and run, e.g. `0.24.3`; a leading `v` is accepted | package version |
 | `RUST_LOG` | Log verbosity (`webrain=info,tungstenite=warn`) | as above |
 
 ## Vision `ask` chain

@@ -82,7 +82,8 @@ pub const AGENT_GUIDE: &str = r#"webrain — agent decision guide (call this fir
                  autoschema|bm25)
   scrape         fast no-browser GET of one URL (static pages only)
   batch          same op across many URLs in parallel tabs (op: fetch|markdown|
-                 extract|scrape|read|interact|eval|assets|screenshot) + cdp_urls
+                 extract|scrape|read|interact|eval|assets|network|screenshot|
+                 autoschema) + cdp_urls
                  per-proxy fan-out. scrape = the CSS schema over plain HTTP,
                  no tab; read = `webrain read` for N URLs; extract = same
                  schema in a browser tab

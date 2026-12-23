@@ -800,9 +800,7 @@ async fn handle_tools_call(
                                 Err(e) => {
                                     return tool_error(
                                         id,
-                                        &format!(
-                                            "launched Chrome at {url} but attach failed: {e}"
-                                        ),
+                                        &format!("launched Chrome at {url} but attach failed: {e}"),
                                     );
                                 }
                             }

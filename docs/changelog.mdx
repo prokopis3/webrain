@@ -102,6 +102,17 @@ All notable changes, in reverse chronological order. The full version lives in
   navigation** (was the 30s CDP/Obscura default unless explicitly overridden),
   so slow JS-heavy pages rendered by lightweight engines can finish instead of
   timing out.
+- **Dependency refresh: `sysinfo` 0.40.5.** Memory probes now handle the
+  fallible `System::new()` constructor and report unknown (`0` MB) instead of
+  panicking; the `soak` example and tab-budget callers remain coherent.
+- **Dependency refresh: `zip` 9.10.0.** Engine/archive extraction continues
+  through the existing zip-slip guarded extractor with the refreshed crate.
+- **Dependency refresh: `htmd` 0.8.1.** HTML-to-Markdown conversion for
+  `webrain read` and batch markdown uses the refreshed converter.
+- **Dependency refresh: `rusqlite` 0.44.0.** The `chat` feature's bundled
+  SQLite conversation store uses the refreshed driver.
+- **Dependency refresh: `copilot-sdk` 2.0.16.** The optional `chat` feature
+  uses the refreshed SDK; its public API usage stays unchanged.
 
 ## v0.24.3 - 2026-12-18
 
