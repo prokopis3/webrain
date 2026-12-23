@@ -21,8 +21,9 @@ persistent profile → real Chrome → persistent session → navigate
    `blocked` | `captcha`). A challenge page is not successful navigation — never
    extract it as target content.
 3. **Use the native path first**: `session(op=login, service, profile, url)`
-   (vault + TOTP) or `webrain launch` + `webrain login`. It auto-waits challenges
-   and claims Turnstile/reCAPTCHA/hCaptcha widgets; a 2FA/approval gate returns
+   (vault + TOTP) or `webrain launch` + `webrain login`. It best-effort waits out a
+   Cloudflare interstitial and makes one native claim attempt on a
+   Turnstile/reCAPTCHA/hCaptcha widget; a 2FA/approval gate returns
    `waiting_for_human:true` and the human acts in the headed browser.
 4. **Re-attach, don't restart**: an already-authenticated Chrome is reused by
    pointing `CDP_URL` at its port.

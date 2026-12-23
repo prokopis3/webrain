@@ -1,999 +1,842 @@
 ---
-title: "webrain — real-browser control for agentic software"
-description: "webrain is an open-source Rust MCP server that exposes a real browser over MCP: 19 intent-based tools, Chrome/obscura/lightpanda engines plus any external CDP server, persistent profiles, schema-typed extraction, local execution, and no hosted scraping API."
+title: "A local browser your agent can keep"
+description: "webrain is an open-source Rust MCP server: a local browser your agent keeps — real Chrome, selectable engines, persistent logins, typed JSON, no per-page fees."
 sidebarTitle: Home
 mode: custom
+keywords:
+  - webrain
+  - MCP browser server
+  - Rust MCP server
+  - local browser automation
+  - AI agent browser
+  - browser automation CLI
+  - web scraping CLI without LLM
+  - open source web scraping
+  - Firecrawl alternative
+  - Playwright alternative
+  - MCP server for Claude and Cursor
+  - Docker MCP server
+og:image: https://docs.webrayn.dev/images/landing/og-cover.png
+twitter:image: https://docs.webrayn.dev/images/landing/og-cover.png
+---
 ---
 
-<div className="landing">
-  <div className="mesh"><span className="mesh-grid" /><span className="mesh-glow" /></div>
-  <div className="galaxy" aria-hidden="true"></div>
-
-  {/* Hero — typography-led split, anti-center */}
-  <div className="wrap">
-    <div className="hero">
-      <div>
-        <span className="eyebrow"><i className="eyebrow-dot" aria-hidden="true" />Open-source Rust MCP server<a className="eyebrow-ver" href="/changelog">v0.24.3</a></span>
-        <h1><em>Real-browser</em> control for agentic software.</h1>
-        <p className="lede">webrain exposes a real browser over MCP. Your agent — Claude Code, Cursor, Copilot, Codex, or your own loop — gets navigation, reading, interaction, schema-typed extraction, and crawling, with persistent profiles, selectable engines, and fully local execution. No hosted API between the agent and the page.</p>
-        <div className="cta-row">
-          <a className="btn btn-primary" href="/quickstart">Install webrain<span className="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span></a>
-          <a className="btn btn-ghost" href="https://github.com/prokopis3/webrain" rel="noreferrer">Star on GitHub<span className="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M9 7h8v8" /></svg></span></a>
-        </div>
-        <div className="install-block">
-          <div className="install-tabs" role="group" aria-label="Install by OS">
-            <button className="install-os active" data-os="macos" aria-pressed="true" onClick={(e)=>{const blk=e.currentTarget.closest('.install-block');const code=blk.querySelector('.term-cmd');const os=e.currentTarget.getAttribute('data-os');const cmd=code.getAttribute('data-cmd-'+os);code.setAttribute('data-cmd',cmd);blk.querySelectorAll('.install-os').forEach(t=>{const on=t===e.currentTarget;t.classList.toggle('active',on);t.setAttribute('aria-pressed',on);});window.__webrain&&window.__webrain.typeCmd(code,cmd);}}>macOS</button>
-            <button className="install-os" data-os="linux" aria-pressed="false" onClick={(e)=>{const blk=e.currentTarget.closest('.install-block');const code=blk.querySelector('.term-cmd');const os=e.currentTarget.getAttribute('data-os');const cmd=code.getAttribute('data-cmd-'+os);code.setAttribute('data-cmd',cmd);blk.querySelectorAll('.install-os').forEach(t=>{const on=t===e.currentTarget;t.classList.toggle('active',on);t.setAttribute('aria-pressed',on);});window.__webrain&&window.__webrain.typeCmd(code,cmd);}}>Linux</button>
-            <button className="install-os" data-os="windows" aria-pressed="false" onClick={(e)=>{const blk=e.currentTarget.closest('.install-block');const code=blk.querySelector('.term-cmd');const os=e.currentTarget.getAttribute('data-os');const cmd=code.getAttribute('data-cmd-'+os);code.setAttribute('data-cmd',cmd);blk.querySelectorAll('.install-os').forEach(t=>{const on=t===e.currentTarget;t.classList.toggle('active',on);t.setAttribute('aria-pressed',on);});window.__webrain&&window.__webrain.typeCmd(code,cmd);}}>Windows</button>
-          </div>
-          <div className="term">
-            <div className="term-bar">
-              <span className="term-dots"><i /><i /><i /></span>
-              <span className="term-title">install webrain</span>
-              <button className="copy-btn" aria-label="Copy install command" onClick={(e)=>{const btn=e.currentTarget;const blk=btn.closest('.install-block');const t=blk.querySelector('.term-cmd').getAttribute('data-cmd');if(navigator.clipboard&&t){navigator.clipboard.writeText(t).then(()=>{btn.classList.add('copied');setTimeout(()=>btn.classList.remove('copied'),1600);});}}}>
-                <svg className="copy-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                <svg className="copy-check" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="m4 12 5 5L20 6"/></svg>
-              </button>
-            </div>
-            <div className="term-body">
-              <div className="term-line"><span className="term-prompt">❯</span><code className="term-cmd" data-cmd="curl -fsSL https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.sh | bash" data-cmd-macos="curl -fsSL https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.sh | bash" data-cmd-linux="curl -fsSL https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.sh | bash" data-cmd-windows="irm https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.ps1 | iex">curl -fsSL https://raw.githubusercontent.com/prokopis3/webrain/\
-main/scripts/install.sh | bash</code></div>
-              <div className="term-line term-out"><span className="term-ok">→</span><span>then <code>webrain doctor</code> proves the install</span></div>
-            </div>
-          </div>
-        </div>
-        <div className="hero-meta">
-          <span><b>19</b> MCP tools</span>
-          <span><b>3</b> engines + any CDP</span>
-          <span><b>1</b> static binary</span>
-          <span><b>MIT</b> licensed</span>
-          <span><b>0</b> per-page fees</span>
-        </div>
-        <div className="agent-prompt">
-          <span>Or let your agent install it.</span>
-          <button className="agent-prompt-btn" onClick={(e)=>{const t="Install webrain from https://docs.webrayn.dev/installation, add webrain mcp to my MCP client config, and verify with webrain doctor. Then call navigate and extract on https://example.com.";if(navigator.clipboard){navigator.clipboard.writeText(t).then(()=>{const b=e.currentTarget;b.classList.add('copied');b.textContent='Copied';setTimeout(()=>{b.classList.remove('copied');b.textContent='Copy setup prompt';},1600);});}}}>Copy setup prompt</button>
-        </div>
-      </div>
-      <div className="hero-visual">
-        {/* neural web — living spider network (sanitizer-safe: path/rect only) */}
-        <div className="hero-web" aria-hidden="true">
-          <svg viewBox="0 0 600 460" fill="none">
-            <path className="hw-ring" d="M300 40 a260 190 0 1 1 0 380 a260 190 0 1 1 0 -380" />
-            <path className="hw-ring" d="M300 90 a210 140 0 1 1 0 280 a210 140 0 1 1 0 -280" />
-            <path className="hw-ring" d="M300 135 a160 95 0 1 1 0 190 a160 95 0 1 1 0 -190" />
-            <path className="hw-spoke" d="M300 230 L560 230" />
-            <path className="hw-spoke" d="M300 230 L483.8 95.6" />
-            <path className="hw-spoke" d="M300 230 L300 40" />
-            <path className="hw-spoke" d="M300 230 L116.2 95.6" />
-            <path className="hw-spoke" d="M300 230 L40 230" />
-            <path className="hw-spoke" d="M300 230 L116.2 364.4" />
-            <path className="hw-spoke" d="M300 230 L300 420" />
-            <path className="hw-spoke" d="M300 230 L483.8 364.4" />
-            <rect className="hw-node hw-node-hub" x="296" y="226" width="8" height="8" rx="4" />
-            <rect className="hw-node" x="557" y="224" width="6" height="6" rx="3" />
-            <rect className="hw-node" x="480" y="90" width="6" height="6" rx="3" />
-            <rect className="hw-node" x="297" y="34" width="6" height="6" rx="3" />
-            <rect className="hw-node" x="110" y="90" width="6" height="6" rx="3" />
-            <rect className="hw-node" x="34" y="224" width="6" height="6" rx="3" />
-            <rect className="hw-node" x="110" y="358" width="6" height="6" rx="3" />
-            <rect className="hw-node" x="297" y="414" width="6" height="6" rx="3" />
-            <rect className="hw-node" x="480" y="358" width="6" height="6" rx="3" />
-            <path className="hw-track" d="M300 90 a210 140 0 1 1 0 280 a210 140 0 1 1 0 -280" />
-            <path className="hw-track hw-track-2" d="M300 40 a260 190 0 1 1 0 380 a260 190 0 1 1 0 -380" />
-            <path className="hw-packet" d="M0 -4 a4 4 0 1 1 0 8 a4 4 0 1 1 0 -8" />
-            <path className="hw-packet hw-packet-2" d="M0 -2.6 a2.6 2.6 0 1 1 0 5.2 a2.6 2.6 0 1 1 0 -5.2" />
-          </svg>
-        </div>
-        <div className="wf-stage">
-          {/* card 0 — public scrape */}
-          <div className="wf-card3d" style={{ '--card': 0 }} data-tools="navigate observe extract">
-            <div className="term workflow-term">
-              <div className="term-bar">
-                <span className="term-dots"><i /><i /><i /></span>
-                <span className="term-title">webrain · scrape</span>
-                <span className="term-live"><i />demo</span>
-              </div>
-              <div className="term-body wf-body">
-                <div className="wf-group" style={{ '--i': 0 }}>
-                  <div className="term-line wf-line"><span className="term-prompt">❯</span><code>webrain mcp</code></div>
-                  <div className="term-line wf-line"><span className="term-ok">✓</span><span>MCP server ready · 19 tools</span></div>
-                </div>
-                <div className="wf-group" style={{ '--i': 1 }}>
-                  <div className="term-line wf-line wf-ask"><span className="term-prompt">❯</span><span>“scrape product prices from shop.example.com”</span></div>
-                  <div className="term-line wf-line"><span className="term-prompt">❯</span><code>navigate shop.example.com</code></div>
-                  <div className="term-line wf-line"><span className="term-ok">✓</span><span>loaded · 0 challenges</span></div>
-                </div>
-                <div className="wf-group" style={{ '--i': 2 }}>
-                  <div className="term-line wf-line"><span className="term-prompt">❯</span><code>observe product cards</code></div>
-                  <div className="term-line wf-line"><span className="term-ok">✓</span><span>24 product cards detected</span></div>
-                </div>
-                <div className="wf-group" style={{ '--i': 3 }}>
-                  <div className="term-line wf-line"><span className="term-prompt">❯</span><code>extract json</code></div>
-                  <div className="term-line wf-line wf-json"><span className="term-ok">✓</span>`{ "title": "Widget", "price": 12.99 }`</div>
-                  <div className="term-line wf-line wf-json"><span className="term-ok">✓</span>`{ "title": "Gadget", "price": 24.50 }`</div>
-                  <div className="term-line wf-line wf-done"><span className="term-ok">✓</span><span>done · 24 items → JSON</span><span className="wf-cursor" /></div>
-                </div>
-              </div>
-            </div>
-          </div>
-          {/* card 1 — vault → launch → navigate → session login → batch from session */}
-          <div className="wf-card3d" style={{ '--card': 3 }} data-tools="vault session navigate batch">
-            <div className="term workflow-term">
-              <div className="term-bar">
-                <span className="term-dots"><i /><i /><i /></span>
-                <span className="term-title">webrain · auth + batch</span>
-                <span className="term-live"><i />demo</span>
-              </div>
-              <div className="term-body wf-body">
-                <div className="wf-group" style={{ '--i': 0 }}>
-                  <div className="term-line wf-line wf-ask"><span className="term-prompt">❯</span><span>“extract prices from 12 auth pages behind Turnstile”</span></div>
-                  <div className="term-line wf-line"><span className="term-prompt">❯</span><code>vault add store.example.com</code></div>
-                  <div className="term-line wf-line"><span className="term-ok">✓</span><span>credential stored · AES-256-GCM + TOTP</span></div>
-                </div>
-                <div className="wf-group" style={{ '--i': 1 }}>
-                  <div className="term-line wf-line"><span className="term-prompt">❯</span><code>launch chrome</code></div>
-                  <div className="term-line wf-line"><span className="term-ok">✓</span><span>real chrome up · stealth, cdp 9222</span></div>
-                </div>
-                <div className="wf-group" style={{ '--i': 2 }}>
-                  <div className="term-line wf-line"><span className="term-prompt">❯</span><code>navigate auth.store.example.com</code></div>
-                  <div className="term-line wf-line"><span className="term-ok">✓</span><span>challenge turnstile → cleared · native login</span></div>
-                </div>
-                <div className="wf-group" style={{ '--i': 3 }}>
-                  <div className="term-line wf-line"><span className="term-prompt">❯</span><code>session login service=store profile=default</code></div>
-                  <div className="term-line wf-line"><span className="term-ok">✓</span><span>logged in · session saved, TOTP ok</span></div>
-                </div>
-                <div className="wf-group" style={{ '--i': 4 }}>
-                  <div className="term-line wf-line"><span className="term-prompt">❯</span><code>batch extract · 12 urls (session)</code></div>
-                  <div className="term-line wf-line"><span className="term-ok">✓</span><span>12 pages · 214 items</span></div>
-                  <div className="term-line wf-line wf-done"><span className="term-ok">✓</span><span>done · 214 products → JSON</span><span className="wf-cursor" /></div>
-                </div>
-              </div>
-            </div>
-          </div>
-          {/* card 2 — crawl + batch on public pages */}
-          <div className="wf-card3d" style={{ '--card': 2 }} data-tools="crawl batch extract interact">
-            <div className="term workflow-term">
-              <div className="term-bar">
-                <span className="term-dots"><i /><i /><i /></span>
-                <span className="term-title">webrain · crawl + batch</span>
-                <span className="term-live"><i />demo</span>
-              </div>
-              <div className="term-body wf-body">
-                <div className="wf-group" style={{ '--i': 0 }}>
-                  <div className="term-line wf-line wf-ask"><span className="term-prompt">❯</span><span>“collect specs from 40 public pages, no auth”</span></div>
-                  <div className="term-line wf-line"><span className="term-prompt">❯</span><code>crawl sitemap · 120 pages</code></div>
-                  <div className="term-line wf-line"><span className="term-ok">✓</span><span>1,204 links · checkpoint saved</span></div>
-                </div>
-                <div className="wf-group" style={{ '--i': 1 }}>
-                  <div className="term-line wf-line"><span className="term-prompt">❯</span><code>batch interact · 40 urls in parallel</code></div>
-                </div>
-                <div className="wf-group" style={{ '--i': 2 }}>
-                  <div className="term-line wf-line"><span className="term-ok">✓</span><span>clicked specs tab · read rows per page</span></div>
-                  <div className="term-line wf-line"><span className="term-ok">✓</span><span>312 rows · 0 logins</span></div>
-                </div>
-                <div className="wf-group" style={{ '--i': 3 }}>
-                  <div className="term-line wf-line wf-done"><span className="term-ok">✓</span><span>done · 312 specs → JSON</span><span className="wf-cursor" /></div>
-                </div>
-              </div>
-            </div>
-          </div>
-          {/* card 3 — search, fetch, PDF, video: read anything */}
-          <div className="wf-card3d" style={{ '--card': 1 }} data-tools="serp batch pdf watch">
-            <div className="term workflow-term">
-              <div className="term-bar">
-                <span className="term-dots"><i /><i /><i /></span>
-                <span className="term-title">webrain · search + read</span>
-                <span className="term-live"><i />demo</span>
-              </div>
-              <div className="term-body wf-body">
-                <div className="wf-group" style={{ '--i': 0 }}>
-                  <div className="term-line wf-line wf-ask"><span className="term-prompt">❯</span><span>“find three sources and read them”</span></div>
-                  <div className="term-line wf-line"><span className="term-prompt">❯</span><code>serp query="browser automation"</code></div>
-                  <div className="term-line wf-line"><span className="term-ok">✓</span><span>bing · 10 typed results · 0.9s</span></div>
-                </div>
-                <div className="wf-group" style={{ '--i': 1 }}>
-                  <div className="term-line wf-line"><span className="term-prompt">❯</span><code>batch fetch · 3 urls</code></div>
-                  <div className="term-line wf-line"><span className="term-ok">✓</span><span>3 pages · 2.1s</span></div>
-                </div>
-                <div className="wf-group" style={{ '--i': 2 }}>
-                  <div className="term-line wf-line"><span className="term-prompt">❯</span><code>pdf extract url=paper.pdf</code></div>
-                  <div className="term-line wf-line"><span className="term-ok">✓</span><span>48 KB markdown · 9 pages</span></div>
-                </div>
-                <div className="wf-group" style={{ '--i': 3 }}>
-                  <div className="term-line wf-line"><span className="term-prompt">❯</span><code>watch url=talk lang=en</code></div>
-                  <div className="term-line wf-line"><span className="term-ok">✓</span><span>4,120 words · 6 frames</span></div>
-                </div>
-                <div className="wf-group" style={{ '--i': 4 }}>
-                  <div className="term-line wf-line wf-done"><span className="term-ok">✓</span><span>done · 3 sources → summary</span><span className="wf-cursor" /></div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+<div className="wr-page">
+  <div className="wr-bg" aria-hidden="true">
+    <span className="wr-grid" />
+    <span className="wr-glow wr-glow-a" />
+    <span className="wr-glow wr-glow-b" />
   </div>
 
-  {/* How it runs — the three layers between a prompt and a page */}
-  <div className="wrap">
-    <div className="section" id="runtime">
-      <div className="section-head">
-        <h2>No cloud between your agent and the page.</h2>
-        <p>Your MCP client, this binary, and the engine you pick. Nothing is proxied through a backend you do not control.</p>
-      </div>
-      <div className="flow" aria-label="How a request moves">
-        <div className="flow-step"><span className="flow-num">1</span><div><b>Your prompt</b><span>plain language, any MCP client</span></div></div>
-        <span className="flow-arrow" aria-hidden="true" />
-        <div className="flow-step flow-core"><span className="flow-num">2</span><div><b>webrain</b><span>19 tools · one binary</span></div></div>
-        <span className="flow-arrow" aria-hidden="true" />
-        <div className="flow-step"><span className="flow-num">3</span><div><b>Engine</b><span>Chrome · obscura · lightpanda · external CDP · HTTP</span></div></div>
-        <span className="flow-arrow" aria-hidden="true" />
-        <div className="flow-step flow-out"><span className="flow-num">4</span><div><b>JSON</b><span>schema · rows · text</span></div></div>
-      </div>
-      <ol className="layers">
-        <li className="layer">
-          <h3>Your agent</h3>
-          <p>Claude, Cursor, Copilot, Codex, Gemini, or your own application. Any MCP client, over stdio or HTTP, and the same surface from a shell.</p>
-          <div className="layer-chips">
-            <span className="tool-chip">MCP stdio</span>
-            <span className="tool-chip">MCP HTTP</span>
-            <span className="tool-chip">CLI</span>
-          </div>
-        </li>
-        <li className="layer layer-core">
-          <h3>webrain runtime</h3>
-          <p>One binary holds the tool dispatch, browser orchestration, session and profile state, the extraction engines, crawl scheduling and the local AI stack.</p>
-          <div className="layer-grid">
-            <span>navigate</span>
-            <span>observe</span>
-            <span>interact</span>
-            <span>extract</span>
-            <span>crawl</span>
-            <span>batch</span>
-            <span>serp</span>
-            <span>session</span>
-            <span>pdf</span>
-            <span>watch</span>
-          </div>
-        </li>
-        <li className="layer">
-          <h3>Execution engines</h3>
-          <ul className="engine-list">
-            <li><b>Chrome</b><span>full behaviour: rendering, interactive challenges, persistent profiles</span></li>
-            <li><b>Obscura</b><span>fast CDP engine for pages that need no interactive challenge</span></li>
-            <li><b>Lightpanda</b><span>lightest path with a real accessibility tree, one page at a time</span></li>
-            <li><b>External CDP</b><span>bring your own server (Moli, for example) through `CDP_URL`</span></li>
-            <li><b>HTTP</b><span>no browser at all, for static pages and sitemaps</span></li>
-          </ul>
-        </li>
-      </ol>
-      <p className="proven-note">Capability follows the engine, and the reply says which one answered. Obscura and Lightpanda cannot pass an interactive challenge, and an external CDP engine such as Moli has not been validated for one; that work needs Chrome with a persistent profile and a session. See <a href="/concepts/browsers">Browser Engines</a> for the choice.</p>
+  <div className="wr-earth" aria-hidden="true">
+    <div className="wr-earth-disc">
+      <img className="wr-earth-spin" src="/images/landing/earth-spin.svg" alt="" width="500" height="500" decoding="async" />
+        <img className="wr-earth-still" src="/images/landing/earth-still.svg" alt="" width="500" height="500" decoding="async" />
+        <span className="wr-earth-glow" />
     </div>
+        <svg className="wr-netarcs" viewBox="0 0 560 560" fill="none">
+        <path className="wr-netarc wr-netarc-1" d="M 309 -156 C 352 -236 420 -206 458 -116" />
+        <path className="wr-netarc wr-netarc-2" d="M 296 -146 C 262 -128 240 -108 228 -88" />
+        <path className="wr-netarc wr-netarc-3" d="M 468 -112 C 512 -165 560 -95 565 -18" />
+        <rect className="wr-netnode" x="306" y="-160" width="6" height="6" rx="3" />
+        <rect className="wr-netnode wr-netnode-2" x="455" y="-119" width="6" height="6" rx="3" />
+        <g className="wr-badge">
+          <rect x="300" y="-170" width="28" height="28" rx="14" />
+          <path d="M308 -158h12v9h-12zM308 -155h12M308 -151h12" />
+        </g>
+        <g className="wr-badge wr-badge-2">
+          <rect x="446" y="-130" width="28" height="28" rx="14" />
+          <path d="M460 -120a4 4 0 1 1 0 8a4 4 0 1 1 0-8M453 -107c1.5-4 4-6 7-6s5.5 2 7 6" />
+        </g>
+        <g className="wr-badge wr-badge-3">
+          <rect x="190" y="-92" width="28" height="28" rx="14" />
+          <path d="M204 -85l7 3v5c0 3-3 5-7 6-4-1-7-3-7-6v-5zM201 -75l2 2 4-5" />
+        </g>
+      </svg>
+<span className="wr-spider wr-spider-1" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"><rect x="10.4" y="10" width="3.4" height="5" rx="1.7" fill="#eaffb0" stroke="none" /><rect x="11" y="7.5" width="2.2" height="2.4" rx="1.1" fill="#eaffb0" stroke="none" /><path d="M10.4 10.4 L7.4 8.4 L5.8 5.4 M10.4 11.9 L6.8 11.4 L4.4 12.4 M10.4 13.4 L7.4 14.8 L5.4 17.6 M11 14.8 L8.6 16.8 L8.2 20 M13.6 10.4 L16.6 8.4 L18.2 5.4 M13.6 11.9 L17.2 11.4 L19.6 12.4 M13.6 13.4 L16.6 14.8 L18.6 17.6 M13 14.8 L15.4 16.8 L15.8 20" /></svg>
+    </span>
+    <span className="wr-spider wr-spider-2" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"><rect x="10.4" y="10" width="3.4" height="5" rx="1.7" fill="#eaffb0" stroke="none" /><rect x="11" y="7.5" width="2.2" height="2.4" rx="1.1" fill="#eaffb0" stroke="none" /><path d="M10.4 10.4 L7.4 8.4 L5.8 5.4 M10.4 11.9 L6.8 11.4 L4.4 12.4 M10.4 13.4 L7.4 14.8 L5.4 17.6 M11 14.8 L8.6 16.8 L8.2 20 M13.6 10.4 L16.6 8.4 L18.2 5.4 M13.6 11.9 L17.2 11.4 L19.6 12.4 M13.6 13.4 L16.6 14.8 L18.6 17.6 M13 14.8 L15.4 16.8 L15.8 20" /></svg>
+    </span>
+    <span className="wr-spider wr-spider-3" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"><rect x="10.4" y="10" width="3.4" height="5" rx="1.7" fill="#eaffb0" stroke="none" /><rect x="11" y="7.5" width="2.2" height="2.4" rx="1.1" fill="#eaffb0" stroke="none" /><path d="M10.4 10.4 L7.4 8.4 L5.8 5.4 M10.4 11.9 L6.8 11.4 L4.4 12.4 M10.4 13.4 L7.4 14.8 L5.4 17.6 M11 14.8 L8.6 16.8 L8.2 20 M13.6 10.4 L16.6 8.4 L18.2 5.4 M13.6 11.9 L17.2 11.4 L19.6 12.4 M13.6 13.4 L16.6 14.8 L18.6 17.6 M13 14.8 L15.4 16.8 L15.8 20" /></svg>
+    </span>
+    <span className="wr-spider wr-spider-4" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"><rect x="10.4" y="10" width="3.4" height="5" rx="1.7" fill="#eaffb0" stroke="none" /><rect x="11" y="7.5" width="2.2" height="2.4" rx="1.1" fill="#eaffb0" stroke="none" /><path d="M10.4 10.4 L7.4 8.4 L5.8 5.4 M10.4 11.9 L6.8 11.4 L4.4 12.4 M10.4 13.4 L7.4 14.8 L5.4 17.6 M11 14.8 L8.6 16.8 L8.2 20 M13.6 10.4 L16.6 8.4 L18.2 5.4 M13.6 11.9 L17.2 11.4 L19.6 12.4 M13.6 13.4 L16.6 14.8 L18.6 17.6 M13 14.8 L15.4 16.8 L15.8 20" /></svg>
+    </span>
+    <span className="wr-spider wr-spider-5" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"><rect x="10.4" y="10" width="3.4" height="5" rx="1.7" fill="#eaffb0" stroke="none" /><rect x="11" y="7.5" width="2.2" height="2.4" rx="1.1" fill="#eaffb0" stroke="none" /><path d="M10.4 10.4 L7.4 8.4 L5.8 5.4 M10.4 11.9 L6.8 11.4 L4.4 12.4 M10.4 13.4 L7.4 14.8 L5.4 17.6 M11 14.8 L8.6 16.8 L8.2 20 M13.6 10.4 L16.6 8.4 L18.2 5.4 M13.6 11.9 L17.2 11.4 L19.6 12.4 M13.6 13.4 L16.6 14.8 L18.6 17.6 M13 14.8 L15.4 16.8 L15.8 20" /></svg>
+    </span>
+    <span className="wr-spider wr-spider-6" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"><rect x="10.4" y="10" width="3.4" height="5" rx="1.7" fill="#eaffb0" stroke="none" /><rect x="11" y="7.5" width="2.2" height="2.4" rx="1.1" fill="#eaffb0" stroke="none" /><path d="M10.4 10.4 L7.4 8.4 L5.8 5.4 M10.4 11.9 L6.8 11.4 L4.4 12.4 M10.4 13.4 L7.4 14.8 L5.4 17.6 M11 14.8 L8.6 16.8 L8.2 20 M13.6 10.4 L16.6 8.4 L18.2 5.4 M13.6 11.9 L17.2 11.4 L19.6 12.4 M13.6 13.4 L16.6 14.8 L18.6 17.6 M13 14.8 L15.4 16.8 L15.8 20" /></svg>
+    </span>
+    <span className="wr-spider wr-spider-7" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"><rect x="10.4" y="10" width="3.4" height="5" rx="1.7" fill="#eaffb0" stroke="none" /><rect x="11" y="7.5" width="2.2" height="2.4" rx="1.1" fill="#eaffb0" stroke="none" /><path d="M10.4 10.4 L7.4 8.4 L5.8 5.4 M10.4 11.9 L6.8 11.4 L4.4 12.4 M10.4 13.4 L7.4 14.8 L5.4 17.6 M11 14.8 L8.6 16.8 L8.2 20 M13.6 10.4 L16.6 8.4 L18.2 5.4 M13.6 11.9 L17.2 11.4 L19.6 12.4 M13.6 13.4 L16.6 14.8 L18.6 17.6 M13 14.8 L15.4 16.8 L15.8 20" /></svg>
+    </span>
+    <span className="wr-spider wr-spider-8" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"><rect x="10.4" y="10" width="3.4" height="5" rx="1.7" fill="#eaffb0" stroke="none" /><rect x="11" y="7.5" width="2.2" height="2.4" rx="1.1" fill="#eaffb0" stroke="none" /><path d="M10.4 10.4 L7.4 8.4 L5.8 5.4 M10.4 11.9 L6.8 11.4 L4.4 12.4 M10.4 13.4 L7.4 14.8 L5.4 17.6 M11 14.8 L8.6 16.8 L8.2 20 M13.6 10.4 L16.6 8.4 L18.2 5.4 M13.6 11.9 L17.2 11.4 L19.6 12.4 M13.6 13.4 L16.6 14.8 L18.6 17.6 M13 14.8 L15.4 16.8 L15.8 20" /></svg>
+    </span>
   </div>
 
-  {/* Live CLI session — typewriter replay (marketing-page port) */}
-  <div className="wrap">
-    <div className="session-term" id="session-term">
-      <div className="term">
-        <div className="term-bar">
-          <span className="term-dots"><i /><i /><i /></span>
-          <span className="term-title">webrain · recorded CLI session</span>
-          <span className="term-live"><i />demo</span>
+
+
+  {/* ── Hero ─────────────────────────────────────────────── */}
+  <section className="wr-wrap wr-hero">
+    <div className="wr-hero-art" aria-hidden="true" />
+    <div className="wr-hero-copy">
+      <span className="wr-eyebrow wr-eyebrow-logos" role="img" aria-label="Rust and Model Context Protocol">
+        <img src="/images/landing/rust-logo.svg" alt="" width="22" height="22" />
+        <img src="/images/landing/mcp-logo.svg" alt="" width="22" height="22" />
+      </span>
+      <h1>
+        Give your agent<br />
+        <span className="wr-grad">a browser<br />it can keep.</span>
+      </h1>
+      <p className="wr-lede">
+        webrain is one static Rust binary that gives any MCP client its own local browser — persistent
+        profiles and logins, real Chrome for the hard pages, faster engines for the easy ones, typed
+        JSON with zero LLM tokens, and no hosted API or per-page fees.
+      </p>
+      <div className="wr-cta">
+        <a className="wr-btn wr-btn-primary" href="/quickstart">
+          Start in two minutes
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+        </a>
+        <a className="wr-btn wr-btn-ghost" href="https://github.com/prokopis3/webrain">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5A11.5 11.5 0 0 0 .5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.55v-2c-3.2.7-3.88-1.36-3.88-1.36-.53-1.33-1.29-1.69-1.29-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.2 1.77 1.2 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.56-.29-5.25-1.28-5.25-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.79 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.43-2.7 5.4-5.27 5.69.41.35.78 1.05.78 2.12v3.14c0 .3.21.66.8.55A11.5 11.5 0 0 0 23.5 12 11.5 11.5 0 0 0 12 .5Z" /></svg>
+          Star on GitHub
+        </a>
+      </div>
+      <div className="wr-trust" aria-label="At a glance">
+        <span><i>✓</i> MIT licensed</span>
+        <span><i>✓</i> No signup</span>
+        <span><i>✓</i> No API key</span>
+        <span><i>✓</i> Runs locally</span>
+      </div>
+
+      <div className="wr-install">
+        <div className="wr-tabs" role="tablist" aria-label="Install method">
+          <button type="button" className="wr-tab is-on" role="tab" aria-selected="true" data-os="agent" onClick={(e)=>{const box=e.currentTarget.closest('.wr-install');box.querySelectorAll('.wr-tab').forEach(t=>{const on=t===e.currentTarget;t.classList.toggle('is-on',on);t.setAttribute('aria-selected',on?'true':'false');});const code=box.querySelector('.wr-cmd-text');code.textContent=code.getAttribute('data-cmd-'+e.currentTarget.getAttribute('data-os'));}}>Agent prompt</button>
+          <button type="button" className="wr-tab" role="tab" aria-selected="false" data-os="unix" onClick={(e)=>{const box=e.currentTarget.closest('.wr-install');box.querySelectorAll('.wr-tab').forEach(t=>{const on=t===e.currentTarget;t.classList.toggle('is-on',on);t.setAttribute('aria-selected',on?'true':'false');});const code=box.querySelector('.wr-cmd-text');code.textContent=code.getAttribute('data-cmd-'+e.currentTarget.getAttribute('data-os'));}}>macOS / Linux</button>
+          <button type="button" className="wr-tab" role="tab" aria-selected="false" data-os="windows" onClick={(e)=>{const box=e.currentTarget.closest('.wr-install');box.querySelectorAll('.wr-tab').forEach(t=>{const on=t===e.currentTarget;t.classList.toggle('is-on',on);t.setAttribute('aria-selected',on?'true':'false');});const code=box.querySelector('.wr-cmd-text');code.textContent=code.getAttribute('data-cmd-'+e.currentTarget.getAttribute('data-os'));}}>Windows</button>
+          <button type="button" className="wr-tab" role="tab" aria-selected="false" data-os="docker" onClick={(e)=>{const box=e.currentTarget.closest('.wr-install');box.querySelectorAll('.wr-tab').forEach(t=>{const on=t===e.currentTarget;t.classList.toggle('is-on',on);t.setAttribute('aria-selected',on?'true':'false');});const code=box.querySelector('.wr-cmd-text');code.textContent=code.getAttribute('data-cmd-'+e.currentTarget.getAttribute('data-os'));}}>Dockerfile</button>
         </div>
-        <div className="session-body term-body">
-          <div className="term-line" data-kind="cmd"><span className="term-prompt">❯</span><code data-cmd="webrain mcp">webrain mcp</code></div>
-          <div className="term-line" data-kind="out"><span className="term-prompt" style={{ color: 'var(--faint)' }}>→</span><span className="term-out">✓ MCP server ready · <b>19 tools</b></span></div>
-          <div className="term-line" data-kind="cmd"><span className="term-prompt">❯</span><code data-cmd="navigate shop.example.com">navigate shop.example.com</code></div>
-          <div className="term-line" data-kind="out"><span className="term-prompt" style={{ color: 'var(--faint)' }}>→</span><span className="term-out"><b>0 challenges</b> · 24 product cards detected</span></div>
-          <div className="term-line" data-kind="cmd"><span className="term-prompt">❯</span><code data-cmd="extract mode=autoschema">extract mode=autoschema</code></div>
-          <div className="term-line" data-kind="out"><span className="term-prompt" style={{ color: 'var(--faint)' }}>→</span><span className="term-out">schema: &#123;title, price, url&#125; · <b>42 rows</b></span></div>
-          <div className="term-line" data-kind="cmd"><span className="term-prompt">❯</span>`batch --op fetch · 12 urls`</div>
-          <div className="term-line" data-kind="out"><span className="term-prompt" style={{ color: 'var(--faint)' }}>→</span><span className="term-out">12 pages · 2.1s · <b>189 items</b></span></div>
+        <div className="wr-cmd">
+          <span className="wr-prompt" aria-hidden="true">$</span>
+          <code className="wr-cmd-text" data-cmd-unix="curl -fsSL https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.sh | bash" data-cmd-windows="irm https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.ps1 | iex" data-cmd-agent="Install webrain from https://docs.webrayn.dev/installation, run webrain install once, register webrain mcp as a stdio MCP server, then verify with webrain doctor and call navigate + extract on https://example.com." data-cmd-docker="docker run --rm -it ghcr.io/prokopis3/webrain:latest mcp">Install webrain from https://docs.webrayn.dev/installation, run webrain install once, register webrain mcp as a stdio MCP server, then verify with webrain doctor and call navigate + extract on https://example.com.</code>
+          <button type="button" className="wr-copy" aria-label="Copy install command" onClick={(e)=>{const btn=e.currentTarget;const t=btn.closest('.wr-install').querySelector('.wr-cmd-text').textContent;if(navigator.clipboard){navigator.clipboard.writeText(t).then(()=>{btn.textContent='Copied';btn.classList.add('is-copied');setTimeout(()=>{btn.textContent='Copy';btn.classList.remove('is-copied');},1500);});}}}>Copy</button>
         </div>
+        <p className="wr-install-note">
+          Then <code>webrain doctor</code> proves the install and <code>webrain install</code> fetches Chrome for Testing.
+          The <code>@webrain/cli</code> npx wrapper is <a href="/installation-npx">not yet published to npm</a> — see its status page.
+          The Dockerfile tab pulls the published image <code>ghcr.io/prokopis3/webrain:latest</code> (pin a tag such as <code>0.24.3</code>; linux/amd64) — to build locally instead: <code>docker build -f docker/Dockerfile -t webrain .</code>. The entrypoint is <code>webrain</code>; mount volumes for <code>/root/.config/webrain</code> (vault + profiles) and <code>/root/.cache/webrain</code> (engines) to persist state.
+        </p>
+      </div>
+
+      <div className="wr-herometa">
+        <span><b>19</b> MCP tools</span>
+        <span><b>3</b> engines + any CDP</span>
+        <span><b>1</b> static binary</span>
+        <span><b>MIT</b> licensed</span>
+        <span><b>0</b> per-page fees</span>
       </div>
     </div>
-  </div>
 
-  {/* Trust strip — real logos, the one marquee */}
-  <div className="wrap">
-    <div className="logos">
-      <div className="cap">Works with any MCP client</div>
-      <p className="agent-door">Are you an agent? <a href="/llms.txt">/llms.txt</a> indexes these docs for you — install first.</p>
-      <div className="marquee">
-        <div className="marquee-track">
-          <div className="marquee-row"><span className="logo"><img src="https://cdn.simpleicons.org/anthropic/ffffff" alt="Claude" /></span><span className="logo"><img src="https://cdn.simpleicons.org/cursor/ffffff" alt="Cursor" /></span><span className="logo"><img src="https://cdn.simpleicons.org/github/ffffff" alt="GitHub Copilot" /></span><span className="logo"><img src="https://cdn.simpleicons.org/deepseek/ffffff" alt="DeepSeek Harness" /></span><span className="logo"><img src="https://cdn.simpleicons.org/qwen/ffffff" alt="Qwen Code" /></span><span className="logo"><img src="https://cdn.simpleicons.org/kimi/ffffff" alt="Kimi" /></span><span className="logo"><img src="https://cdn.simpleicons.org/opencode/ffffff" alt="OpenCode" /></span><span className="logo"><img src="https://cdn.simpleicons.org/windsurf/ffffff" alt="Windsurf" /></span><span className="logo"><img src="https://cdn.simpleicons.org/cline/ffffff" alt="Cline" /></span><span className="logo" style={{ color: '#f5f5f4' }}><svg fill="currentColor" height="22" viewBox="0 0 91 24" xmlns="http://www.w3.org/2000/svg" aria-label="Codex"><path d="M79.915 14.964l-5.53-7.548h3.33l3.88 5.256 3.88-5.256h3.24l-5.5 7.486 5.683 7.792h-3.361l-4.003-5.5-4.064 5.5H74.2l5.715-7.73zM66.368 23c-1.345 0-2.567-.326-3.667-.978-1.08-.652-1.935-1.579-2.567-2.78-.631-1.203-.947-2.608-.947-4.217 0-1.59.316-2.974.947-4.156.652-1.202 1.518-2.129 2.597-2.78 1.08-.652 2.272-.978 3.575-.978 1.813 0 3.33.55 4.553 1.65 1.222 1.1 1.956 2.597 2.2 4.491.082.693.112 1.477.092 2.353H62.09c.06 1.548.489 2.76 1.283 3.636.815.876 1.793 1.314 2.933 1.314h.184c.855 0 1.599-.224 2.23-.672.632-.448 1.06-1.06 1.284-1.833h2.933a6.147 6.147 0 01-2.322 3.575C69.433 22.54 68.018 23 66.368 23zm3.819-9.687c-.082-1.16-.469-2.077-1.161-2.75-.693-.692-1.558-1.038-2.597-1.038h-.214c-.978 0-1.844.315-2.597.947-.734.611-1.212 1.558-1.437 2.841h8.006zM47.834 23c-1.324 0-2.516-.326-3.575-.978-1.039-.652-1.854-1.579-2.444-2.78-.591-1.202-.887-2.598-.887-4.187 0-1.588.306-2.984.917-4.186.611-1.201 1.446-2.128 2.506-2.78 1.08-.652 2.281-.978 3.605-.978 1.08 0 2.047.224 2.903.672.855.449 1.497 1.019 1.925 1.711V1.306h2.903v21.388h-2.903v-2.108c-.408.672-1.06 1.242-1.956 1.711-.896.469-1.894.703-2.994.703zm.58-2.475c.856 0 1.62-.234 2.292-.703.672-.468 1.192-1.11 1.558-1.925.387-.835.58-1.782.58-2.841 0-1.06-.193-1.997-.58-2.812-.366-.835-.886-1.487-1.558-1.955a3.911 3.911 0 00-2.292-.703h-.183c-1.304 0-2.363.51-3.178 1.528-.794 1.018-1.191 2.332-1.191 3.941 0 1.61.397 2.924 1.191 3.942.815 1.019 1.874 1.528 3.178 1.528h.183zM31.022 23c-1.406 0-2.679-.337-3.82-1.009a7.367 7.367 0 01-2.688-2.841c-.652-1.223-.978-2.587-.978-4.095 0-1.507.326-2.862.978-4.064.651-1.222 1.548-2.17 2.688-2.841 1.141-.693 2.414-1.04 3.82-1.04 1.405 0 2.668.347 3.789 1.04 1.14.672 2.037 1.62 2.688 2.841.652 1.202.978 2.557.978 4.064 0 1.508-.326 2.872-.977 4.095a7.367 7.367 0 01-2.69 2.841C33.69 22.663 32.428 23 31.023 23zm.06-2.476c.857 0 1.62-.224 2.293-.672.672-.468 1.201-1.11 1.589-1.925.386-.835.58-1.792.58-2.872 0-1.08-.194-2.027-.58-2.841-.388-.836-.917-1.477-1.59-1.925a3.911 3.911 0 00-2.291-.703H30.9c-1.304 0-2.373.51-3.209 1.528-.814.998-1.222 2.312-1.222 3.941 0 1.63.407 2.954 1.222 3.972.835.998 1.905 1.497 3.209 1.497h.183zM12.053 23c-2.037 0-3.82-.469-5.348-1.406-1.507-.957-2.668-2.271-3.483-3.941S2 14.098 2 12c0-2.098.407-3.982 1.222-5.653.835-1.67 2.017-2.974 3.545-3.91C8.294 1.478 10.057 1 12.053 1c1.609 0 3.055.316 4.338.947 1.304.611 2.363 1.477 3.178 2.597.815 1.1 1.304 2.374 1.467 3.82h-3.117c-.244-1.365-.876-2.465-1.894-3.3-1.019-.856-2.302-1.283-3.85-1.283h-.245c-1.385 0-2.597.356-3.636 1.069-1.039.713-1.833 1.69-2.383 2.933-.55 1.243-.825 2.648-.825 4.217 0 1.568.275 2.974.825 4.216.55 1.243 1.344 2.22 2.383 2.934 1.04.713 2.251 1.07 3.636 1.07h.245c1.548 0 2.831-.418 3.85-1.254 1.039-.855 1.68-1.976 1.925-3.36h3.086c-.184 1.446-.683 2.729-1.497 3.85-.795 1.12-1.844 1.996-3.148 2.627-1.303.611-2.75.917-4.338.917z"></path></svg></span><span className="logo"><img src="https://cdn.simpleicons.org/googlegemini/ffffff" alt="Gemini" /></span></div>
-          <div className="marquee-row" aria-hidden="true"><span className="logo"><img src="https://cdn.simpleicons.org/anthropic/ffffff" alt="MCP client logo" /></span><span className="logo"><img src="https://cdn.simpleicons.org/cursor/ffffff" alt="MCP client logo" /></span><span className="logo"><img src="https://cdn.simpleicons.org/github/ffffff" alt="MCP client logo" /></span><span className="logo"><img src="https://cdn.simpleicons.org/deepseek/ffffff" alt="MCP client logo" /></span><span className="logo"><img src="https://cdn.simpleicons.org/qwen/ffffff" alt="MCP client logo" /></span><span className="logo"><img src="https://cdn.simpleicons.org/kimi/ffffff" alt="MCP client logo" /></span><span className="logo"><img src="https://cdn.simpleicons.org/opencode/ffffff" alt="MCP client logo" /></span><span className="logo"><img src="https://cdn.simpleicons.org/windsurf/ffffff" alt="MCP client logo" /></span><span className="logo"><img src="https://cdn.simpleicons.org/cline/ffffff" alt="MCP client logo" /></span><span className="logo" style={{ color: '#f5f5f4' }}><svg fill="currentColor" height="22" viewBox="0 0 91 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M79.915 14.964l-5.53-7.548h3.33l3.88 5.256 3.88-5.256h3.24l-5.5 7.486 5.683 7.792h-3.361l-4.003-5.5-4.064 5.5H74.2l5.715-7.73zM66.368 23c-1.345 0-2.567-.326-3.667-.978-1.08-.652-1.935-1.579-2.567-2.78-.631-1.203-.947-2.608-.947-4.217 0-1.59.316-2.974.947-4.156.652-1.202 1.518-2.129 2.597-2.78 1.08-.652 2.272-.978 3.575-.978 1.813 0 3.33.55 4.553 1.65 1.222 1.1 1.956 2.597 2.2 4.491.082.693.112 1.477.092 2.353H62.09c.06 1.548.489 2.76 1.283 3.636.815.876 1.793 1.314 2.933 1.314h.184c.855 0 1.599-.224 2.23-.672.632-.448 1.06-1.06 1.284-1.833h2.933a6.147 6.147 0 01-2.322 3.575C69.433 22.54 68.018 23 66.368 23zm3.819-9.687c-.082-1.16-.469-2.077-1.161-2.75-.693-.692-1.558-1.038-2.597-1.038h-.214c-.978 0-1.844.315-2.597.947-.734.611-1.212 1.558-1.437 2.841h8.006zM47.834 23c-1.324 0-2.516-.326-3.575-.978-1.039-.652-1.854-1.579-2.444-2.78-.591-1.202-.887-2.598-.887-4.187 0-1.588.306-2.984.917-4.186.611-1.201 1.446-2.128 2.506-2.78 1.08-.652 2.281-.978 3.605-.978 1.08 0 2.047.224 2.903.672.855.449 1.497 1.019 1.925 1.711V1.306h2.903v21.388h-2.903v-2.108c-.408.672-1.06 1.242-1.956 1.711-.896.469-1.894.703-2.994.703zm.58-2.475c.856 0 1.62-.234 2.292-.703.672-.468 1.192-1.11 1.558-1.925.387-.835.58-1.782.58-2.841 0-1.06-.193-1.997-.58-2.812-.366-.835-.886-1.487-1.558-1.955a3.911 3.911 0 00-2.292-.703h-.183c-1.304 0-2.363.51-3.178 1.528-.794 1.018-1.191 2.332-1.191 3.941 0 1.61.397 2.924 1.191 3.942.815 1.019 1.874 1.528 3.178 1.528h.183zM31.022 23c-1.406 0-2.679-.337-3.82-1.009a7.367 7.367 0 01-2.688-2.841c-.652-1.223-.978-2.587-.978-4.095 0-1.507.326-2.862.978-4.064.651-1.222 1.548-2.17 2.688-2.841 1.141-.693 2.414-1.04 3.82-1.04 1.405 0 2.668.347 3.789 1.04 1.14.672 2.037 1.62 2.688 2.841.652 1.202.978 2.557.978 4.064 0 1.508-.326 2.872-.977 4.095a7.367 7.367 0 01-2.69 2.841C33.69 22.663 32.428 23 31.023 23zm.06-2.476c.857 0 1.62-.224 2.293-.672.672-.468 1.201-1.11 1.589-1.925.386-.835.58-1.792.58-2.872 0-1.08-.194-2.027-.58-2.841-.388-.836-.917-1.477-1.59-1.925a3.911 3.911 0 00-2.291-.703H30.9c-1.304 0-2.373.51-3.209 1.528-.814.998-1.222 2.312-1.222 3.941 0 1.63.407 2.954 1.222 3.972.835.998 1.905 1.497 3.209 1.497h.183zM12.053 23c-2.037 0-3.82-.469-5.348-1.406-1.507-.957-2.668-2.271-3.483-3.941S2 14.098 2 12c0-2.098.407-3.982 1.222-5.653.835-1.67 2.017-2.974 3.545-3.91C8.294 1.478 10.057 1 12.053 1c1.609 0 3.055.316 4.338.947 1.304.611 2.363 1.477 3.178 2.597.815 1.1 1.304 2.374 1.467 3.82h-3.117c-.244-1.365-.876-2.465-1.894-3.3-1.019-.856-2.302-1.283-3.85-1.283h-.245c-1.385 0-2.597.356-3.636 1.069-1.039.713-1.833 1.69-2.383 2.933-.55 1.243-.825 2.648-.825 4.217 0 1.568.275 2.974.825 4.216.55 1.243 1.344 2.22 2.383 2.934 1.04.713 2.251 1.07 3.636 1.07h.245c1.548 0 2.831-.418 3.85-1.254 1.039-.855 1.68-1.976 1.925-3.36h3.086c-.184 1.446-.683 2.729-1.497 3.85-.795 1.12-1.844 1.996-3.148 2.627-1.303.611-2.75.917-4.338.917z"></path></svg></span><span className="logo"><img src="https://cdn.simpleicons.org/googlegemini/ffffff" alt="MCP client logo" /></span></div>
-        </div>
-      </div>
-    </div>
-  </div>
+    <div className="wr-hero-visual">
 
-  {/* Proof strip — the numbers, one screen after the hero */}
-  <div className="wrap">
-    <div className="section proof-strip">
-      <div className="proof-strip-head">
-        <span className="eyebrow">Measured, not marketed</span>
-        <h2>One real run, three numbers.</h2>
-        <p>A price-comparison store, 407 unique products, 5 search terms. The agent loop spent ~46K tokens; the extraction engine returned the same rows for zero. The changelog entry is in the repo, and the zero-token claim reproduces with one command.</p>
-      </div>
-      <div className="proof-strip-grid">
-        <div className="proof-stat"><b>407</b><span>unique products from a live store</span></div>
-        <div className="proof-stat"><b>17</b><span>tool calls · ~46K tokens</span></div>
-        <div className="proof-stat is-zero"><b>0</b><span>tokens with zero-LLM extraction</span></div>
-      </div>
-      <p className="proven-note">Measured 26 Nov 2026. Reproduce it on any site: <code>extract · mode=autoschema</code> → <code>mode=schema</code>. <a href="#proof">The two runs behind these numbers</a> · <a href="/comparisons/performance">Performance benchmarks</a></p>
-    </div>
-  </div>
-
-  {/* Try the agent — the scraper LLM test drive */}
-  <div className="wrap">
-    <div className="section" id="try-agent">
-      <div className="section-head">
-        <h2>See one turn, tool by tool.</h2>
-        <p>This is the loop webrain runs: a plain-language prompt, nineteen intent-based tools, and structured JSON back. Presets are illustrative recordings — except the drone run, a real 1m43s session. Pick one, or type a prompt.</p>
-      </div>
-      <div className="try">
-        <div className="try-bar">
-          <span className="term-dots"><i /><i /><i /></span>
-          <span className="try-title">webrain · agent playground</span>
-          <span className="try-live"><i />demo</span>
-        </div>
-        <div className="try-presets" role="group" aria-label="Demo presets">
-          <button className="try-preset active" data-demo="prices" aria-pressed="true" onClick={(e)=>{const k=e.currentTarget.getAttribute('data-demo');const shell=e.currentTarget.closest('.try');shell.querySelectorAll('.try-preset').forEach(b=>{const on=b===e.currentTarget;b.classList.toggle('active',on);b.setAttribute('aria-selected',on);});window.__webrain&&window.__webrain.run&&window.__webrain.run(k,null);}}>Scrape prices</button>
-          <button className="try-preset" data-demo="auth" aria-pressed="false" onClick={(e)=>{const k=e.currentTarget.getAttribute('data-demo');const shell=e.currentTarget.closest('.try');shell.querySelectorAll('.try-preset').forEach(b=>{const on=b===e.currentTarget;b.classList.toggle('active',on);b.setAttribute('aria-selected',on);});window.__webrain&&window.__webrain.run&&window.__webrain.run(k,null);}}>Auth + Turnstile</button>
-          <button className="try-preset" data-demo="batch" aria-pressed="false" onClick={(e)=>{const k=e.currentTarget.getAttribute('data-demo');const shell=e.currentTarget.closest('.try');shell.querySelectorAll('.try-preset').forEach(b=>{const on=b===e.currentTarget;b.classList.toggle('active',on);b.setAttribute('aria-selected',on);});window.__webrain&&window.__webrain.run&&window.__webrain.run(k,null);}}>Batch interact</button>
-          <button className="try-preset" data-demo="watch" aria-pressed="false" onClick={(e)=>{const k=e.currentTarget.getAttribute('data-demo');const shell=e.currentTarget.closest('.try');shell.querySelectorAll('.try-preset').forEach(b=>{const on=b===e.currentTarget;b.classList.toggle('active',on);b.setAttribute('aria-selected',on);});window.__webrain&&window.__webrain.run&&window.__webrain.run(k,null);}}>Watch video</button>
-          <button className="try-preset" data-demo="serp" aria-pressed="false" onClick={(e)=>{const k=e.currentTarget.getAttribute('data-demo');const shell=e.currentTarget.closest('.try');shell.querySelectorAll('.try-preset').forEach(b=>{const on=b===e.currentTarget;b.classList.toggle('active',on);b.setAttribute('aria-selected',on);});window.__webrain&&window.__webrain.run&&window.__webrain.run(k,null);}}>SERP search</button>
-          <button className="try-preset" data-demo="drone" aria-pressed="false" onClick={(e)=>{const k=e.currentTarget.getAttribute('data-demo');const shell=e.currentTarget.closest('.try');shell.querySelectorAll('.try-preset').forEach(b=>{const on=b===e.currentTarget;b.classList.toggle('active',on);b.setAttribute('aria-selected',on);});window.__webrain&&window.__webrain.run&&window.__webrain.run(k,null);}}>Real run · drone build</button>
-        </div>
-        <div className="try-prompt">
-          <span className="term-prompt">❯</span>
-          <input className="try-input" type="text" placeholder="scrape product prices from shop.example.com" aria-label="Prompt for the scraper agent" onKeyDown={(e)=>{if(e.key==='Enter'){e.preventDefault();window.__webrain&&window.__webrain.run&&window.__webrain.run(null,e.currentTarget.value);}}} />
-          <button className="try-go" onClick={(e)=>{const shell=e.currentTarget.closest('.try');const input=shell.querySelector('.try-input');window.__webrain&&window.__webrain.run&&window.__webrain.run(null,input?input.value:'');}}>Run</button>
-        </div>
-        <div className="try-body">
-          <div className="try-console" aria-live="off">
-            <div className="try-lines">
-              <div className="try-line try-ask"><span className="term-prompt">❯</span><span className="try-type">“scrape product prices from shop.example.com”</span></div>
-              <div className="try-line"><span className="term-prompt">❯</span><code>navigate</code><span className="try-ok">→ ok · 0 challenges</span></div>
-              <div className="try-line"><span className="term-prompt">❯</span><code>observe · what=state</code><span className="try-ok">→ 24 product cards detected</span></div>
-              <div className="try-line"><span className="term-prompt">❯</span><code>extract · mode=autoschema</code><span className="try-ok">→ schema</span></div>
-              <div className="try-line"><span className="term-prompt">❯</span><code>extract · mode=schema</code><span className="try-ok">→ 42 rows</span></div>
-            </div>
-            <div className="try-card">
-              <div className="try-card-head"><span>result.json</span><span className="try-card-tag">42 items</span></div>
-              <pre>`[ { "title": "USB-C Hub", "price": 42.90 }, { "title": "Wireless Charger", "price": 29.99 }, … 40 more ]`</pre>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  {/* The agent loop — living SVG circuit */}
-  <div className="wrap">
-    <div className="section">
-      <div className="section-head">
-        <h2>Five steps, the same on every page.</h2>
-        <p>Read the page, pick a tool, act, hand back structured JSON. The model walks the same circuit on every job.</p>
-      </div>
-      <div className="loop">
-        <div className="loop-radar" aria-hidden="true" />
-        <svg className="loop-circuit" viewBox="0 0 760 460" fill="none" aria-hidden="true">
-          <path className="loop-arc" d="M380 80 A150 150 0 0 1 522.6 183.6" />
-          <path className="loop-arc" d="M522.6 183.6 A150 150 0 0 1 468.2 351.4" />
-          <path className="loop-arc" d="M468.2 351.4 A150 150 0 0 1 291.8 351.4" />
-          <path className="loop-arc" d="M291.8 351.4 A150 150 0 0 1 237.4 183.6" />
-          <path className="loop-arc" d="M237.4 183.6 A150 150 0 0 1 380 80" />
-          <path className="loop-inner" d="M380 140 a90 90 0 1 1 0 180 a90 90 0 1 1 0 -180" />
-          <path className="loop-hub-ring" d="M380 184 a46 46 0 1 1 0 92 a46 46 0 1 1 0 -92" />
-          <path className="loop-hub-ring loop-hub-ring-2" d="M380 196 a34 34 0 1 1 0 68 a34 34 0 1 1 0 -68" />
-          <path className="loop-track" d="M380 80 a150 150 0 1 1 0 300 a150 150 0 1 1 0 -300" />
-          <path className="loop-track" d="M380 140 a90 90 0 1 0 0 180 a90 90 0 1 0 0 -180" />
-          <path className="loop-particle" d="M0 -4 a4 4 0 1 1 0 8 a4 4 0 1 1 0 -8" />
-          <path className="loop-particle loop-particle-2" d="M0 -2.6 a2.6 2.6 0 1 1 0 5.2 a2.6 2.6 0 1 1 0 -5.2" />
+      <div className="wr-orbit" aria-hidden="true">
+        <svg viewBox="0 0 600 600" fill="none">
+          <g className="wr-ring wr-ring-1">
+            <path d="M300 90a210 210 0 1 1 0 420a210 210 0 1 1 0-420" />
+            <rect className="wr-packet" x="296" y="86" width="8" height="8" rx="4" />
+          </g>
+          <g className="wr-ring wr-ring-2">
+            <path d="M300 40a260 260 0 1 1 0 520a260 260 0 1 1 0-520" />
+            <rect className="wr-packet wr-packet-2" x="297" y="36" width="6" height="6" rx="3" />
+          </g>
+          <g className="wr-ring wr-ring-3">
+            <path d="M300 140a160 160 0 1 1 0 320a160 160 0 1 1 0-320" />
+            <rect className="wr-packet" x="295" y="135" width="10" height="10" rx="5" />
+          </g>
         </svg>
-        <div className="loop-node" style={{ left: '50%', top: '17.4%' }} data-node="0"><b>ask</b><span>plain-language prompt</span></div>
-        <div className="loop-node" style={{ left: '68.8%', top: '39.9%' }} data-node="1"><b>navigate</b><span>engine loads the page</span></div>
-        <div className="loop-node" style={{ left: '61.6%', top: '76.4%' }} data-node="2"><b>observe</b><span>DOM snapshot</span></div>
-        <div className="loop-node" style={{ left: '38.4%', top: '76.4%' }} data-node="3"><b>decide</b><span>LLM picks the tool</span></div>
-        <div className="loop-node" style={{ left: '31.2%', top: '39.9%' }} data-node="4"><b>extract</b><span>structured JSON out</span></div>
-        <div className="loop-hub"><b>webrain</b><span>one binary</span></div>
+      </div>
+      <div className="wr-runs" data-run="0" onTouchStart={(e)=>{e.currentTarget.dataset.x=e.changedTouches[0].clientX}} onTouchEnd={(e)=>{const b=e.currentTarget;const dx=e.changedTouches[0].clientX-Number(b.dataset.x||0);if(Math.abs(dx)<36)return;const n=b.querySelectorAll('.wr-run').length;const i=(Number(b.dataset.run||0)+(dx<0?1:n-1)+n)%n;const s=String(i);b.dataset.run=s;b.querySelectorAll('.wr-run-tab').forEach(t=>{const on=t.dataset.run===s;t.classList.toggle('is-on',on);t.setAttribute('aria-selected',on?'true':'false')});b.querySelectorAll('.wr-run').forEach(x=>x.classList.toggle('is-on',x.dataset.run===s))}}>
+        <div className="wr-term">
+          <div className="wr-term-bar">
+            <span className="wr-term-dots" aria-hidden="true"><i /><i /><i /></span>
+            <span className="wr-term-title">webrain — recorded run</span>
+            <span className="wr-term-tag">REAL OUTPUT</span>
+          </div>
+          <div className="wr-run-tabs" role="tablist" aria-label="Recorded webrain runs" onClick={(e)=>{const t=e.target.closest('.wr-run-tab');if(!t)return;const b=t.closest('.wr-runs');const s=t.dataset.run;b.dataset.run=s;b.querySelectorAll('.wr-run-tab').forEach(x=>{const on=x.dataset.run===s;x.classList.toggle('is-on',on);x.setAttribute('aria-selected',on?'true':'false')});b.querySelectorAll('.wr-run').forEach(x=>x.classList.toggle('is-on',x.dataset.run===s))}}>
+            <button type="button" className="wr-run-tab is-on" role="tab" aria-selected="true" data-run="0">Hacker News</button>
+            <button type="button" className="wr-run-tab" role="tab" aria-selected="false" data-run="1">GitHub Trending</button>
+            <button type="button" className="wr-run-tab" role="tab" aria-selected="false" data-run="2">Wikipedia</button>
+            <button type="button" className="wr-run-tab" role="tab" aria-selected="false" data-run="3">Reddit</button>
+          </div>
+          <div className="wr-run is-on" data-run="0" role="tabpanel">
+            <div className="wr-term-body">
+              <div className="wr-tline"><span className="wr-tprompt">$</span><span className="wr-tcmd"><span className="wr-typed"><span className="wr-cmdw">{"webrain"}</span>{" "}<span className="wr-k">{"tool"}</span>{" "}<span className="wr-k">{"navigate"}</span>{" "}<span className="wr-s">{"'{\"url\":\"https://news.ycombinator.com/\"}'"}</span></span><span className="wr-caret" aria-hidden="true"></span></span></div>
+              <div className="wr-tline wr-tout"><span className="wr-tok">✓</span><span>loaded · challenge: null · 60 elements</span></div>
+              <pre className="wr-tjson"><span className="wr-p">{"{"}</span><br />{"  "}<span className="wr-k">{"\"status\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"ok\""}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"url\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"https://news.ycombinator.com/\""}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"title\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"Hacker News\""}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"challenge\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-b">{"null"}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"elements\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-p">{"["}</span>{" "}<span className="wr-tv">{"…"}</span>{" "}<span className="wr-n">{"60"}</span>{" "}<span className="wr-tv">{"items"}</span>{" "}<span className="wr-p">{"]"}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"text\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-n">{"1"}</span><span className="wr-tv">{"."}</span>{" "}<span className="wr-tv">{"Anna's"}</span>{" "}<span className="wr-tv">{"Archive"}</span>{" "}<span className="wr-tv">{"Torrent"}</span>{" "}<span className="wr-tv">{"Swarm"}</span>{" "}<span className="wr-tv">{"Triage"}</span><br />{"           "}<span className="wr-tv">{"(624"}</span>{" "}<span className="wr-tv">{"pts"}</span><span className="wr-p">{","}</span>{" "}<span className="wr-tv">{"rendx)"}</span>{" "}<span className="wr-tv">{"·"}</span>{" "}<span className="wr-n">{"2"}</span><span className="wr-tv">{"."}</span>{" "}<span className="wr-tv">{"Redis"}</span>{" "}<span className="wr-tv">{"Confirms"}</span>{" "}<span className="wr-tv">{"GitHub"}</span><br />{"           "}<span className="wr-tv">{"Breach"}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-tv">{"Hijacked"}</span>{" "}<span className="wr-tv">{"Accounts"}</span>{" "}<span className="wr-tv">{"Hit"}</span>{" "}<span className="wr-tv">{"Signing"}</span>{" "}<span className="wr-tv">{"Key"}</span><br />{"           "}<span className="wr-tv">{"(47"}</span>{" "}<span className="wr-tv">{"pts)"}</span>{" "}<span className="wr-tv">{"·"}</span>{" "}<span className="wr-n">{"3"}</span><span className="wr-tv">{"."}</span>{" "}<span className="wr-tv">{"New"}</span>{" "}<span className="wr-tv">{"versions"}</span>{" "}<span className="wr-tv">{"of"}</span>{" "}<span className="wr-tv">{"CockroachDB"}</span>{" "}<span className="wr-tv">{"…"}</span><br /><span className="wr-p">{"}"}</span></pre>
+            </div>
+          </div>
+          <div className="wr-run" data-run="1" role="tabpanel">
+            <div className="wr-term-body">
+              <div className="wr-tline"><span className="wr-tprompt">$</span><span className="wr-tcmd"><span className="wr-typed"><span className="wr-cmdw">{"webrain"}</span>{" "}<span className="wr-k">{"tool"}</span>{" "}<span className="wr-k">{"extract"}</span>{" "}<span className="wr-s">{"'{\"mode\":\"schema\",\"base_selector\":\"article.Box-row\", …}'"}</span>{" "}<span className="wr-n">{"--url"}</span>{" "}<span className="wr-tv">{"https"}</span><span className="wr-p">{":"}</span>{"/"}{"/"}<span className="wr-tv">{"github"}</span>{"."}<span className="wr-tv">{"com"}</span>{"/"}<span className="wr-tv">{"trending"}</span></span><span className="wr-caret" aria-hidden="true"></span></span></div>
+              <div className="wr-tline wr-tout"><span className="wr-tok">✓</span><span>13 typed rows · zero LLM tokens</span></div>
+              <pre className="wr-tjson"><span className="wr-p">{"{"}</span>{" "}<span className="wr-k">{"\"repo\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"mattpocock / skills\""}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"description\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"Skills for Real Engineers. …\""}</span>{" "}<span className="wr-p">{"}"}</span><br /><span className="wr-p">{"{"}</span>{" "}<span className="wr-k">{"\"repo\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"Leonxlnx / cinetic\""}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"description\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"Cinematic launch films and motion…\""}</span>{" "}<span className="wr-p">{"}"}</span><br /><span className="wr-p">{"{"}</span>{" "}<span className="wr-k">{"\"repo\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"openai / plugins\""}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"description\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"OpenAI Plugins\""}</span>{" "}<span className="wr-p">{"}"}</span></pre>
+            </div>
+          </div>
+          <div className="wr-run" data-run="2" role="tabpanel">
+            <div className="wr-term-body">
+              <div className="wr-tline"><span className="wr-tprompt">$</span><span className="wr-tcmd"><span className="wr-typed"><span className="wr-cmdw">{"webrain"}</span>{" "}<span className="wr-k">{"tool"}</span>{" "}<span className="wr-k">{"navigate"}</span>{" "}<span className="wr-s">{"'{\"url\":\"https://en.wikipedia.org/wiki/Main_Page\"}'"}</span></span><span className="wr-caret" aria-hidden="true"></span></span></div>
+              <div className="wr-tline wr-tout"><span className="wr-tok">✓</span><span>loaded · challenge: null · 60 elements</span></div>
+              <pre className="wr-tjson"><span className="wr-p">{"{"}</span><br />{"  "}<span className="wr-k">{"\"status\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"ok\""}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"url\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"https://en.wikipedia.org/wiki/Main_Page\""}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"title\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"Wikipedia, the free encyclopedia\""}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"challenge\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-b">{"null"}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"elements\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-p">{"["}</span>{" "}<span className="wr-tv">{"…"}</span>{" "}<span className="wr-n">{"60"}</span>{" "}<span className="wr-tv">{"items"}</span>{" "}<span className="wr-p">{"]"}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"text\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-tv">{"Welcome"}</span>{" "}<span className="wr-tv">{"to"}</span>{" "}<span className="wr-tv">{"Wikipedia…"}</span>{" "}<span className="wr-n">{"248"}</span><span className="wr-p">{","}</span><span className="wr-n">{"840"}</span>{" "}<span className="wr-tv">{"active"}</span>{" "}<span className="wr-tv">{"editors"}</span><br />{"           "}<span className="wr-tv">{"·"}</span>{" "}<span className="wr-n">{"7"}</span><span className="wr-p">{","}</span><span className="wr-n">{"281"}</span><span className="wr-p">{","}</span><span className="wr-n">{"229"}</span>{" "}<span className="wr-tv">{"articles"}</span>{" "}<span className="wr-tv">{"·"}</span>{" "}<span className="wr-tv">{"From"}</span>{" "}<span className="wr-tv">{"today's"}</span>{" "}<span className="wr-tv">{"featured"}</span><br />{"           "}<span className="wr-tv">{"article"}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-tv">{"For"}</span>{" "}<span className="wr-tv">{"Your"}</span>{" "}<span className="wr-tv">{"Eyes"}</span>{" "}<span className="wr-tv">{"Only"}</span>{" "}<span className="wr-tv">{"…"}</span><br /><span className="wr-p">{"}"}</span></pre>
+            </div>
+          </div>
+          <div className="wr-run" data-run="3" role="tabpanel">
+            <div className="wr-term-body">
+              <div className="wr-tline"><span className="wr-tprompt">$</span><span className="wr-tcmd"><span className="wr-typed"><span className="wr-cmdw">{"webrain"}</span>{" "}<span className="wr-k">{"tool"}</span>{" "}<span className="wr-k">{"navigate"}</span>{" "}<span className="wr-s">{"'{\"url\":\"https://www.reddit.com/r/popular/\"}'"}</span></span><span className="wr-caret" aria-hidden="true"></span></span></div>
+              <div className="wr-tline wr-tout"><span className="wr-tok wr-tbad">!</span><span>gated · challenge: captcha — not read as content</span></div>
+              <pre className="wr-tjson"><span className="wr-p">{"{"}</span><br />{"  "}<span className="wr-k">{"\"status\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"ok\""}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"url\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"https://www.reddit.com/r/popular/\""}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"title\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"Reddit - Prove your humanity\""}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"challenge\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"captcha\""}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"elements\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-p">{"["}</span>{" "}<span className="wr-tv">{"…"}</span>{" "}<span className="wr-n">{"7"}</span>{" "}<span className="wr-tv">{"items"}</span>{" "}<span className="wr-p">{"]"}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"text\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-tv">{"We're"}</span>{" "}<span className="wr-tv">{"committed"}</span>{" "}<span className="wr-tv">{"to"}</span>{" "}<span className="wr-tv">{"safety"}</span>{" "}<span className="wr-tv">{"and"}</span>{" "}<span className="wr-tv">{"security."}</span><br />{"           "}<span className="wr-tv">{"But"}</span>{" "}<span className="wr-tv">{"not"}</span>{" "}<span className="wr-tv">{"for"}</span>{" "}<span className="wr-tv">{"bots…"}</span><br /><span className="wr-p">{"}"}</span></pre>
+              <div className="wr-tnote">A challenge page is reported, never extracted as the target content.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p className="wr-term-cap">
+        Recorded 2026-12-18 · Chrome 159 · outputs trimmed, whitespace normalized. Swipe or tap a tab.
+        <a href="/guides/agent-decision-guide">The agent decision guide →</a>
+      </p>
+    </div>
+  </section>
+
+  {/* ── Proof band ───────────────────────────────────────── */}
+  <section className="wr-wrap wr-proof" aria-label="Measured results">
+    <div className="wr-stats">
+      <div className="wr-stat">
+        <b>10.5 s</b>
+        <span>50 pages · local obscura 0.2.7</span>
+      </div>
+      <div className="wr-stat">
+        <b>11.7 s</b>
+        <span>50 pages · local Chrome 158</span>
+      </div>
+      <div className="wr-stat">
+        <b>0 tokens</b>
+        <span>extraction with zero-LLM modes</span>
+      </div>
+      <div className="wr-stat">
+        <b>407</b>
+        <span>products from a live store · undated run</span>
       </div>
     </div>
-  </div>
+    <p className="wr-proof-note">
+      Numbers come from the repo's measured rig, not estimates — the 50-page runs are dated and the
+      407-product run is undated.
+      <a href="/benchmarks">Method, commands, dates and caveats →</a>
+    </p>
+  </section>
 
-  {/* Capabilities — asymmetric bento */}
-  <div className="wrap">
-    <div className="section">
-      <div className="section-head">
-        <h2>Nineteen tools, one per job.</h2>
-        <p>Each tool answers one intent, with a <code>what</code>, <code>action</code>, <code>op</code> or <code>mode</code> selector; every legacy one-action alias still dispatches.</p>
+  {/* ── Works with your agent ────────────────────────────── */}
+  <section className="wr-wrap wr-clients" aria-label="Clients webrain works with">
+    <span className="wr-clients-label">Works with your agent</span>
+    <div className="wr-clients-list">
+      <span><img src="https://cdn.simpleicons.org/anthropic/ffffff" alt="" width="18" height="18" loading="lazy" />Claude</span>
+      <span><img src="https://cdn.simpleicons.org/cursor/ffffff" alt="" width="18" height="18" loading="lazy" />Cursor</span>
+      <span><img src="https://cdn.simpleicons.org/github/ffffff" alt="" width="18" height="18" loading="lazy" />Copilot</span>
+      <span><img src="https://cdn.simpleicons.org/deepseek/ffffff" alt="" width="18" height="18" loading="lazy" />DeepSeek</span>
+      <span><img src="https://cdn.simpleicons.org/googlegemini/ffffff" alt="" width="18" height="18" loading="lazy" />Gemini</span>
+      <span><img src="https://cdn.simpleicons.org/windsurf/ffffff" alt="" width="18" height="18" loading="lazy" />Windsurf</span>
+    </div>
+  </section>
+
+  {/* ── One real interaction ─────────────────────────────── */}
+  <section className="wr-wrap wr-section" id="run">
+    <div className="wr-sec-head">
+      <span className="wr-kicker">01 — One real interaction</span>
+      <h2>Input in. Typed JSON out.</h2>
+      <p>Every tool returns structured data, and every navigation reports a gate instead of pretending it loaded.</p>
+    </div>
+    <div className="wr-run">
+      <div className="wr-code">
+        <div className="wr-code-bar"><span>request · MCP</span><code>navigate</code></div>
+        <pre className="wr-code-body"><span className="wr-cmdw">{"webrain tool navigate"}</span><span className="wr-p">{" '{"}<br />{"  "}</span><span className="wr-k">{"\"url\""}</span><span className="wr-p">{": "}</span><span className="wr-s">{"\"https://news.ycombinator.com/\""}</span><span className="wr-p"><br />{"}'"}</span></pre>
       </div>
-
-      <div className="bento">
-        <div className="shell card-2">
-          <div className="core core-grad">
-            <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg></span>19 intent-based tools</h3>
-            <p>One tool per intent, each with a <code>what</code>, <code>action</code>, <code>op</code>, or <code>mode</code> selector, and every legacy one-action alias still dispatches.</p>
-            <div className="agent-mini" aria-hidden="true"><span className="am-seg">agent</span><span className="am-arrow">→</span><span className="am-seg">navigate</span><span className="am-arrow">→</span><span className="am-seg">observe</span><span className="am-arrow">→</span><span className="am-seg">extract</span><span className="am-arrow">→</span><span className="am-seg am-json">JSON</span><span className="am-cursor" /></div>
-            <div className="tool-chips">
-              <a className="tool-chip" href="/reference/tools">navigate</a><a className="tool-chip" href="/reference/tools">observe</a><a className="tool-chip" href="/reference/tools">interact</a><a className="tool-chip" href="/reference/tools">network</a><a className="tool-chip" href="/guides/structured-extraction">extract</a><a className="tool-chip" href="/reference/tools">scrape</a><a className="tool-chip" href="/guides/scrape-at-scale">batch</a><a className="tool-chip" href="/guides/scrape-at-scale">crawl</a><a className="tool-chip" href="/reference/tools">search</a><a className="tool-chip" href="/reference/tools">serp</a><a className="tool-chip" href="/reference/tools">pdf</a><a className="tool-chip" href="/reference/tools">download</a><a className="tool-chip" href="/guides/watch-videos">watch</a><a className="tool-chip" href="/guides/auth-and-login">session</a><a className="tool-chip" href="/reference/tools">vision</a><a className="tool-chip" href="/reference/tools">eval</a><a className="tool-chip" href="/reference/tools">eval_in_frame</a><a className="tool-chip" href="/reference/tools">stats</a><a className="tool-chip" href="/guides/agent-decision-guide">guide</a>
-            </div>
-          </div>
-        </div>
-
-        <div className="shell">
-          <div className="core">
-            <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M8 6h13M8 12h13M8 18h13" /><path d="M3 6h.01M3 12h.01M3 18h.01" /></svg></span>Structured extraction</h3>
-            <p>Autoschema probes the DOM, then schema, regex, table, JSON-LD, and BM25 modes return clean data. Zero LLM, zero cost. Live: 407 products from a real store in ~17 tool calls.</p>
-            <div className="cap-tags"><a className="tool-chip" href="/reference/tools">autoschema</a><a className="tool-chip" href="/reference/tools">schema</a><a className="tool-chip" href="/reference/tools">regex</a><a className="tool-chip" href="/reference/tools">table</a><a className="tool-chip" href="/reference/tools">jsonld</a><a className="tool-chip" href="/reference/tools">bm25</a></div>
-          </div>
-        </div>
-
-        <div className="shell">
-          <div className="core">
-            <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="10" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg></span>Stealth login</h3>
-            <p>Real-Chrome profiles with an encrypted local vault and optional TOTP. Cookies transfer across engines.</p>
-            <div className="cap-tags"><span className="tool-chip">AES-256-GCM</span><span className="tool-chip">TOTP</span><span className="tool-chip">cookie transfer</span></div>
-          </div>
-        </div>
-
-        <div className="shell">
-          <div className="core">
-            <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2 4 6v6c0 5 3.4 8.4 8 10 4.6-1.6 8-5 8-10V6l-8-4Z" /><path d="m9 12 2 2 4-4" /></svg></span>Challenge handling</h3>
-            <p>Every navigate reports a <code>challenge</code> field, so a gate is never mistaken for content. Real Chrome with a persistent profile and a saved login is the path for Cloudflare, Turnstile and reCAPTCHA pages; whether one clears depends on the site and the session. No Python sidecar.</p>
-            <div className="cap-tags"><span className="tool-chip">cloudflare_challenge</span><span className="tool-chip">blocked</span><span className="tool-chip">captcha</span></div>
-          </div>
-        </div>
-
-        <div className="shell">
-          <div className="core">
-            <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v18M3 12h18" /></svg></span>Crawl at scale</h3>
-            <p>Batch, spider, sitemap, and scan modes with auto-throttle and checkpoint/resume. 132 products in one parallel call, ~2-4 s/page on Lightpanda.</p>
-            <div className="cap-tags"><a className="tool-chip" href="/reference/tools">batch</a><a className="tool-chip" href="/reference/tools">spider</a><a className="tool-chip" href="/reference/tools">sitemap</a><a className="tool-chip" href="/reference/tools">scan</a></div>
-            <svg className="crawl-vis" viewBox="0 0 120 120" fill="none" aria-hidden="true">
-              <path className="crawl-ring" fill="none" d="M60 14 a46 46 0 1 1 0 92 a46 46 0 1 1 0 -92" />
-              <path className="crawl-ring" fill="none" d="M60 30 a30 30 0 1 1 0 60 a30 30 0 1 1 0 -60" />
-              <path className="crawl-ring" fill="none" d="M60 45 a15 15 0 1 1 0 30 a15 15 0 1 1 0 -30" />
-              <path className="crawl-ray" fill="none" d="M14 60 L106 60" />
-              <path className="crawl-ray" fill="none" d="M60 14 L60 106" />
-              <path className="crawl-ray" fill="none" d="M27 27 L93 93" />
-              <path className="crawl-ray" fill="none" d="M93 27 L27 93" />
-              <path className="crawl-core" d="M60 57 a3 3 0 1 1 0 6 a3 3 0 1 1 0 -6" />
-              <path className="crawl-node" d="M106 57.5 a2.5 2.5 0 1 1 0 5 a2.5 2.5 0 1 1 0 -5" />
-              <path className="crawl-node" d="M27 24.5 a2.5 2.5 0 1 1 0 5 a2.5 2.5 0 1 1 0 -5" />
-              <path className="crawl-node" d="M93 90.5 a2.5 2.5 0 1 1 0 5 a2.5 2.5 0 1 1 0 -5" />
-            </svg>
-          </div>
-        </div>
-
-        <div className="shell">
-          <div className="core core-art">
-            <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="m12 7 5 5-5 5M7 12h10" /></svg></span>Read anything</h3>
-            <p>PDF extract and render, video transcripts plus frames, downloads, JSON-LD, media, and a no-browser HTTP path. Video transcripts run fully offline with bundled whisper and local vision.</p>
-            <div className="cap-tags"><a className="tool-chip" href="/reference/tools">PDF</a><a className="tool-chip" href="/reference/tools">video</a><a className="tool-chip" href="/reference/tools">downloads</a><a className="tool-chip" href="/reference/tools">JSON-LD</a><a className="tool-chip" href="/reference/tools">HTTP</a></div>
-          </div>
-        </div>
-
-        <div className="shell card-2">
-          <div className="core core-grad">
-            <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2a3 3 0 0 0-3 3v2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3V5a3 3 0 0 0-3-3Z" /><circle cx="12" cy="15" r="2.4" /></svg></span>Local AI, all OS</h3>
-            <p>Bundled whisper-cli for transcripts and Qwen3-VL-2B for vision. No cloud key required. Runs fully on your machine.</p>
-            <div className="cap-tags"><span className="tool-chip">whisper-cli</span><span className="tool-chip">Qwen3-VL-2B</span></div>
-            <div className="stat-row">
-              <div className="statbox"><b>1</b><span>static binary</span></div>
-              <div className="statbox"><b>3</b><span>browser engines</span></div>
-              <div className="statbox"><b>19</b><span>MCP tools</span></div>
-              <div className="statbox"><b>0</b><span>Node runtime</span></div>
-            </div>
-          </div>
-        </div>
+      <div className="wr-code">
+        <div className="wr-code-bar"><span>response</span><code>201</code></div>
+        <pre className="wr-code-body"><span className="wr-p">{"{"}<br />{"  "}</span><span className="wr-k">{"\"url\""}</span><span className="wr-p">{": "}</span><span className="wr-s">{"\"https://news.ycombinator.com/\""}</span><span className="wr-p">{","}<br />{"  "}</span><span className="wr-k">{"\"title\""}</span><span className="wr-p">{": "}</span><span className="wr-s">{"\"Hacker News\""}</span><span className="wr-p">{","}<br />{"  "}</span><span className="wr-k">{"\"challenge\""}</span><span className="wr-p">{": "}</span><span className="wr-b">{"null"}</span><span className="wr-p">{","}<br />{"  "}</span><span className="wr-k">{"\"elements\""}</span><span className="wr-p">{": [ { "}</span><span className="wr-k">{"\"index\""}</span><span className="wr-p">{": "}</span><span className="wr-n">{"0"}</span><span className="wr-p">{", "}</span><span className="wr-k">{"\"tag\""}</span><span className="wr-p">{": "}</span><span className="wr-s">{"\"a\""}</span><span className="wr-p">{", … } ],"}<br />{"  "}</span><span className="wr-k">{"\"text\""}</span><span className="wr-p">{": "}</span><span className="wr-s">{"\"Hacker News new | past | comments …\""}</span><span className="wr-p"><br />{"}"}</span></pre>
+      </div>
+      <div className="wr-code wr-code-wide">
+        <div className="wr-code-bar"><span>extract · schema</span><code>30 rows · 0 LLM tokens</code></div>
+        <pre className="wr-code-body"><span className="wr-cmdw">{"webrain tool extract"}</span><span className="wr-p">{" '{"}</span><span className="wr-k">{"\"mode\""}</span><span className="wr-p">{":"}</span><span className="wr-s">{"\"schema\""}</span><span className="wr-p">{","}</span><span className="wr-k">{"\"base_selector\""}</span><span className="wr-p">{":"}</span><span className="wr-s">{"\".athing\""}</span><span className="wr-p">{","}<br />{"  "}</span><span className="wr-k">{"\"fields\""}</span><span className="wr-p">{":[{"}</span><span className="wr-k">{"\"name\""}</span><span className="wr-p">{":"}</span><span className="wr-s">{"\"rank\""}</span><span className="wr-p">{","}</span><span className="wr-k">{"\"selector\""}</span><span className="wr-p">{":"}</span><span className="wr-s">{"\".rank\""}</span><span className="wr-p">{"},"}<br />{"            {"}</span><span className="wr-k">{"\"name\""}</span><span className="wr-p">{":"}</span><span className="wr-s">{"\"title\""}</span><span className="wr-p">{","}</span><span className="wr-k">{"\"selector\""}</span><span className="wr-p">{":"}</span><span className="wr-s">{"\".titleline a\""}</span><span className="wr-p">{"},"}<br />{"            {"}</span><span className="wr-k">{"\"name\""}</span><span className="wr-p">{":"}</span><span className="wr-s">{"\"url\""}</span><span className="wr-p">{","}</span><span className="wr-k">{"\"selector\""}</span><span className="wr-p">{":"}</span><span className="wr-s">{"\".titleline a\""}</span><span className="wr-p">{","}</span><span className="wr-k">{"\"type\""}</span><span className="wr-p">{":"}</span><span className="wr-s">{"\"attr\""}</span><span className="wr-p">{","}</span><span className="wr-k">{"\"attr\""}</span><span className="wr-p">{":"}</span><span className="wr-s">{"\"href\""}</span><span className="wr-p">{"}]}"}</span></pre>
       </div>
     </div>
-  </div>
+    <p className="wr-run-cap">A real run against Hacker News; the response is trimmed for space. <a href="/guides/structured-extraction">Structured extraction guide →</a></p>
+  </section>
 
-  {/* webrain chat — the loop without a client, added after the BYOK chat feature shipped */}
-  <div className="wrap">
-    <div className="section" id="chat">
-      <div className="section-head">
-        <h2>No client needed. <code>webrain chat</code> drives webrain itself.</h2>
-        <p>One command, one turn, your own model key. The session attaches these 19 tools and nothing else, so the model can only do what webrain can actually do.</p>
-      </div>
-      <div className="bento">
-        <div className="shell">
-          <div className="core">
-            <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z" /></svg></span>One prompt, one turn</h3>
-            <p>`webrain chat "compare these two listings"` runs the agent loop and prints the answer. Exit 0 completed, 1 the turn failed, 2 could not start, so it composes in a script.</p>
-            <p className="proven-note">Or give that same session a page: `webrain chat --serve` serves the transcript, approval cards, a queued prompt you can edit, and a rewind that walks the conversation back. Loopback only.</p>
-            <p className="proven-note">The answer goes to stdout and the tool trail to stderr, so <code>| jq</code> and <code>&gt; file</code> stay clean.</p>
-          </div>
-        </div>
-
-        <div className="shell">
-          <div className="core">
-            <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="10" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg></span>Bring your own key</h3>
-            <p>Sixteen provider rows resolved in order, the same variable names the vision chain already reads, plus any OpenAI-compatible endpoint including a keyless local server. `--print-config` resolves the chain offline and prints it with the key redacted.</p>
-            <div className="cap-tags"><span className="tool-chip">openrouter</span><span className="tool-chip">openai</span><span className="tool-chip">anthropic</span><span className="tool-chip">gemini</span><span className="tool-chip">fireworks</span><span className="tool-chip">dashscope</span><span className="tool-chip">groq</span><span className="tool-chip">deepseek</span><span className="tool-chip">local base url</span></div>
-          </div>
-        </div>
-
-        <div className="shell">
-          <div className="core">
-            <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2 4 6v6c0 5 3.4 8.4 8 10 4.6-1.6 8-5 8-10V6l-8-4Z" /><path d="m9 12 2 2 4-4" /></svg></span>Nothing of yours leaks in</h3>
-            <p>The runtime starts in the SDK's empty client mode with its own state directory, so your own MCP servers, skills, session store, memory and telemetry stay out of the turn. Reads and tool calls run; a shell command or file write needs `--yes`.</p>
-            <p className="proven-note">Built with `--features chat`. See the <a href="/guides/chat">chat guide</a> for the provider table and the per-target build matrix.</p>
-          </div>
-        </div>
-      </div>
+  {/* ── Workflows reel ───────────────────────────────────── */}
+  <section className="wr-wrap wr-section" id="workflows">
+    <div className="wr-sec-head">
+      <span className="wr-kicker">02 — Workflows</span>
+      <h2>One binary, every workflow.</h2>
+      <p>Same tool surface for a product scrape, an authenticated batch, a crawl or a research pass. The model picks the tools; the runtime keeps the session.</p>
     </div>
-  </div>
-
-  {/* Skills & recipes — the playbook that ships with the binary */}
-  <div className="wrap">
-    <div className="section">
-      <div className="section-head">
-        <h2>Skills, recipes, and agent prompts, in the repo.</h2>
-        <p>webrain ships a working agent playbook, not just tools: a routing skill, documented protected-site workflows, and a ready-to-copy news-research prompt. Clone the repo and load them into any client.</p>
-      </div>
-      <div className="playbook">
-        <div className="shell playbook-hub">
-          <div className="core core-grad">
-            <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" /><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z" /></svg></span>webrain skill</h3>
-            <p className="hub-lede">The router. Load it and it picks the browser, the challenge path, and the extractor for each task, <code>mcp_webrain-*</code> without guesswork.</p>
-            <div className="route-map" aria-hidden="true">
-              <div className="route-node"><b>prompt</b><span>any plain-language ask</span></div>
-              <svg className="route-path" viewBox="0 0 200 60" fill="none"><path className="route-line" d="M10 30 H150" /><path className="route-packet" d="M0 -3 a3 3 0 1 1 0 6 a3 3 0 1 1 0 -6" /></svg>
-              <div className="route-node"><b>decide</b><span>LLM + rule fallback</span></div>
-              <svg className="route-path" viewBox="0 0 200 60" fill="none"><path className="route-line" d="M10 30 H150" /><path className="route-packet" d="M0 -3 a3 3 0 1 1 0 6 a3 3 0 1 1 0 -6" /></svg>
-              <div className="route-node"><b>browser · extractor</b><span>three engines + external CDP, one CDP</span></div>
-            </div>
-            <div className="cap-tags"><a className="tool-chip" href="https://github.com/prokopis3/webrain/tree/main/skills/webrain">SKILL.md</a></div>
+    <div className="wr-reel" aria-label="Example webrain workflows">
+      <div className="wr-frame wr-frame-1">
+        <div className="wr-term">
+          <div className="wr-term-bar"><span className="wr-term-dots" aria-hidden="true"><i /><i /><i /></span><span className="wr-term-title">webrain · scrape</span><span className="wr-term-tag">WORKFLOW</span></div>
+          <div className="wr-term-body">
+            <div className="wr-tline"><span className="wr-tprompt">❯</span><span className="wr-tcmd"><span className="wr-typed"><span className="wr-s">{"“scrape product prices from shop.example.com”"}</span></span><span className="wr-caret" aria-hidden="true"></span></span></div>
+            <div className="wr-tline"><span className="wr-tprompt">❯</span><span className="wr-tcmd"><span className="wr-typed"><span className="wr-k">{"navigate"}</span>{" "}<span className="wr-tv">{"shop"}</span>{"."}<span className="wr-tv">{"example"}</span>{"."}<span className="wr-tv">{"com"}</span></span><span className="wr-caret" aria-hidden="true"></span></span></div>
+            <div className="wr-tline wr-tout"><span className="wr-tok">✓</span><span>loaded · challenge: null · 60 elements</span></div>
+            <div className="wr-tline"><span className="wr-tprompt">❯</span><span className="wr-tcmd"><span className="wr-typed"><span className="wr-k">{"extract"}</span>{" "}<span className="wr-tv">{"mode"}</span><span className="wr-p">{"="}</span><span className="wr-tv">{"schema"}</span></span><span className="wr-caret" aria-hidden="true"></span></span></div>
+            <div className="wr-tline wr-tout"><span className="wr-tok">✓</span><span>24 items → typed JSON · 0 LLM tokens</span></div>
           </div>
         </div>
-        <div className="playbook-side">
-          <div className="shell">
-            <div className="core">
-              <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" /></svg></span>Workflows</h3>
-              <p>Documented protected-site recipes: CAPTCHA frame inspection, WAF-blocked feeds, protected-site end-to-end.</p>
-              <div className="cap-tags"><a className="tool-chip" href="https://github.com/prokopis3/webrain/tree/main/skills/webrain/workflows">captcha-solve</a><a className="tool-chip" href="https://github.com/prokopis3/webrain/tree/main/skills/webrain/workflows">feed-and-news</a><a className="tool-chip" href="https://github.com/prokopis3/webrain/tree/main/skills/webrain/workflows">protected-site</a></div>
-            </div>
+      </div>
+      <div className="wr-frame wr-frame-2">
+        <div className="wr-term">
+          <div className="wr-term-bar"><span className="wr-term-dots" aria-hidden="true"><i /><i /><i /></span><span className="wr-term-title">webrain · auth + batch</span><span className="wr-term-tag">WORKFLOW</span></div>
+          <div className="wr-term-body">
+            <div className="wr-tline"><span className="wr-tprompt">❯</span><span className="wr-tcmd"><span className="wr-typed"><span className="wr-s">{"“extract prices from 12 authenticated pages”"}</span></span><span className="wr-caret" aria-hidden="true"></span></span></div>
+            <div className="wr-tline"><span className="wr-tprompt">❯</span><span className="wr-tcmd"><span className="wr-typed"><span className="wr-k">{"session"}</span><span className="wr-p">{"("}</span><span className="wr-tv">{"op"}</span><span className="wr-p">{"="}</span><span className="wr-k">{"login"}</span><span className="wr-p">{")"}</span>{" "}<span className="wr-tv">{"service"}</span><span className="wr-p">{"="}</span><span className="wr-tv">{"shop"}</span>{" "}<span className="wr-tv">{"profile"}</span><span className="wr-p">{"="}</span><span className="wr-tv">{"default"}</span></span><span className="wr-caret" aria-hidden="true"></span></span></div>
+            <div className="wr-tline wr-tout"><span className="wr-tok">✓</span><span>logged in · session saved · TOTP ok</span></div>
+            <div className="wr-tline"><span className="wr-tprompt">❯</span><span className="wr-tcmd"><span className="wr-typed"><span className="wr-k">{"batch"}</span>{" "}<span className="wr-k">{"extract"}</span>{" "}<span className="wr-p">{"·"}</span>{" "}<span className="wr-n">{"12"}</span>{" "}<span className="wr-tv">{"urls"}</span></span><span className="wr-caret" aria-hidden="true"></span></span></div>
+            <div className="wr-tline wr-tout"><span className="wr-tok">✓</span><span>12 pages · 214 items</span></div>
           </div>
-          <div className="shell">
-            <div className="core">
-              <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="m4 17 6-6-6-6" /><path d="M12 19h8" /></svg></span>Agent prompts</h3>
-              <p>A ready news-research agent: copy the prompt into any chat for the tool order, with the session handling it needs.</p>
-              <div className="cap-tags"><a className="tool-chip" href="https://github.com/prokopis3/webrain/tree/main/skills/webrain/prompts">news-research-agent</a></div>
-            </div>
+        </div>
+      </div>
+      <div className="wr-frame wr-frame-3">
+        <div className="wr-term">
+          <div className="wr-term-bar"><span className="wr-term-dots" aria-hidden="true"><i /><i /><i /></span><span className="wr-term-title">webrain · crawl + batch</span><span className="wr-term-tag">WORKFLOW</span></div>
+          <div className="wr-term-body">
+            <div className="wr-tline"><span className="wr-tprompt">❯</span><span className="wr-tcmd"><span className="wr-typed"><span className="wr-s">{"“collect specs from 40 public pages”"}</span></span><span className="wr-caret" aria-hidden="true"></span></span></div>
+            <div className="wr-tline"><span className="wr-tprompt">❯</span><span className="wr-tcmd"><span className="wr-typed"><span className="wr-k">{"crawl"}</span>{" "}<span className="wr-tv">{"mode"}</span><span className="wr-p">{"="}</span><span className="wr-tv">{"sitemap"}</span>{" "}<span className="wr-tv">{"url"}</span><span className="wr-p">{"="}</span><span className="wr-tv">{"example"}</span>{"."}<span className="wr-tv">{"com"}</span></span><span className="wr-caret" aria-hidden="true"></span></span></div>
+            <div className="wr-tline wr-tout"><span className="wr-tok">✓</span><span>120 pages discovered · checkpoint saved</span></div>
+            <div className="wr-tline"><span className="wr-tprompt">❯</span><span className="wr-tcmd"><span className="wr-typed"><span className="wr-k">{"batch"}</span>{" "}<span className="wr-k">{"extract"}</span>{" "}<span className="wr-p">{"·"}</span>{" "}<span className="wr-n">{"40"}</span>{" "}<span className="wr-tv">{"urls"}</span>{" "}<span className="wr-p">{"·"}</span>{" "}<span className="wr-tv">{"if_changed"}</span></span><span className="wr-caret" aria-hidden="true"></span></span></div>
+            <div className="wr-tline wr-tout"><span className="wr-tok">✓</span><span>40 pages · 312 rows · unchanged skipped</span></div>
           </div>
-          <div className="shell">
-            <div className="core">
-              <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="m12 2 10 6.5L12 15 2 8.5 12 2Z" /><path d="m2 12.5 10 6.5 10-6.5" /></svg></span>References</h3>
-              <p>Depth for every decision: browser selection, challenge handling, persistent profiles, extraction matrix, anti-patterns.</p>
-              <div className="cap-tags"><a className="tool-chip" href="https://github.com/prokopis3/webrain/tree/main/skills/webrain/references">browser-selection</a><a className="tool-chip" href="https://github.com/prokopis3/webrain/tree/main/skills/webrain/references">challenges</a><a className="tool-chip" href="https://github.com/prokopis3/webrain/tree/main/skills/webrain/references">extraction</a></div>
-            </div>
+        </div>
+      </div>
+      <div className="wr-frame wr-frame-4">
+        <div className="wr-term">
+          <div className="wr-term-bar"><span className="wr-term-dots" aria-hidden="true"><i /><i /><i /></span><span className="wr-term-title">webrain · search + read</span><span className="wr-term-tag">WORKFLOW</span></div>
+          <div className="wr-term-body">
+            <div className="wr-tline"><span className="wr-tprompt">❯</span><span className="wr-tcmd"><span className="wr-typed"><span className="wr-s">{"“find three sources and read them”"}</span></span><span className="wr-caret" aria-hidden="true"></span></span></div>
+            <div className="wr-tline"><span className="wr-tprompt">❯</span><span className="wr-tcmd"><span className="wr-typed"><span className="wr-k">{"serp"}</span>{" "}<span className="wr-tv">{"query"}</span><span className="wr-p">{"="}</span><span className="wr-s">{"\"browser automation\""}</span></span><span className="wr-caret" aria-hidden="true"></span></span></div>
+            <div className="wr-tline wr-tout"><span className="wr-tok">✓</span><span>10 typed results · JSON</span></div>
+            <div className="wr-tline"><span className="wr-tprompt">❯</span><span className="wr-tcmd"><span className="wr-typed"><span className="wr-k">{"batch"}</span>{" "}<span className="wr-tv">{"op"}</span><span className="wr-p">{"="}</span><span className="wr-k">{"read"}</span>{" "}<span className="wr-tv">{"urls"}</span><span className="wr-p">{"="}</span>{"["}<span className="wr-n">{"3"}</span>{"]"}{" "}<span className="wr-p">{"·"}</span>{" "}<span className="wr-k">{"pdf"}</span>{" "}<span className="wr-tv">{"op"}</span><span className="wr-p">{"="}</span><span className="wr-k">{"extract"}</span></span><span className="wr-caret" aria-hidden="true"></span></span></div>
+            <div className="wr-tline wr-tout"><span className="wr-tok">✓</span><span>3 pages → markdown · 9-page PDF → 48 KB</span></div>
           </div>
         </div>
       </div>
     </div>
-  </div>
+    <p className="wr-run-cap">Illustrative workflows; real tool names and argument shapes. The recorded run above is real output.</p>
+  </section>
 
-  {/* Proven on real jobs — verified results */}
-  <div className="wrap">
-    <div className="section section-proof" id="proof">
-      <div className="section-head">
-        <h2>The runs behind the numbers.</h2>
-        <p>Measured on live sites, with the method written down. Every figure has a changelog entry or a comparison page behind it — and the zero-token claim reproduces with one command.</p>
-      </div>
-      <div className="bench-stats">
-        <div className="bench-stat"><b data-count="407"><em className="num">407</em></b><span>unique products from a live store in ~17 tool calls, ~46K tokens</span></div>
-        <div className="bench-stat"><b data-count="132"><em className="num">132</em></b><span>products in one parallel batch call, zero logins</span></div>
-        <div className="bench-stat"><b data-count="3"><em className="num">3</em></b><span>browser engines behind one CDP backend, plus a no-browser HTTP path</span></div>
-        <div className="bench-stat"><b data-count="0"><em className="num">0</em></b><span>runtime dependencies in the default build. ~22 MB with <code>pdfium</code>; adding <code>chat</code> embeds its runtime (~135 MB)</span></div>
-      </div>
-      <div className="bench-compare">
-        <div className="bench-cmp">
-          <b data-count="46000"><em className="num">46,000</em></b>
-          <span className="bench-cmp-unit">tokens</span>
-          <div className="tb-track" aria-hidden="true"><i style={{ width: '100%' }} /></div>
-          <p>Agent loop, 407 products</p>
-        </div>
-        <div className="bench-cmp is-zero">
-          <b data-count="0"><em className="num">0</em></b>
-          <span className="bench-cmp-unit">tokens</span>
-          <div className="tb-track" aria-hidden="true"><i style={{ width: '0%' }} /></div>
-          <p>Structured extract, same 407 products</p>
-        </div>
-        <p className="proven-note">Same store, same 407 products, measured 26 Nov 2026. The extraction engine does the work with no LLM in the loop: zero tokens, zero cost per row.</p>
-      </div>
-      <p className="proven-note">Reproduce the zero-LLM claim on any site: <code>extract · mode=autoschema</code> → <code>mode=schema</code>. No LLM, no tokens.</p>
-      <div className="proof-media">
-        <div className="proof-media-term">
-          <img src="/images/landing/run-proof.gif" alt="Recorded terminal: webrain doctor reports the engines, ports, vault and MCP server, then webrain tool navigate loads example.com and returns status ok with challenge null" width="960" height="540" />
-        </div>
-        <div className="proof-media-copy">
-          <h3>A real terminal, not a mock.</h3>
-          <p>Recorded on this machine: <code>webrain doctor</code> reports the engines, CDP ports, vault and MCP server, then <code>webrain tool navigate</code> loads a page and returns its elements with <code>challenge: null</code>.</p>
-          <p className="proven-note">Every tool runs from the shell without a model or a client — the same JSON the MCP surface returns.</p>
-        </div>
-      </div>
-      <p className="proven-note"><b>Real operations, end to end.</b> Two full agent jobs. Every number from the run, not a demo.</p>
-      <div className="bento">
-        <div className="shell">
-          <div className="core">
-            <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="4" width="16" height="16" rx="2" /><rect x="9" y="9" width="6" height="6" /><path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3" /></svg></span>Buy a machine for Qwen3.8</h3>
-            <p>Live skroutz.gr op: navigate 4 targets, batch 2 search pages, eval the benchmark tables, rank by €/tok/s.</p>
-            <div className="cap-tags"><span className="tool-chip">16 tool calls</span><span className="tool-chip">0 challenges</span><span className="tool-chip">100% price match</span><span className="tool-chip">~$0.04</span></div>
-            <p>Verdict → <b>Acer Predator Helios 16 AI</b> · 3.699 €, <b>~100 t/s</b> on Qwen3.8-27B Q4 (interpolated)</p>
-          </div>
-        </div>
-        <div className="shell">
-          <div className="core">
-            <h3><span className="chip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="5" cy="5" r="1.4" /><circle cx="19" cy="5" r="1.4" /><circle cx="5" cy="19" r="1.4" /><circle cx="19" cy="19" r="1.4" /><path d="M6.4 5h11.2M5 6.4v11.2M19 6.4v11.2M6.4 19h11.2" /></svg></span>Plan a drone build</h3>
-            <p>Multi-source research: serp discovery → one batch over 6 build guides + firmware repos → a synthesized parts-and-code plan.</p>
-            <div className="cap-tags"><span className="tool-chip">2× serp</span><span className="tool-chip">6 sources · one batch</span><span className="tool-chip">1m43s</span><span className="tool-chip">DeepSeek V4 Flash</span></div>
-            <p>Output → <b>12-part list</b> · $500-650, <b>Betaflight / INAV / ArduPilot</b> + STM32 KiCad repo</p>
-          </div>
-        </div>
-      </div>
-      <p className="proven-note">PDF, same 9-page paper both ways: <b>5.2 s</b> and 48 KB of markdown from the text layer, versus <b>157.9 s</b> through render + tiles + local vision for half the characters. Tiling is 1.4% of that run, so the win is routing, not parallelism: extract first, then send only the pages whose text layer came back empty to vision.</p>
-      <p className="proven-note">Every figure here is dated in the <a href="https://github.com/prokopis3/webrain/blob/main/CHANGELOG.md">changelog</a>, and the measured comparisons live under <a href="/comparisons/performance">Performance</a>.</p>
+  {/* ── Capabilities ─────────────────────────────────────── */}
+  <section className="wr-wrap wr-section">
+    <div className="wr-sec-head">
+      <span className="wr-kicker">03 — Capabilities</span>
+      <h2>Nineteen tools. One intent-based surface.</h2>
+      <p>No wrappers to write. The tool schema is discovered dynamically, and <code>guide</code> explains which tool to reach for.</p>
     </div>
-  </div>
-
-  {/* Structured search — SERP capabilities + real benchmarks */}
-  <div className="wrap">
-    <div className="section">
-      <div className="section-head">
-        <h2>Structured search. Seven engines, one tool.</h2>
-        <p>Ask for results and get typed JSON: position, title, url, domain, snippet. duckduckgo, bing, yahoo, baidu and yandex answer over plain HTTP with no browser at all; google renders in a Chrome it launches with a persistent profile, brave uses its keyed API when one is set and the connected engine otherwise. auto fetches duckduckgo + bing in parallel and merges them, relevance-filtered and deduped.</p>
+    <div className="wr-feats">
+      <div className="wr-feat">
+        <span className="wr-fico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18M7 13h7M7 16h4" /></svg></span>
+        <h3>Read like a person</h3>
+        <p>Real DOM text, accessibility tree, semantic snapshots, screenshots, PDFs and video transcripts — not an HTML blob to re-parse.</p>
+        <code>observe · network · pdf · watch</code>
       </div>
-      <div className="serp">
-        <div className="serp-copy">
-          <div className="serp-caps">
-            <div className="serp-cap"><code>typed results</code><span>position, title, url, domain, snippet</span></div>
-            <div className="serp-cap"><code>seven engines + auto</code><span>duckduckgo, bing, google, brave, yahoo, baidu, yandex</span></div>
-            <div className="serp-cap"><code>fallback + dedupe</code><span>providers fall back, duplicate URLs dropped</span></div>
-            <div className="serp-cap"><code>pagination + safe + region</code><span>page offsets, safe search, en-US market default</span></div>
-            <div className="serp-cap"><code>proxy + keyed providers</code><span>route engines through HTTP(S)/SOCKS proxies; a Brave key and serpapi add browser-free providers</span></div>
-            <div className="serp-cap"><code>request_id + retry</code><span>correlate every call, retry with backoff</span></div>
-          </div>
-          <p className="proven-note">One MCP tool and one CLI command: <a href="/reference/tools">serp</a> and <a href="/reference/cli">webrain serp</a>.</p>
-        </div>
-        <div className="serp-term term">
-          <div className="term-bar">
-            <span className="term-dots"><i /><i /><i /></span>
-            <span className="term-title">webrain · serp</span>
-            <span className="term-live"><i />demo</span>
-          </div>
-          <div className="serp-term-body term-body">
-            <div className="serp-lines">
-              <div className="term-line serp-ask"><span className="term-prompt">❯</span><span>“tokio rust” · engine=duckduckgo · limit=5</span></div>
-              <div className="term-line"><span className="term-prompt">❯</span><code>serp · engine=duckduckgo</code></div>
-              <div className="term-line"><span className="term-ok">✓</span><span>duckduckgo · plain HTTP · no browser</span></div>
-              <div className="term-line"><span className="term-ok">✓</span><span>deduped · 5 unique results · 0.9s</span><span className="serp-cursor" /></div>
-            </div>
-            <div className="serp-results">
-              <div className="serp-row">
-                <span className="serp-rank">1</span>
-                <div className="serp-row-main"><b>Rust Programming Language</b><span className="serp-url">rust-lang.org</span><span className="serp-snip">A fast, reliable, and productive programming language.</span></div>
-              </div>
-              <div className="serp-row">
-                <span className="serp-rank">2</span>
-                <div className="serp-row-main"><b>Rust (programming language) - Wikipedia</b><span className="serp-url">en.wikipedia.org</span><span className="serp-snip">A general-purpose language emphasizing performance, type safety, concurrency, and memory safety.</span></div>
-              </div>
-              <div className="serp-row">
-                <span className="serp-rank">3</span>
-                <div className="serp-row-main"><b>The Rust Programming Language</b><span className="serp-url">doc.rust-lang.org</span><span className="serp-snip">The official Rust book: performance, safety, and fearless concurrency.</span></div>
-              </div>
-            </div>
-            <div className="serp-json">
-              <div className="serp-json-head"><span>result.json</span><span className="serp-json-tag">5 items</span></div>
-              <pre>`{ "position": 1, "title": "Rust Programming Language", "url": "https://rust-lang.org/", "domain": "rust-lang.org", "snippet": "…" }`</pre>
-            </div>
-            <div className="serp-stats">
-              <div className="serp-stat"><b data-count="7"><em className="num">7</em></b><span>engines behind one tool</span></div>
-              <div className="serp-stat"><b data-count="5"><em className="num">5</em></b><span>browserless (duckduckgo · bing · yahoo · baidu · yandex)</span></div>
-              <div className="serp-stat"><b data-count="50"><em className="num">50</em></b><span>max results per call</span></div>
-            </div>
-          </div>
-        </div>
+      <div className="wr-feat">
+        <span className="wr-fico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4l7 16 2.4-6.6L20 11z" /></svg></span>
+        <h3>Act with trusted input</h3>
+        <p>CDP clicks, typing, scrolls, drags, path strokes and held pointer gestures. Elements carry an index, so no coordinate guessing.</p>
+        <code>interact</code>
+      </div>
+      <div className="wr-feat">
+        <span className="wr-fico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h16M4 12h16M4 17h10" /><path d="M17 15l2 2 3-4" /></svg></span>
+        <h3>Extract, don't scrape-and-pray</h3>
+        <p>Autoschema discovers the repeated container, then schema, regex, table, JSON-LD and BM25 return clean JSON with no LLM in the loop.</p>
+        <code>extract · scrape</code>
+      </div>
+      <div className="wr-feat">
+        <span className="wr-fico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg></span>
+        <h3>Scale locally</h3>
+        <p>Parallel batch over one connection, an HTTP-only crawl path, <code>if_changed</code> conditional reads, <code>render_if_needed</code>, dedupe and checkpoint resume.</p>
+        <code>batch · crawl</code>
+      </div>
+      <div className="wr-feat">
+        <span className="wr-fico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" /><path d="M8.5 12l2.4 2.4 4.6-5" /></svg></span>
+        <h3>Challenges, honestly</h3>
+        <p>Every <code>navigate</code> reports <code>challenge</code>. Real Chrome with a persistent profile handles the supported gates, best-effort — not a bypass guarantee.</p>
+        <code>navigate · session</code>
+      </div>
+      <div className="wr-feat">
+        <span className="wr-fico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="4" width="20" height="12" rx="2" /><path d="M8 20h8M12 16v4" /><path d="M6 8h4" /></svg></span>
+        <h3>Local and persistent</h3>
+        <p>One static Rust binary, no daemon. Profiles, cookies, an encrypted vault and saved auth state live on your disk; no cloud in the path.</p>
+        <code>session · deploy anywhere</code>
       </div>
     </div>
-  </div>
+  </section>
 
-  {/* Engines — 2x2 over an art texture */}
-  <div className="wrap">
-    <div className="section">
-      <div className="section-head">
-        <h2>One CDP backend, four ways to load a page.</h2>
-        <p>Pick the right engine for the job. From a full Chrome for interactive SPAs to a no-browser HTTP fetch for static pages.</p>
+  {/* ── Architecture ─────────────────────────────────────── */}
+  <section className="wr-wrap wr-section">
+    <div className="wr-sec-head">
+      <span className="wr-kicker">04 — Architecture</span>
+      <h2>Your agent speaks MCP. webrain speaks CDP.</h2>
+      <p>One backend trait drives every engine, so switching browsers is a per-task choice — never a rewrite.</p>
+    </div>
+    <div className="wr-flow">
+      <div className="wr-node">
+        <span className="wr-node-tag">client</span>
+        <b>Your agent</b>
+        <span>Claude · Cursor · Copilot · Codex · DeepSeek Harness</span>
       </div>
-      <div className="engines">
-        <div className="engine">
-          <img className="engine-logo" src="https://cdn.simpleicons.org/googlechrome/ffffff" alt="Chrome" width="32" height="32" />
-          <div><h3>Chrome</h3><p>Interactive SPAs, challenges, screenshots. Anything real Chrome can do.</p></div>
-          <span className="tag">Default</span>
+      <span className="wr-wire">MCP · stdio / HTTP</span>
+      <div className="wr-node wr-node-core">
+        <span className="wr-node-tag">core</span>
+        <b>webrain</b>
+        <span>static Rust binary · 19 tools · profiles · cache</span>
+      </div>
+      <span className="wr-wire">CDP</span>
+      <div className="wr-node">
+        <span className="wr-node-tag">engines</span>
+        <b>Chrome · Obscura · Lightpanda</b>
+        <span>or any external CDP endpoint</span>
+      </div>
+    </div>
+    <div className="wr-engines">
+      <div className="wr-engine">
+        <img className="wr-engine-logo" src="/images/landing/chrome-logo.svg" alt="Google Chrome" width="30" height="30" loading="lazy" />
+        <div><b>Chrome</b><span>Interactive SPAs, challenges, screenshots — anything real Chrome can do</span></div>
+      </div>
+      <div className="wr-engine">
+        <img className="wr-engine-logo" src="/images/landing/obscura-logo.png" alt="Obscura" width="30" height="30" loading="lazy" />
+        <div><b>Obscura</b><span>Fast batch scraping of non-challenged pages, stealth build</span></div>
+      </div>
+      <div className="wr-engine">
+        <img className="wr-engine-logo" src="/images/landing/lightpanda-logo.svg" alt="Lightpanda" width="30" height="30" loading="lazy" />
+        <div><b>Lightpanda</b><span>Lightweight engine with a real accessibility tree</span></div>
+      </div>
+      <div className="wr-engine">
+        <span className="wr-engine-glyph" aria-hidden="true">CDP</span>
+        <div><b>Any CDP endpoint</b><span>Moli, a cloud browser, or your own Chrome on port 9222</span></div>
+      </div>
+    </div>
+    <p className="wr-sec-note">Full crate map, runtime flow and capability matrix: <a href="/concepts/architecture">Architecture</a> · <a href="/concepts/capabilities">Capabilities &amp; limits</a>.</p>
+  </section>
+
+  {/* ── The agent loop ───────────────────────────────────── */}
+  <section className="wr-wrap wr-section">
+    <div className="wr-sec-head">
+      <span className="wr-kicker">The agent loop</span>
+      <h2>Five steps, the same on every page.</h2>
+      <p>Every task — scrape, login, crawl, watch — is the same loop: read, act, verify.</p>
+    </div>
+    <div className="wr-loop">
+      <div className="wr-loop-node"><b>01</b><span>navigate</span></div>
+      <span className="wr-loop-arrow" aria-hidden="true">→</span>
+      <div className="wr-loop-node"><b>02</b><span>observe</span></div>
+      <span className="wr-loop-arrow" aria-hidden="true">→</span>
+      <div className="wr-loop-node"><b>03</b><span>interact</span></div>
+      <span className="wr-loop-arrow" aria-hidden="true">→</span>
+      <div className="wr-loop-node"><b>04</b><span>extract</span></div>
+      <span className="wr-loop-arrow" aria-hidden="true">→</span>
+      <div className="wr-loop-node"><b>05</b><span>verify content</span></div>
+    </div>
+    <p className="wr-sec-note">If <code>challenge</code> is non-null, stop and report the gate; never extract a challenge page. <a href="/guides/agent-decision-guide">The agent decision guide →</a></p>
+  </section>
+
+  {/* ── Structured search ───────────────────────────────── */}
+  <section className="wr-wrap wr-section" id="search">
+    <div className="wr-sec-head">
+      <span className="wr-kicker">Structured search</span>
+      <h2>Seven engines, one tool. Typed JSON out.</h2>
+      <p>Ask once and get rows: position, title, url, domain, snippet. DuckDuckGo, Bing, Yahoo, Baidu and Yandex answer over plain HTTP — no browser. Google renders in a persistent-profile Chrome; Brave uses the connected CDP engine.</p>
+    </div>
+    <div className="wr-serp">
+      <div className="wr-serp-caps">
+        <div><code>typed results</code><span>position · title · url · domain · snippet</span></div>
+        <div><code>seven engines + auto</code><span>duckduckgo · bing · google · brave · yahoo · baidu · yandex</span></div>
+        <div><code>RRF fusion</code><span>--engines a,b,c runs them together and ranks by agreement</span></div>
+        <div><code>pagination · safe · region</code><span>--page · --safe · --region · --limit 1..=100</span></div>
+        <div><code>one tool, two doors</code><span>MCP <code>serp</code> and CLI <code>webrain serp</code></span></div>
+        <div><code>no browser at all</code><span>--http never launches Chrome, even when CDP_URL is set</span></div>
+      </div>
+      <div className="wr-term wr-serp-term">
+        <div className="wr-term-bar">
+          <span className="wr-term-dots" aria-hidden="true"><i /><i /><i /></span>
+          <span className="wr-term-title">webrain · serp</span>
+          <span className="wr-term-tag">TYPED JSON</span>
         </div>
-        <div className="engine">
-          <img className="engine-logo" src="/images/landing/obscura-logo.png" alt="Obscura" width="36" height="36" style={{objectFit:'contain'}} />
-          <div><h3>Obscura</h3><p>Fast batch scraping of non-challenged JS pages. Render build paints (PNG/PDF); a data-driven SPA may stay unmounted.</p></div>
-          <span className="tag">Fast</span>
-        </div>
-        <div className="engine">
-          <img className="engine-logo" src="/images/landing/lightpanda-logo.svg" alt="Lightpanda" width="36" height="36" style={{objectFit:'contain',borderRadius:'8px',padding:'4px'}} />
-          <div><h3>Lightpanda</h3><p>Real accessibility tree, lightweight. Screenshot returns a placeholder frame.</p></div>
-          <span className="tag">Light</span>
-        </div>
-        <div className="engine">
-          <span className="engine-logo engine-logo-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></span>
-          <div><h3>fetch_http</h3><p>Static HTML, no JS, no auth. No engine at all.</p></div>
-          <span className="tag">No browser</span>
+        <div className="wr-term-body">
+          <div className="wr-tline"><span className="wr-tprompt">$</span><span className="wr-tcmd"><span className="wr-typed"><span className="wr-cmdw">{"webrain"}</span>{" "}<span className="wr-k">{"serp"}</span>{" "}<span className="wr-s">{"\"rust async runtime\""}</span>{" "}<span className="wr-n">{"--engine"}</span>{" "}<span className="wr-tv">{"bing"}</span>{" "}<span className="wr-n">{"--limit"}</span>{" "}<span className="wr-n">{"3"}</span>{" "}<span className="wr-n">{"--http"}</span></span><span className="wr-caret" aria-hidden="true"></span></span></div>
+          <div className="wr-tline wr-tout"><span className="wr-tok">✓</span><span>3 rows · plain HTTP · no browser</span></div>
+          <pre className="wr-tjson"><span className="wr-p">{"{"}</span>{" "}<span className="wr-k">{"\"position\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-n">{"1"}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"title\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"…\""}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"url\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"https://…\""}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"domain\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"…\""}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"snippet\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"…\""}</span>{" "}<span className="wr-p">{"}"}</span></pre>
+          <div className="wr-tnote">Every engine keeps the same row shape. Fuse several with <code>--engines duckduckgo,bing,yahoo</code>.</div>
         </div>
       </div>
     </div>
-  </div>
+  </section>
 
-  {/* Trust — what stays local, over the workflow art */}
-  <div className="wrap">
-    <div className="section">
-      <div className="split">
-        <div>
-          <div className="section-head" style={{ marginBottom: 0 }}>
-            <h2>Nothing leaves your machine.</h2>
-            <p>No account, no API key, no page data through a third party. The browser runs where you run it, with the cookies you already have.</p>
-          </div>
-          <div className="check-list">
-            <div className="check"><span className="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="m4 12 5 5L20 6" /></svg></span><div><b>No cloud in the path</b><p>Your client talks to the binary over stdio or loopback HTTP. Pages load from your IP, with your session.</p></div></div>
-            <div className="check"><span className="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="m4 12 5 5L20 6" /></svg></span><div><b>A vault, not a text file</b><p>Credentials are sealed with AES-256-GCM, TOTP seeds sit beside them, and cookies move between engines only on your disk.</p></div></div>
-            <div className="check"><span className="tick"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="m4 12 5 5L20 6" /></svg></span><div><b>Local AI included</b><p>Bundled whisper-cli for transcripts and Qwen3-VL-2B for vision. Cloud providers are optional, never required.</p></div></div>
-          </div>
+  {/* ── Honest challenge table ───────────────────────────── */}
+  <section className="wr-wrap wr-section">
+    <div className="wr-sec-head">
+      <span className="wr-kicker">05 — Honest limits</span>
+      <h2>Gate handling, with the boundary stated.</h2>
+      <p>Automatic widget interaction is not proof of success. Read <code>challenge</code> on every navigation and verify the destination content yourself.</p>
+    </div>
+    <div className="wr-table-wrap">
+      <table className="wr-table">
+        <thead>
+          <tr><th>Challenge</th><th>What webrain does</th><th>Status</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Cloudflare interstitial</td><td>Waits and reloads in the login/launch flow; navigation itself only reports the gate</td><td>best-effort</td></tr>
+          <tr><td>Cloudflare Turnstile</td><td>One native widget claim in the login flow, then token polling</td><td>best-effort</td></tr>
+          <tr><td>reCAPTCHA</td><td>Native claim in the login flow; optional paid v2 solver returns a token only</td><td>best-effort; solver optional</td></tr>
+          <tr><td>hCaptcha</td><td>Widget claim in the login flow; puzzle reading is vision-assisted</td><td>assisted, not a solver</td></tr>
+          <tr><td>Image / drag / curve</td><td>Trusted <code>drag</code>, <code>drag_path</code>, <code>hold</code> primitives plus a vision workflow; the agent decides where</td><td>caller-driven</td></tr>
+          <tr><td>2FA / approval</td><td><code>waiting_for_human:true</code>; TOTP autofill when a seed is stored</td><td>human-in-the-loop</td></tr>
+          <tr><td>Hard WAF / IP block</td><td>Detected, classified and reported — never cleared</td><td>detect-only</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p className="wr-sec-note">Details, code citations and dated evidence: <a href="/concepts/challenges">Challenges &amp; anti-bot</a> · <a href="/concepts/capabilities">Capabilities</a>.</p>
+  </section>
+
+  {/* ── Local by design ──────────────────────────────────── */}
+  <section className="wr-wrap wr-section" id="local">
+    <div className="wr-local">
+      <div>
+        <span className="wr-kicker">Local by design</span>
+        <h2>Nothing leaves your machine.</h2>
+        <p className="wr-local-lede">No account, no API key, no page data through a third party. The browser runs where you run it, with the cookies you already have.</p>
+        <div className="wr-checks">
+          <span>Pages, cookies and profiles stay on your disk</span>
+          <span>Encrypted vault and TOTP for the logins you own</span>
+          <span>No hosted API between your agent and the page</span>
+          <span>MIT licensed — zero per-page fees</span>
         </div>
-        <div className="why-visual">
-          <img src="/images/landing/local-window.webp" alt="A browser window glowing lime on a near-black background, ringed by a cyan node network" width="1024" height="1024" loading="lazy" />
+      </div>
+      <div className="wr-local-art">
+        <img src="/images/landing/local-window.webp" alt="A browser window glowing lime on a near-black background, ringed by a cyan node network" width="1024" height="1024" loading="lazy" />
+      </div>
+    </div>
+  </section>
+
+  {/* ── Chat + skills ────────────────────────────────────── */}
+  <section className="wr-wrap wr-section">
+    <div className="wr-two">
+      <div className="wr-panel">
+        <span className="wr-kicker">No client needed</span>
+        <h3><code>webrain chat</code> drives the browser itself.</h3>
+        <p>Point it at your own model key and ask in plain language. The built-in agent picks the tools, shows each call as a card, and can serve the session in a browser.</p>
+        <pre className="wr-code-body">{"{`webrain chat \"compare three listings\"`}"}</pre>
+        <a className="wr-panel-link" href="/guides/chat">Chat guide →</a>
+      </div>
+      <div className="wr-panel">
+        <span className="wr-kicker">In the repo</span>
+        <h3>Skills, recipes, and agent prompts.</h3>
+        <p>Installable skills and decision guides ship with the binary — protected sites, session strategy, extraction, challenge workflows and watch-video recipes.</p>
+        <div className="wr-chips">
+          <a href="/guides/agent-decision-guide">Agent decision guide</a>
+          <a href="/guides/auth-and-login">Auth &amp; login</a>
+          <a href="/guides/structured-extraction">Structured extraction</a>
+          <a href="/guides/watch-videos">Watch videos</a>
+          <a href="https://github.com/prokopis3/webrain/tree/main/skills/webrain">skills/webrain →</a>
         </div>
       </div>
     </div>
-  </div>
+  </section>
 
-  {/* You say / webrain does — prompt to tool dispatch */}
-  <div className="wrap">
-    <div className="section">
-      <div className="section-head">
-        <h2>Say it plainly. The model picks the tool.</h2>
-        <p>No selectors, no wrappers. The model reads the page, reads the <code>challenge</code> field, and dispatches to the right tool. These pairings come from the agent guide.</p>
+  {/* ── What shipped ─────────────────────────────────────── */}
+  <section className="wr-wrap wr-section">
+    <div className="wr-sec-head">
+      <span className="wr-kicker">What shipped</span>
+      <h2>The project is alive.</h2>
+      <p>Recent entries from the public changelog.</p>
+    </div>
+    <div className="wr-news">
+      <a className="wr-news-card" href="/changelog">
+        <span className="wr-news-tag">v0.24.3</span>
+        <b>Hold the pointer, look, then release</b>
+        <span><code>pointer_down</code> → <code>pointer_move</code> → <code>pointer_up</code> keeps the left button held across tool calls, so an agent can steer a slider or canvas drag with screenshots in between.</span>
+        <em>18 Dec 2026</em>
+      </a>
+      <a className="wr-news-card" href="/changelog">
+        <span className="wr-news-tag">v0.24.3</span>
+        <b>Google rows resolve; tool names go bare</b>
+        <span>Opaque <code>/goto</code> cards resolve in scratch tabs; MCP tool names are bare with per-tool <code>--help</code> and copyable examples.</span>
+        <em>18 Dec 2026</em>
+      </a>
+      <a className="wr-news-card" href="/benchmarks">
+        <span className="wr-news-tag">measured</span>
+        <b>Lightpanda 1.0.7 on 50 pages</b>
+        <span>Six CDP connections finished the 50-recipe run in 21.6 s and four in 22.2 s — the workload is origin-bound, so extra lanes are marginal.</span>
+        <em>7 Dec 2026</em>
+      </a>
+    </div>
+  </section>
+
+  {/* ── Real terminal proof ──────────────────────────────── */}
+  <section className="wr-wrap wr-section" id="proof-run">
+    <div className="wr-proof-split">
+      <div className="wr-term wr-proof-term">
+        <div className="wr-term-bar">
+          <span className="wr-term-dots" aria-hidden="true"><i /><i /><i /></span>
+          <span className="wr-term-title">webrain · shell</span>
+          <span className="wr-term-tag">REAL OUTPUT</span>
+        </div>
+        <div className="wr-term-body">
+          <div className="wr-tline"><span className="wr-tprompt">$</span><span className="wr-tcmd"><span className="wr-typed"><span className="wr-cmdw">{"webrain"}</span>{" "}<span className="wr-k">{"tool"}</span>{" "}<span className="wr-k">{"navigate"}</span>{" "}<span className="wr-s">{"'{\"url\":\"https://news.ycombinator.com/\"}'"}</span></span><span className="wr-caret" aria-hidden="true"></span></span></div>
+          <div className="wr-tline wr-tout"><span className="wr-tok">✓</span><span>loaded · challenge: null · 60 elements</span></div>
+          <pre className="wr-tjson"><span className="wr-p">{"{"}</span>{" "}<span className="wr-k">{"\"status\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"ok\""}</span><span className="wr-p">{","}</span>{" "}<span className="wr-k">{"\"title\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"Hacker News\""}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"challenge\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-b">{"null"}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"elements\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-p">{"["}</span>{" "}<span className="wr-tv">{"…"}</span>{" "}<span className="wr-n">{"60"}</span>{" "}<span className="wr-tv">{"items"}</span>{" "}<span className="wr-p">{"]"}</span>{" "}<span className="wr-p">{"}"}</span></pre>
+          <div className="wr-tnote">Recorded 2026-12-18 · Chrome 159 · same JSON the MCP surface returns — no model, no client.</div>
+        </div>
       </div>
-      <div className="ussay">
-        <a className="ussay-row" href="/guides/agent-decision-guide"><span className="ussay-tool">navigate</span><span className="ussay-arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span><span className="ussay-prompt">“Go to example.com, tell me what's there”</span></a>
-        <a className="ussay-row" href="/guides/agent-decision-guide"><span className="ussay-tool">observe</span><span className="ussay-arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span><span className="ussay-prompt">“What's on this page?”</span></a>
-        <a className="ussay-row" href="/guides/agent-decision-guide"><span className="ussay-tool">interact</span><span className="ussay-arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span><span className="ussay-prompt">“Click Sign in and type the email”</span></a>
-        <a className="ussay-row" href="/guides/agent-decision-guide"><span className="ussay-tool">extract</span><span className="ussay-arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span><span className="ussay-prompt">“Extract prices as JSON”</span></a>
-        <a className="ussay-row" href="/guides/agent-decision-guide"><span className="ussay-tool">crawl</span><span className="ussay-arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span><span className="ussay-prompt">“Crawl the whole docs site”</span></a>
-        <a className="ussay-row" href="/guides/agent-decision-guide"><span className="ussay-tool">batch</span><span className="ussay-arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span><span className="ussay-prompt">“Scrape these 50 URLs”</span></a>
-        <a className="ussay-row" href="/guides/agent-decision-guide"><span className="ussay-tool">watch</span><span className="ussay-arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span><span className="ussay-prompt">“Get a transcript and frames of this video”</span></a>
-        <a className="ussay-row" href="/guides/agent-decision-guide"><span className="ussay-tool">session</span><span className="ussay-arr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span><span className="ussay-prompt">“Log in and keep the session”</span></a>
+      <div className="wr-proof-copy">
+        <span className="wr-kicker">Proven on real jobs</span>
+        <h2>A real terminal, not a mock.</h2>
+        <p>Recorded on this machine: <code>webrain doctor</code> reports engines, CDP ports, vault and MCP server, then <code>webrain tool navigate</code> loads a page and returns its elements with <code>challenge: null</code>.</p>
+        <div className="wr-proof-points">
+          <div><b>Every tool from the shell</b><span>Same JSON the MCP surface returns — no model, no client.</span></div>
+          <div><b>Zero-LLM extraction</b><span>Schema, table, JSON-LD and regex modes run without a model.</span></div>
+          <div><b>Measured, with caveats</b><span>Dates, commands and full method in the benchmarks doc.</span></div>
+        </div>
+        <a className="wr-proof-link" href="/benchmarks">See the numbers and method →</a>
       </div>
     </div>
-  </div>
+  </section>
 
-  {/* Choose the layer you are missing */}
-  <div className="wrap">
-    <div className="section" id="fit">
-      <div className="section-head">
-        <h2>Where webrain fits.</h2>
-        <p>It is a runtime, not a hosted API. These tools overlap on purpose, and most projects end up using two of them.</p>
+  {/* ── Where it fits + FAQ ──────────────────────────────── */}
+  <section className="wr-wrap wr-section" id="fit">
+    <div className="wr-sec-head">
+      <span className="wr-kicker">Where it fits</span>
+      <h2>webrain vs Firecrawl, Playwright and hosted scraping APIs.</h2>
+    </div>
+    <div className="wr-compare-wrap">
+      <table className="wr-compare">
+        <thead>
+          <tr>
+            <th scope="col">Dimension</th>
+            <th scope="col" className="wr-col-us">webrain</th>
+            <th scope="col">Hosted scraping API <span>e.g. Firecrawl</span></th>
+            <th scope="col">Browser automation framework <span>e.g. Playwright</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Where it runs</th>
+            <td className="wr-col-us">On your machine, as one static Rust binary</td>
+            <td>Vendor cloud, or a self-hosted stack you operate</td>
+            <td>Your machine or CI</td>
+          </tr>
+          <tr>
+            <th scope="row">State &amp; logins</th>
+            <td className="wr-col-us">Built in: persistent profiles, encrypted vault, TOTP; session cookies stay local</td>
+            <td>Varies by plan; managed sessions and cookies where offered</td>
+            <td>You build storage and re-authentication</td>
+          </tr>
+          <tr>
+            <th scope="row">Engines</th>
+            <td className="wr-col-us">Real Chrome, Obscura, Lightpanda or any CDP endpoint — picked per task</td>
+            <td>Server-managed: you choose output, not engine</td>
+            <td>The bundled browser(s); you choose per script</td>
+          </tr>
+          <tr>
+            <th scope="row">Interface</th>
+            <td className="wr-col-us">19 intent tools over MCP (stdio or HTTP) for any client</td>
+            <td>REST / SDK, with MCP where offered</td>
+            <td>Library APIs; MCP via a wrapper</td>
+          </tr>
+          <tr>
+            <th scope="row">Extraction</th>
+            <td className="wr-col-us">Typed schema, table, JSON-LD, BM25, autoschema — zero LLM tokens</td>
+            <td>Clean Markdown / JSON from the service</td>
+            <td>Raw DOM / a11y tree; selectors and logic are yours</td>
+          </tr>
+          <tr>
+            <th scope="row">Cost model</th>
+            <td className="wr-col-us">MIT; no hosted API; 0 per-page fees; pay only for your own model</td>
+            <td>Subscription credits, or the infra and maintenance of self-hosting</td>
+            <td>Free open source; you run and scale the infrastructure</td>
+          </tr>
+          <tr>
+            <th scope="row">Best for</th>
+            <td className="wr-col-us">Agents that browse, log in, act and extract locally</td>
+            <td>Bulk, fire-and-forget crawling at managed scale</td>
+            <td>Hand-authored tests and scrapers that live in code</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p className="wr-compare-note">Category comparison, not a feature audit — hosted APIs and frameworks differ by vendor and plan. If nothing can run locally, a managed API is the right fit.</p>
+  </section>
+
+  <section className="wr-wrap wr-section">
+    <div className="wr-sec-head">
+      <span className="wr-kicker">Questions, answered plainly</span>
+      <h2>Say it plainly. The model picks the tool.</h2>
+      <p>These prompts go straight into any MCP client — no bespoke wrappers.</p>
+    </div>
+    <div className="wr-prompts">
+      <span>“scrape product prices from this store” → extract</span>
+      <span>“log in once, then extract 12 authenticated pages” → session · batch</span>
+      <span>“crawl the docs and return every API endpoint” → crawl</span>
+      <span>“watch this talk and summarize it with timestamps” → watch</span>
+    </div>
+    <div className="wr-faq">
+      <div className="wr-faq-card">
+        <h3>Do I need Node.js?</h3>
+        <p>No. The MCP server and CLI are one static Rust binary. Node 18+ is only for the upcoming <code>@webrain/cli</code> npx wrapper (not yet published); <code>webrain chat</code> uses the Copilot runtime installed with <code>webrain install copilot</code>.</p>
       </div>
-      <div className="matrix">
-        <div className="mx-row mx-head">
-          <span>If you already have</span>
-          <span>It is good at</span>
-          <span>Reach for webrain when</span>
-        </div>
-        <a className="mx-row" href="/comparisons/playwright">
-          <span>Playwright</span>
-          <span>Browser primitives inside your own code</span>
-          <span>The caller is a model, and it needs intent-level tools with typed replies instead of a driver API</span>
+      <div className="wr-faq-card">
+        <h3>Does webrain solve any CAPTCHA?</h3>
+        <p>No. It detects gates and reports <code>challenge</code>; the login/launch flow makes a best-effort native wait and one widget claim; puzzle reading is vision-assisted; 2FA is human-in-the-loop; hard WAF/IP blocks are detect-only. Always verify the destination content.</p>
+      </div>
+      <div className="wr-faq-card">
+        <h3>Which browser should my agent use?</h3>
+        <p>Real Chrome for interactive pages, challenges and screenshots; Obscura for fast batch scraping of non-challenged pages; Lightpanda for a lightweight accessibility tree; or any CDP endpoint you already run. The engine is a per-task choice.</p>
+      </div>
+      <div className="wr-faq-card">
+        <h3>Is my data uploaded anywhere?</h3>
+        <p>No hosted API sits between the agent and the page. The browser, profiles, cookies and the encrypted vault live on your machine. Model access in <code>chat</code> is your own key (BYOK).</p>
+      </div>
+      <div className="wr-faq-card">
+        <h3>What tools does the MCP server expose?</h3>
+        <p>19 intent-based tools with bare names — <code>navigate</code>, <code>observe</code>, <code>interact</code>, <code>extract</code>, <code>batch</code>, <code>crawl</code>, <code>serp</code>, <code>session</code> and more. Run <code>webrain tool</code> to list them and <code>webrain tool &lt;name&gt; --help</code> for arguments and examples.</p>
+      </div>
+      <div className="wr-faq-card">
+        <h3>Is webrain an open-source Firecrawl alternative?</h3>
+        <p>They are different shapes. Firecrawl is a hosted or self-hosted scraping API for bulk crawl and extract; webrain is a local MCP browser runtime under MIT. Choose webrain when your agent needs a persistent, logged-in browser, real Chrome interaction, selectable engines and no per-page fees — choose a hosted scraping API when you want managed, fire-and-forget crawling at scale.</p>
+      </div>
+      <div className="wr-faq-card">
+        <h3>How is webrain different from Playwright or Puppeteer?</h3>
+        <p>Playwright and Puppeteer are libraries you write code against. webrain exposes 19 intent-based tools to any MCP client, keeps profiles, vault and sessions, picks an engine per task and returns typed JSON — so an agent can act without you writing and maintaining a scraper.</p>
+      </div>
+      <div className="wr-faq-card">
+        <h3>Does webrain charge per page or need an API key?</h3>
+        <p>No. webrain is MIT-licensed and runs locally with no hosted API and zero per-page fees. <code>webrain chat</code> uses your own model key (BYOK); the MCP tools need no account and no API key.</p>
+      </div>
+      <div className="wr-faq-card">
+        <h3>Can I use webrain from the terminal without an LLM?</h3>
+        <p>Yes. <code>webrain read</code>, <code>serp</code>, <code>pdf</code>, <code>spider</code>, <code>diff</code>, <code>watch</code> and <code>webrain tool &lt;name&gt; '&lt;json&gt;'</code> run with no model, no API key and no MCP client. See the <a href="/reference/cli">CLI guide</a>.</p>
+      </div>
+      <div className="wr-faq-card">
+        <h3>Does webrain run in Docker?</h3>
+        <p>Yes. Run the published image <code>ghcr.io/prokopis3/webrain:latest</code> (linux/amd64; pin a tag such as <code>0.24.3</code>) or build from <code>docker/Dockerfile</code>. The compose file publishes HTTP MCP on host loopback only and mounts persistent volumes.</p>
+      </div>
+      <div className="wr-faq-card">
+        <h3>Which MCP clients work with webrain?</h3>
+        <p>Any client that speaks MCP over stdio or HTTP — Claude Code, Claude Desktop, Cursor, VS Code / Copilot, Codex, DeepSeek Harness, Windsurf and your own agent loop. Register <code>webrain mcp</code> or run <code>webrain mcp --http 9223</code>.</p>
+      </div>
+      <div className="wr-faq-card">
+        <h3>Is webrain a browser MCP server?</h3>
+        <p>Yes. It exposes 19 intent-based browser tools over MCP — navigate, observe, interact, extract, batch, crawl, serp, pdf, watch and more — running real Chrome or selectable engines locally, with persistent profiles and typed JSON replies. MIT licensed, with no hosted API.</p>
+      </div>
+    </div>
+  </section>
+
+  {/* ── First run, four commands ─────────────────────────── */}
+  <section className="wr-wrap wr-section" id="first-run">
+    <div className="wr-sec-head">
+      <span className="wr-kicker">First run</span>
+      <h2>Four commands to your first page.</h2>
+      <p>Install, prove the install, start the server, call a tool. Nothing to wire before the first page loads.</p>
+    </div>
+    <div className="wr-firstrun">
+      <div className="wr-step">
+        <span className="wr-step-n">01</span>
+        <h3>Install</h3>
+        <p>One binary for macOS, Linux and Windows. The installers verify checksums and put it on PATH.</p>
+        <pre className="wr-step-code"><span className="wr-c">{"# macOS / Linux"}</span><br /><span className="wr-cmdw">{"curl"}</span>{" "}<span className="wr-cmdw">{"-fsSL"}</span>{" "}<span className="wr-s">{"https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.sh"}</span>{" "}<span className="wr-p">{"|"}</span>{" "}<span className="wr-cmdw">{"bash"}</span><br /><br /><span className="wr-c">{"# Windows PowerShell"}</span><br /><span className="wr-cmdw">{"irm"}</span>{" "}<span className="wr-s">{"https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.ps1"}</span>{" "}<span className="wr-p">{"|"}</span>{" "}<span className="wr-cmdw">{"iex"}</span></pre>
+      </div>
+      <div className="wr-step">
+        <span className="wr-step-n">02</span>
+        <h3>Check it</h3>
+        <p><code>doctor</code> reports engines, CDP ports, the MCP server and the vault. Exit 0 is healthy, 2 is broken.</p>
+        <pre className="wr-step-code"><span className="wr-cmdw">{"webrain"}</span>{" "}{"doctor"}</pre>
+      </div>
+      <div className="wr-step">
+        <span className="wr-step-n">03</span>
+        <h3>Start the server</h3>
+        <p>stdio by default, or HTTP on a loopback port for networked clients. Register it in your client once.</p>
+        <pre className="wr-step-code"><span className="wr-cmdw">{"webrain"}</span>{" "}{"mcp"}{"                "}<span className="wr-c">{"# stdio for an MCP client"}</span><br /><span className="wr-cmdw">{"webrain"}</span>{" "}{"mcp"}{" "}<span className="wr-cmdw">{"--http"}</span>{" "}{"9223"}{"    "}<span className="wr-c">{"# or loopback HTTP"}</span></pre>
+      </div>
+      <div className="wr-step">
+        <span className="wr-step-n">04</span>
+        <h3>Call a tool</h3>
+        <p>No model and no client needed to see the surface: <code>webrain tool</code> lists all 19, any one runs from the shell.</p>
+        <pre className="wr-step-code"><span className="wr-cmdw">{"webrain"}</span>{" "}{"tool"}<br /><span className="wr-cmdw">{"webrain"}</span>{" "}{"tool"}{" "}{"navigate"}{" "}<span className="wr-s">{"'{\"url\":\"https://example.com\"}'"}</span></pre>
+      </div>
+    </div>
+    <p className="wr-firstrun-note">Full walkthrough with an MCP client: <a href="/quickstart">Quickstart</a> · Install options, engines and ports: <a href="/installation">Installation</a> · Terminal only? <a href="/reference/cli">CLI guide</a>.</p>
+  </section>
+
+  {/* ── CTA / install ────────────────────────────────────── */}
+  <section className="wr-wrap wr-section">
+    <div className="wr-band">
+      <img className="wr-band-mesh" src="/images/landing/mesh-loop.gif" alt="" aria-hidden="true" width="560" height="315" loading="lazy" />
+      <img className="wr-band-still" src="/images/landing/mesh-poster.webp" alt="" aria-hidden="true" width="560" height="315" loading="lazy" />
+      <span className="wr-kicker wr-kicker-center">Get started</span>
+      <h2>Give your agent its own browser in two minutes.</h2>
+      <p>Install one binary, keep your logins, and let your agent work. No selectors, no wrappers, no account.</p>
+      <div className="wr-cta wr-cta-center">
+        <a className="wr-btn wr-btn-primary" href="/quickstart">
+          Read the quickstart
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
         </a>
-        <a className="mx-row" href="/comparisons/browser-use">
-          <span>Browser Use</span>
-          <span>A Python agent framework that drives a browser</span>
-          <span>You already have the agent and want the runtime it calls, in any language</span>
-        </a>
-        <a className="mx-row" href="/comparisons/crawl4ai">
-          <span>Crawl4AI</span>
-          <span>Python crawling and LLM-friendly markdown</span>
-          <span>You want the same jobs from one binary, with interactive control when a page needs it</span>
-        </a>
-        <a className="mx-row" href="/comparisons/firecrawl">
-          <span>Firecrawl, Spider, other hosted APIs</span>
-          <span>Managed fetching at scale, per page</span>
-          <span>The session is logged in, the traffic must be yours, or per-page billing does not fit the job</span>
-        </a>
+        <a className="wr-btn wr-btn-ghost" href="/installation">Installation</a>
       </div>
-      <div className="fit-links">
-        <span>Deeper comparisons</span>
-        <a href="/comparisons/playwright">vs Playwright</a>
-        <a href="/comparisons/browser-use">vs Browser Use</a>
-        <a href="/comparisons/crawl4ai">vs Crawl4AI</a>
-        <a href="/comparisons/firecrawl">vs hosted APIs</a>
-        <a href="/comparisons/performance">Performance</a>
-        <a href="/comparisons/agent-browser">vs agent-browser</a>
-      </div>
-      <p className="proven-note">Not the right tool for a 10M-page-a-month fan-out or a managed proxy pool. That is what hosted scraping APIs are for; webrain is the layer that runs where your agent runs.</p>
-    </div>
-  </div>
-
-  {/* FAQ */}
-  <div className="wrap">
-    <div className="section">
-      <div className="section-head">
-        <h2>Questions, answered plainly.</h2>
-        <p>The objections that come up before you install.</p>
-      </div>
-      <div className="faq">
-        <div className="faq-item">
-          <h3>Do I need Node, Python, or Docker?</h3>
-          <p>No. webrain is a single Rust binary. The browsers it drives (Chrome for Testing, Obscura, Lightpanda) download on demand into a cache dir. Nothing else to install.</p>
-        </div>
-        <div className="faq-item">
-          <h3>Does it cost money or need an API key?</h3>
-          <p>No. It is open source (MIT) and local-first. Cloud keys are optional: <code>webrain chat</code> brings your own model key (or points at a keyless local server), and vision and video transcription can use cloud providers instead of the bundled local whisper and Qwen3-VL-2B models.</p>
-        </div>
-        <div className="faq-item">
-          <h3>Which AI clients does it work with?</h3>
-          <p>Any MCP client: Claude, Claude Code, Cursor, GitHub Copilot, Codex, Gemini, and more. Register it once in the client's MCP config and the model drives the browser itself. Or use no client at all: <code>webrain chat</code> runs the loop in this binary.</p>
-        </div>
-        <div className="faq-item">
-          <h3>How is this different from a scraping API?</h3>
-          <p>webrain runs on your machine and sends no page data to a third party. It gives the LLM a real browser, and for protected sites a persistent profile plus an authenticated session; whether a challenge clears depends on the site, the engine and the session, so no access is promised per domain. For static pages it skips the browser entirely and issues one HTTP GET.</p>
-        </div>
-        <div className="faq-item">
-          <h3>Does <code>webrain chat</code> read my own Copilot setup?</h3>
-          <p>No. The runtime starts in the SDK's empty client mode with its own state directory, so your own MCP servers, skills, session store, memory and telemetry stay out of the turn, and the model sees webrain's 19 tools and nothing else. Reads and tool calls run; a shell command or a file write waits for `--yes`.</p>
-        </div>
+      <div className="wr-band-cmds">
+        <code>webrain install</code>
+        <code>webrain doctor</code>
+        <code>claude mcp add webrain -- webrain mcp</code>
       </div>
     </div>
-  </div>
+  </section>
 
-  {/* First run — the four commands that matter */}
-  <div className="wrap">
-    <div className="section" id="first-run">
-      <div className="section-head">
-        <h2>First run, four commands.</h2>
-        <p>Install, prove the install, start the server, call a tool. Nothing to wire before the first page loads.</p>
-      </div>
-      <div className="quick">
-        <div className="q-step">
-          <h3>Install</h3>
-          <p>One binary for macOS, Linux and Windows. The installers verify checksums and put it on PATH.</p>
-
-```bash
-# macOS and Linux
-curl -fsSL https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.sh | bash
-
-# Windows PowerShell
-irm https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.ps1 | iex
-```
-
-        </div>
-        <div className="q-step">
-          <h3>Check it</h3>
-          <p><code>doctor</code> reports engines, CDP ports, the MCP server and the vault. Exit 0 is healthy, 2 is broken.</p>
-
-```bash
-webrain doctor
-```
-
-        </div>
-        <div className="q-step">
-          <h3>Start the server</h3>
-          <p>stdio by default, or HTTP on a loopback port for networked clients. Register it in your client's MCP config once.</p>
-
-```bash
-webrain mcp                # stdio, for an MCP client
-webrain mcp --http 8765    # or HTTP on loopback
-```
-
-        </div>
-        <div className="q-step">
-          <h3>Call a tool</h3>
-          <p>No model and no client needed to see the surface: <code>webrain tool</code> lists it, and any one runs from the shell.</p>
-
-```bash
-webrain tool
-webrain tool navigate url=https://example.com
-```
-
-        </div>
-      </div>
-      <p className="proven-note">Full walkthrough with an MCP client: <a href="/quickstart">Quickstart</a>. Engine install, ports and profiles: <a href="/installation">Installation</a>.</p>
+  {/* ── Docs map ─────────────────────────────────────────── */}
+  <section className="wr-wrap wr-section">
+    <div className="wr-sec-head">
+      <span className="wr-kicker">Documentation</span>
+      <h2>Start here. Go deep there.</h2>
     </div>
-  </div>
-
-  {/* What's new — the project is alive */}
-  <div className="wrap">
-    <div className="section section-news">
-      <div className="section-head">
-        <h2>What shipped this month.</h2>
-        <p>The changelog is public, dated, and part of these docs. Three entries from the top of it.</p>
+    <div className="wr-map">
+      <div className="wr-map-col">
+        <h3>Start here</h3>
+        <a href="/quickstart">Quickstart <span>first run in four commands</span></a>
+        <a href="/installation">Installation <span>every install path</span></a>
+        <a href="/mcp/server">MCP server <span>stdin/out &amp; HTTP</span></a>
+        <a href="/mcp/claude">Claude · Cursor · Copilot · Harness <span>client setup</span></a>
+        <a href="/guides/agent-decision-guide">Agent decision guide <span>how an agent should pick tools</span></a>
       </div>
-      <div className="news">
-        <a className="news-item" href="/changelog">
-          <span className="news-tag">v0.24.3</span>
-          <div><b>Hold the pointer, look, then release</b><p><code>pointer_down</code> → <code>pointer_move</code> → <code>pointer_up</code> keeps the left button held across tool calls, so an agent can steer a slider or canvas drag with screenshots and evaluations in between; the captcha skill uses the holder for its slider path.</p></div>
-          <span className="news-date">18 Dec 2026</span>
-        </a>
-        <a className="news-item" href="/changelog">
-          <span className="news-tag">v0.24.3</span>
-          <div><b>Google rows resolve; tool names go bare</b><p>Opaque <code>/goto</code> cards and metadata-only cites resolve in scratch tabs — pages 0/1/2 each returned 9/9 organic rows and <code>--limit 20</code> returned 20 real URLs. MCP tool names are bare with per-tool <code>--help</code> and copyable examples.</p></div>
-          <span className="news-date">18 Dec 2026</span>
-        </a>
-        <a className="news-item" href="/comparisons/performance">
-          <span className="news-tag">measured</span>
-          <div><b>Lightpanda 1.0.7 on the 50 Akis pages</b><p>Six CDP connections finished the 50-recipe run in 21.6 s and four in 22.2 s. The engine supports parallel tabs, but this heavy same-origin workload is CPU/origin-bound, so extra lanes are marginal.</p></div>
-          <span className="news-date">6 Dec 2026</span>
-        </a>
-      </div>
-      <p className="proven-note">Full history: <a href="/changelog">changelog</a> · releases on <a href="https://github.com/prokopis3/webrain/releases">GitHub</a>.</p>
-    </div>
-  </div>
-
-  {/* Support */}
-  <div className="wrap">
-    <div className="section" id="support">
-      <div className="section-head">
-        <h2>Free, MIT, one maintainer.</h2>
-        <p>There is no paid tier and no feature held back. Sponsorship pays for the four-platform CI, engine compatibility testing, and documentation.</p>
-      </div>
-      <div className="sponsor-row">
-        <a className="btn btn-primary" href="https://github.com/sponsors/prokopis3" rel="noreferrer">Sponsor on GitHub<span className="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M9 7h8v8" /></svg></span></a>
-        <a className="btn btn-ghost" href="https://ko-fi.com/prokopis" rel="noreferrer">Ko-fi<span className="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M9 7h8v8" /></svg></span></a>
-        <a className="btn btn-ghost" href="https://buymeacoffee.com/prokopis" rel="noreferrer">Buy me a coffee<span className="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M9 7h8v8" /></svg></span></a>
-        <a className="btn btn-ghost" href="https://paypal.me/deeplib" rel="noreferrer">PayPal<span className="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M9 7h8v8" /></svg></span></a>
-      </div>
-      <p className="proven-note">A star is the cheapest form of support, and it is the one that gets the project in front of other developers: <a href="https://github.com/prokopis3/webrain">github.com/prokopis3/webrain</a>.</p>
-    </div>
-  </div>
-
-  {/* CTA */}
-  <div className="wrap">
-    <div className="section" style={{ paddingTop: '1rem' }}>
-      <div className="cta-band">
-        <div className="cta-stream" aria-hidden="true" />
-        <div className="cta-mesh" aria-hidden="true">
-          <img className="cta-mesh-gif" src="/images/landing/mesh-loop.gif" alt="Animated mesh backdrop" width="560" height="315" loading="lazy" />
-          <img className="cta-mesh-still" src="/images/landing/mesh-poster.webp" alt="Mesh backdrop" width="560" height="315" loading="lazy" />
-        </div>
-        <h2>Give your agent a browser in five minutes.</h2>
-        <p>Install the binary, start the MCP server, ask your LLM to scrape. No selectors, no wrappers, no account.</p>
-        <div className="cta-row">
-          <a className="btn btn-primary" href="/quickstart">Get started<span className="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg></span></a>
-          <a className="btn btn-ghost" href="/comparisons/performance">Read the benchmark<span className="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M9 7h8v8" /></svg></span></a>
-        </div>
+      <div className="wr-map-col">
+        <h3>Go deeper</h3>
+        <a href="/reference/tools">Tools reference <span>all 19 tools, verbatim</span></a>
+        <a href="/concepts/capabilities">Capabilities &amp; limits <span>what is implemented vs best-effort</span></a>
+        <a href="/concepts/architecture">Architecture <span>crates, runtime flow, engines</span></a>
+        <a href="/benchmarks">Benchmarks <span>dated method and numbers</span></a>
+        <a href="/comparisons/playwright">Comparisons <span>Playwright · Browser Use · Crawl4AI</span></a>
       </div>
     </div>
-  </div>
+    <p className="wr-sec-note">For agents: <a href="/llms.txt">llms.txt</a> · <a href="/index.md">index.md</a> · <a href="/changelog">changelog</a>.</p>
+  </section>
 
-  {/* Footer */}
-  <div className="wrap">
-    <div className="foot">
-      <span>webrain</span>
-      <div className="links">
-        <a href="/overview">Docs</a>
-        <a href="/reference/tools">Tools</a>
-        <a href="/guides/agent-decision-guide">Agent Guide</a>
-        <a href="/comparisons/performance">Performance</a>
-        <a href="/changelog">Changelog</a>
-        <a href="/llms.txt">llms.txt</a>
-        <a href="/index.md">Markdown</a>
-        <a href="https://github.com/prokopis3/webrain">GitHub</a>
-      </div>
-      <div className="legal">© 2026 webrain · Open source (MIT). MCP server for browser automation and web scraping</div>
+  <footer className="wr-wrap wr-foot">
+    <span className="wr-foot-brand">webrain</span>
+    <div className="wr-foot-links">
+      <a href="/overview">Docs</a>
+      <a href="/reference/tools">Tools</a>
+      <a href="/benchmarks">Benchmarks</a>
+      <a href="/changelog">Changelog</a>
+      <a href="https://github.com/prokopis3/webrain">GitHub</a>
     </div>
-  </div>
-
-  {/* anime.js motion layer — scroll reveals (reduced-motion aware); hero streams via CSS */}
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/animejs/3.2.1/anime.min.js" defer />
-  {/* Mintlify's hosted build does NOT serve raw /styles/*.js, so load via jsDelivr (same pattern as logo-nav.js), pinned to a commit so a mid-edit main never ships to the page */}
-  <script src="https://cdn.jsdelivr.net/gh/prokopis3/webrain@2599cf3abc38f27030503012a09e6b7ce034066e/docs/styles/landing-anim.js" defer />
+    <div className="wr-foot-legal">© 2026 webrain · Open source (MIT) · MCP server for browser automation and web scraping</div>
+  </footer>
 </div>
