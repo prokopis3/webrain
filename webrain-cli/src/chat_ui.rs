@@ -26,6 +26,7 @@ use sha2::{Digest, Sha256};
 include!(concat!(env!("OUT_DIR"), "/chat_ui_manifest.rs"));
 
 /// The four files, verified and ready to serve.
+#[cfg(feature = "chat")]
 pub struct Ui {
     pub html: String,
     pub css: String,
@@ -85,6 +86,7 @@ pub(crate) fn installed() -> bool {
         .any(|dir| MANIFEST.iter().all(|(name, ..)| dir.join(name).is_file()))
 }
 
+#[cfg(feature = "chat")]
 fn candidates() -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Some(p) = std::env::var_os("WEBRAIN_CHAT_UI") {
@@ -107,6 +109,7 @@ fn candidates() -> Vec<PathBuf> {
 }
 
 /// Load the UI, or say exactly what is wrong and how to fix it.
+#[cfg(feature = "chat")]
 pub fn load() -> Result<Ui, String> {
     let mut tried: Vec<String> = Vec::new();
     for dir in candidates() {

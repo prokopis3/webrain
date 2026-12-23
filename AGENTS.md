@@ -49,12 +49,28 @@ installed on any system and driven by **any LLM** (Copilot, Claude Code, Codex,
 Cursor, …). Follow `docs/guides/agent-decision-guide.mdx` — or just call the
 `guide` MCP tool — before browser tasks.
 
+### Surface truth (keep docs aligned)
+
+- **MCP:** 19 tools with **bare names** (`navigate`, `observe`, `interact`, `extract`,
+  `scrape`, `batch`, `crawl`, `serp`, `pdf`, `watch`, `session`, …). Legacy
+  `webrain_*` spellings are accepted aliases only; never use them in new docs or examples.
+- **CLI without an LLM:** `webrain read`, `pdf`, `serp`, `spider`, `diff`, `watch`,
+  `screenshot` and `webrain tool <name> '<json>'` need no model, API key or MCP client.
+  Usage forms: JSON argv, `--url`, `@file.json`, `--raw`; exit 0 ok / 1 tool error /
+  2 bad invocation. Source of truth: `docs/reference/cli.mdx`.
+- **Docker:** published as `ghcr.io/prokopis3/webrain:latest` + version tags (linux/amd64);
+  local `docker build -f docker/Dockerfile -t webrain .`; compose file owns loopback HTTP
+  (`WEBRAIN_HTTP_ADDR`, `WEBRAIN_ALLOW_UNAUTHENTICATED`) and persistent volumes.
+- **Docs/landing changes:** run `cd docs && mintlify validate` before committing. Landing
+  custom markup is sanitizer-limited (no canvas/circle/line/script); code text that must keep
+  straight quotes or avoid auto-links goes through JSX expressions, not raw MDX text.
+
 ### Browser selection (set `CDP_URL`)
 | Need | Browser |
 |---|---|
 | Material / interactive SPA (Google Flights, dropdowns, calendars) — **never obscura/lightpanda** | real Chrome via `cdp_urls:["http://127.0.0.1:9222"]` |
 | Protected / authenticated / Cloudflare / CAPTCHA / Turnstile challenges, real screenshots, rendering | **real Chrome + persistent profile + session** (`webrain launch` / `webrain login`) |
-| **`serp` google/brave, or an interactive CAPTCHA/Turnstile to solve** | **the ephemeral ("guest") Chrome** — `--incognito` since 2026-11-07; `--guest` cannot open a tab (`-32000 "Failed to open new tab - no browser is open"`, Chrome 151 + 156). A *purpose tool* with exactly two callers: `serp` and the CAPTCHA solve. Its profile (`serp/<profile>`, persisted unless `--fresh`) carries the clearance to the next call |
+| **`serp` google/brave, or an interactive CAPTCHA/Turnstile to solve** | **the per-endpoint SERP Chrome** — attaches to `CDP_URL` (default 9222) when one is live; otherwise launches normal Chrome on that loopback port with a normal per-endpoint profile (`serp/google`, `serp/google-<port>`, or a fresh profile with `--fresh`) that carries the clearance to the next call. One-shots (`brave`, engine sets) close it; single-engine `google` keeps it warm |
 | Fast scraping of non-challenged JS pages | obscura (docker, `--stealth`) — v0.2.7+ mounts data-driven SPAs natively (v0.2.6/0.2.7 fixed the HTML interface prototypes); v0.2.5 and older cannot. Batch = one tab per CDP **connection**, K≈4 (§ Obscura batch) |
 | **Moli** — a Rust headless browser you already run (`moli serve`) | `CDP_URL=http://127.0.0.1:<port>`; `--lazy` (or experimental `--realtime`) for pixels/coordinates/screenshots/PDF, `--resource` for images/media | DOM, text, a11y, parallel tabs and file inputs work on the default mock layout; **screenshots and PDF work in `--lazy` and in `--realtime`** — the explicit layout error belongs to the default `--mock` mode, not to the tool. External endpoint only — no `webrain install`/managed launch. `moli serve` defaults to Chrome's debug port 9222, so pass `-p`. |
 | Lightweight / minimal, want real a11y | lightpanda — real AX tree; v1.0.6+ paints screenshots from its layout engine, v1.0.7+ supports parallel tabs; older builds returned a text-only placeholder and were single-target |

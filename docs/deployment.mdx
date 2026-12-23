@@ -1,6 +1,7 @@
 ---
 title: Deployment
 description: Docker, CI/CD, and releases — ship webrain as a single static binary or container, with GitHub Actions builds, semantic versioning, and auto-upgrade.
+keywords: ["webrain Docker","docker compose MCP server","ghcr.io webrain","deploy MCP server"]
 ---
 
 # Deployment
@@ -10,12 +11,26 @@ dependencies beyond the browser engines it manages itself.
 
 ## Docker
 
-A multi-arch `docker/Dockerfile` is provided, plus `docker/docker-compose.yml`
-for the full stack. Build and run:
+A published image lives at **`ghcr.io/prokopis3/webrain`** — `latest` plus bare
+version tags such as `0.24.3` — published by the Engine image workflow after each
+successful release (linux/amd64; the Dockerfile can also be built for other platforms).
+Docker pulls it automatically on first run:
 
 ```bash
+# Published GHCR image — latest, or pin a release tag
+docker run --rm -it ghcr.io/prokopis3/webrain:latest mcp
+docker run --rm -it ghcr.io/prokopis3/webrain:0.24.3 mcp
+
+# Or build from source at the repo root and use that local tag
 docker build -f docker/Dockerfile -t webrain .
-docker run --rm -it webrain mcp --http 9223
+docker run --rm -it webrain mcp
+```
+
+For HTTP MCP with persistent volumes, the compose file sets the required bind and
+loopback-only port for you:
+
+```bash
+docker compose -f docker/docker-compose.yml up -d
 ```
 
 On Windows/macOS, run engines via Docker Desktop.

@@ -34,7 +34,7 @@ from `webrain-core/src/backends/cdp.rs` — not from memory.
 | Diff two pages | `diff` (snapshot-level) | `webrain diff <a> <b>` — whitespace-normalised text, no browser, exit 1 on change | equivalent |
 | Repeat screenshots cheaply | `screenshot --if-changed`, `--threshold` | none — every capture returns an image | **gap** (token cost) |
 | Stay on one domain | `--allowed-domains` | none; `crawl` has same-domain for its own frontier | **gap** (safety) |
-| A11y tree with element refs | `snapshot` | `observe{what:a11y}` / `webrain_snapshot` | equivalent |
+| A11y tree with element refs | `snapshot` | `observe{what:a11y}` | equivalent |
 | Batch many URLs | `batch` (sequential commands in one call) | `batch` — concurrency, one URL per tab, per-URL `cdp_urls` | ours is built for this |
 | Extraction | `get text/html/attr/count`, `eval` | JSON / regex / JSON-LD / table / autoschema / BM25 — **zero LLM** | ours does more |
 | Engines | chrome, lightpanda, obscura, plus any external CDP server | chrome, lightpanda, obscura, plus a no-browser HTTP tier | equivalent |

@@ -146,6 +146,17 @@ impl Default for SerpOpts {
 /// page, zero `serp-item` nodes), so it is tried last and reported skipped.
 const HTTP_ENGINES: [&str; 6] = ["bing", "duckduckgo", "google", "yahoo", "baidu", "yandex"];
 
+/// Every concrete SERP engine, in default discovery order for an `all` set.
+pub const ALL_ENGINES: [&str; 7] = [
+    "duckduckgo",
+    "bing",
+    "google",
+    "brave",
+    "yahoo",
+    "baidu",
+    "yandex",
+];
+
 /// `auto`'s no-browser engines, in merge-preference order. duckduckgo is the
 /// most reliable plain-HTML SERP; bing is GeoIP-fragile and can serve unrelated
 /// junk on flagged IPs, so it merges second (after relevance filtering).
@@ -3399,6 +3410,38 @@ fn is_browser_engine(engine: &str, brave_key: bool) -> bool {
     }
 }
 
+/// Normalize an `engines` list: trim/lowercase, drop blanks, dedupe in caller
+/// order, and expand `all` to every concrete engine. Shared by CLI, MCP and the
+/// core set-search path so the three cannot disagree about what `all` means.
+pub fn normalize_engine_set(engines: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for e in engines {
+        let e = e.trim().to_ascii_lowercase();
+        if e.is_empty() {
+            continue;
+        }
+        let expanded: Vec<String> = if e == "all" {
+            ALL_ENGINES.iter().map(|s| (*s).to_string()).collect()
+        } else {
+            vec![e]
+        };
+        for item in expanded {
+            if !out.contains(&item) {
+                out.push(item);
+            }
+        }
+    }
+    out
+}
+
+/// Does this engine set contain a browser-bound engine right now?
+pub fn engine_set_needs_browser(engines: &[String]) -> bool {
+    let brave_key = brave_api_ready();
+    normalize_engine_set(engines)
+        .iter()
+        .any(|e| is_browser_engine(e, brave_key))
+}
+
 /// One query across an explicit SET of engines, at the same time, fused with RRF.
 ///
 /// `auto` is a fixed ladder (its HTTP pair, then top-ups, then a browser join);
@@ -3421,14 +3464,9 @@ pub async fn serp_search_set<B: BrowserBackend>(
     let mut skipped: Vec<String> = Vec::new();
     let mut ranked: Vec<(String, Vec<SerpResult>)> = Vec::new();
 
-    // Caller order, no duplicates — it is also the reporting order.
-    let mut wanted: Vec<String> = Vec::new();
-    for e in engines {
-        let e = e.trim().to_ascii_lowercase();
-        if !e.is_empty() && !wanted.contains(&e) {
-            wanted.push(e);
-        }
-    }
+    // Caller order, no duplicates — it is also the reporting order. `all`
+    // expands here so CLI and MCP callers get the same set.
+    let wanted = normalize_engine_set(engines);
     let (http_engines, browser_engines): (Vec<String>, Vec<String>) =
         wanted.into_iter().partition(|e| !browser_engine(e));
 
@@ -4640,6 +4678,23 @@ mod tests {
         assert_eq!(AUTO_FILL_ENGINES, ["baidu", "yandex", "yahoo"]);
         assert_eq!(browser_pages("yahoo", 30), 3);
         assert_eq!(browser_pages("baidu", 30), 3);
+    }
+
+    #[test]
+    fn all_engine_selector_expands_dedupes_and_marks_browser_need() {
+        let all = normalize_engine_set(&["ALL".to_string(), "google".to_string(), String::new()]);
+        let expected: Vec<String> = ALL_ENGINES.iter().map(|s| (*s).to_string()).collect();
+        assert_eq!(all, expected);
+        assert_eq!(
+            normalize_engine_set(&["yahoo".to_string(), "yahoo".to_string(), "bing".to_string()]),
+            vec!["yahoo".to_string(), "bing".to_string()]
+        );
+        assert!(engine_set_needs_browser(&["all".to_string()]));
+        assert!(!engine_set_needs_browser(&[
+            "duckduckgo".to_string(),
+            "bing".to_string(),
+            "yahoo".to_string()
+        ]));
     }
 
     /// The browser loop walks `page in opts.page..opts.page + max_pages` and

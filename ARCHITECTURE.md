@@ -55,8 +55,15 @@ small `match`-based subcommand router.
 
 ## CLI and chat
 
-`webrain-cli/src/main.rs` routes CLI subcommands. With the `chat` feature, the chat
-runtime is split across:
+`webrain-cli/src/main.rs` routes CLI subcommands. The CLI is a first-class surface beside MCP:
+one-verb commands (`read`, `pdf`, `serp`, `spider`, `diff`, `watch`, `screenshot`,
+`launch`/`login`/`cookies`/`vault`) plus `webrain tool <name> '<json>'`, which delegates to the
+same dispatcher as the MCP server. None of them needs a model or an MCP client — see
+`docs/reference/cli.mdx`. Container builds use `docker/Dockerfile`; the published image is
+`ghcr.io/prokopis3/webrain` (`latest`, version tags; linux/amd64) with `docker/docker-compose.yml`
+for loopback HTTP + persistent volumes.
+
+With the `chat` feature, the chat runtime is split across:
 
 | File | Responsibility |
 |---|---|
@@ -74,12 +81,12 @@ Svelte front end. The chat runtime is optional: static/musl builds can omit it.
 ## MCP tool surface
 
 `list_tools()` in `webrain-mcp/src/tools.rs` is the source of truth. There are
-**19 `webrain_*` tools** today:
+**19 bare-named tools** today (legacy `webrain_*` names remain accepted aliases at dispatch):
 
 | Group | Tools |
 |---|---|
 | Guidance / state | `guide`, `stats` |
-| Navigate & read | `navigate`, `observe`, `network`, `webrain_eval`, `eval_in_frame` |
+| Navigate & read | `navigate`, `observe`, `network`, `eval`, `eval_in_frame` |
 | Interact | `interact` |
 | Extract (zero-LLM) | `extract`, `scrape`, `pdf`, `download` |
 | Scale out | `batch`, `crawl` |
@@ -87,7 +94,7 @@ Svelte front end. The chat runtime is optional: static/musl builds can omit it.
 | Media / vision | `vision`, `watch` |
 | State / identity | `session` |
 
-`call_tool` is one dispatcher; `map_surface` folds legacy one-action names onto the
+`webrain tool <name>` calls the same dispatcher from the shell with the tool's own JSON args/reply (`--help` per tool, `--url`, `@file.json`, `--raw`; exit 0/1/2). `call_tool` is one dispatcher; `map_surface` folds legacy one-action names onto the
 consolidated arms, so old callers keep working without duplicated logic. A
 capability folded into a selector is not a separate entry: an agent reaches it as
 `observe(what=a11y)`, `crawl(mode=spider)`, `extract(mode=schema)` or

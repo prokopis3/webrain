@@ -1,0 +1,118 @@
+# Intended location: .github/workflows/publish-npm.yml
+# It ships here because the automation token used for this PR lacks the GitHub
+# `workflow` scope, which blocks creating or updating anything under `.github/`.
+# Move this file to .github/workflows/publish-npm.yml with a token that has it.
+# ============================================================================
+# Publish @webrain/cli to the npm registry.
+# ============================================================================
+# The package is a zero-dependency downloader shim: `npm publish` is the whole
+# build, so there is no `npm ci` and no build step.
+#
+# Manual on purpose. A tag trigger would race `release.yml`, which uploads the
+# binaries for that same tag; npm must not announce a version whose release
+# assets are still building. Run this after the release job finishes.
+#
+# Required repository secret: NPM_TOKEN — an npm automation token allowed to
+# publish in the @webrain scope. Provenance needs the public repository and the
+# id-token permission below.
+# ============================================================================
+
+name: Publish @webrain/cli
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: publish-npm-cli
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write # npm provenance
+
+jobs:
+  publish:
+    name: Validate and publish @webrain/cli
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      - name: Validate the shim and its manifest
+        working-directory: integrations/npm/webrain-cli
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check bin/webrain.js
+          node -e '
+            const pkg = require("./package.json");
+            const fail = (message) => { console.error(message); process.exit(1); };
+            if (pkg.name !== "@webrain/cli") fail(`unexpected package name: ${pkg.name}`);
+            if (pkg.bin?.webrain !== "bin/webrain.js") fail("bin.webrain must point at bin/webrain.js");
+            if (pkg.engines?.node !== ">=18") fail("engines.node must stay >=18");
+            if (pkg.dependencies || pkg.optionalDependencies || pkg.peerDependencies) fail("runtime dependencies are not allowed");
+            if (pkg.scripts?.postinstall || pkg.scripts?.install || pkg.scripts?.preinstall) fail("install scripts are not allowed");
+            if (pkg.publishConfig?.access !== "public") fail("publishConfig.access must be public");
+            console.log(`validated ${pkg.name}@${pkg.version}`);
+          '
+
+      - name: Keep the npm version in sync with Cargo.toml
+        shell: bash
+        run: |
+          set -euo pipefail
+          CARGO_VERSION="$(node -e '
+            const text = require("node:fs").readFileSync("Cargo.toml", "utf8");
+            const match = text.match(/\[workspace\.package\][\s\S]*?^version = "([^"]+)"/m);
+            if (!match) { console.error("no [workspace.package] version in Cargo.toml"); process.exit(1); }
+            console.log(match[1]);
+          ')"
+          PKG_VERSION="$(node -p 'require("./integrations/npm/webrain-cli/package.json").version')"
+          if [[ "$CARGO_VERSION" != "$PKG_VERSION" ]]; then
+            echo "::error::integrations/npm/webrain-cli/package.json is $PKG_VERSION but Cargo.toml is $CARGO_VERSION; bump both."
+            exit 1
+          fi
+          echo "version=$PKG_VERSION" >> "$GITHUB_OUTPUT"
+        id: version
+
+      - name: Check the npm token
+        shell: bash
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${NODE_AUTH_TOKEN:-}" ]]; then
+            echo "::error::NPM_TOKEN is not set; add a token that can publish @webrain/cli, then re-run."
+            exit 1
+          fi
+
+      - name: Check the registry
+        id: registry
+        working-directory: integrations/npm/webrain-cli
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          if npm view "@webrain/cli@$VERSION" version >/dev/null 2>&1; then
+            echo "::notice::@webrain/cli@$VERSION is already published; nothing to do."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish to the npm registry
+        if: steps.registry.outputs.publish == 'true'
+        working-directory: integrations/npm/webrain-cli
+        shell: bash
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          npm publish --access public --provenance
+          echo "published @webrain/cli@$VERSION"
