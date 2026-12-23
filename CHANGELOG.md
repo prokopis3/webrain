@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed — docs & landing (PR #194)
 
-- **Landing recorded-run tabs show real logs** — each hero tab (Hacker News, GitHub Trending, Wikipedia, Reddit) now splits into a left `stdout.log` pane with the actual captured output and a right command + typed JSON pane; fixed the shell caret to travel with typed reveal and restored the “Input in. Typed JSON out.” cards hidden by the hero `.wr-run` display rule.
+- **Landing recorded-run tabs show real logs** — tabs stay in the right-side hero terminal (two-column hero restored); each hero tab (Hacker News, GitHub Trending, Wikipedia, Reddit) splits into a left `stdout.log` pane with the actual captured output and a right command + typed JSON pane; fixed the shell caret to travel with typed reveal and restored the “Input in. Typed JSON out.” cards hidden by the hero `.wr-run` display rule.
 - **Landing “Works with your agent” strip expanded** — added Zed, Codex, Qwen Code, Kimi, OpenCode and Cline logos alongside Claude, Cursor, Copilot, Gemini, Windsurf and DeepSeek; FAQ client list updated.
 - **README captcha video now plays inline** — replaced the poster image link with the uploaded GitHub user attachment (`https://github.com/user-attachments/assets/dd0caca3-a6b6-4526-9def-1ef1fedd30cd`), which GitHub renders as a native video player; the repository MP4 stays as a fallback download. Poster image removed from the README.
 - **README rebuilt as a landing page** — a local browser your agent can keep; install paths,

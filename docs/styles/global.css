@@ -839,3 +839,15 @@
 /* cursor follow-up */
 .wr-page .wr-frame .wr-typed { max-width: 0; animation-fill-mode: both; }
 .wr-page .wr-frame .wr-caret { visibility: hidden; }
+
+/* restore hero two-column: tabs right, logs left within each tab */
+@media (min-width: 1025px) {
+  .wr-page .wr-hero { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: clamp(24px, 2.6vw, 40px); align-items: center; }
+  .wr-page .wr-hero-copy { max-width: none; }
+  .wr-page .wr-hero-visual { max-width: none; }
+  .wr-page .wr-hero h1 { font-size: clamp(2.35rem, 4.2vw, 3.75rem); }
+}
+.wr-page .wr-runs .wr-run.is-on .wr-run-split { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); }
+.wr-page .wr-run-log pre { font-size: 8.1px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 12px; }
+.wr-page .wr-run-log-head { padding: 7px 12px; font-size: 8px; }
+.wr-page .wr-run-split .wr-term-body { font-size: 9.7px; padding: 11px 12px 14px; min-height: 352px; }
