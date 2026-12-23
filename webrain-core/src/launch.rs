@@ -211,11 +211,19 @@ fn spawn_and_wait(
     // Detach stdio: a warm browser/engine outlives this process, and an
     // inherited stdout/stderr pipe keeps a piped caller (`| jq`, Node spawn,
     // CI capture) waiting for EOF long after webrain itself exits.
-    let child = std::process::Command::new(bin)
+    let mut command = std::process::Command::new(bin);
+    command
         .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    // Obscura's 30s Page.navigate deadline is shorter than a heavy JS page can
+    // take under a fresh local profile; match the browser-read 60s cap unless
+    // the operator set an explicit budget.
+    if name == "obscura" && std::env::var_os("OBSCURA_NAV_TIMEOUT_MS").is_none() {
+        command.env("OBSCURA_NAV_TIMEOUT_MS", "60000");
+    }
+    let child = command
         .spawn()
         .with_context(|| format!("failed to spawn {name} at {}", bin.display()))?;
     let mut launched = Launched {
