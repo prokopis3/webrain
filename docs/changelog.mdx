@@ -38,6 +38,12 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Added
 
+- **One-shot all-engine SERP sets.** `webrain serp --engine all` / `--engines all`
+  (and MCP `engine: "all"` / `engines: ["all"]`) expands to every concrete engine
+  (`duckduckgo`, `bing`, `google`, `brave`, `yahoo`, `baidu`, `yandex`) in one
+  RRF-fused reply. The CLI launches one Chrome when a browser-bound engine is in
+  the set and closes it after the search; single-engine `google` keeps its warm
+  session.
 - **Rust wreq Chrome-145 HTTP/2 fallback for browserless HTTPS fetches.** `ureq`
   still handles the fast pooled path first; when a WAF gates it (Cloudflare,
   Baidu BIOC, Yandex SmartCaptcha), times out, or returns a transport/non-2xx
@@ -49,6 +55,27 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Fixed
 
+- **SERP multi-Chrome routing — reuse the live `CDP_URL` browser, never launch a
+  second Chrome onto a busy port.** `webrain serp --engine google` (and browser
+  sets/brave) attaches to the live endpoint selected by `CDP_URL` (default
+  `http://127.0.0.1:9222`); if none is live it launches on that loopback port
+  with a per-endpoint profile (`google`, `google-<port>`), so several Chrome
+  CDPs stay isolated. A default 9222 occupied by a non-CDP listener falls back to
+  a free 9230+ port instead of failing with "port already has a CDP endpoint";
+  an explicit busy `CDP_URL` reports the attach error. The launch no longer uses
+  `--incognito`: inside an incognito Chrome, `Target.createTarget` created tabs
+  in the default context and opened a second real Chrome window. One-shot
+  `brave`/sets hold and kill their launched Chrome; `--http` never connects a
+  browser at all. Concurrent MCP sessions serialize cold launches through one
+  process-wide lock, and a Chrome launch that hands off to an existing
+  same-profile instance now adopts that instance's CDP endpoint instead of
+  failing. Verified live: four concurrent CLI agents on one warm Chrome (all 5
+  rows, 8.4 s wall, tabs back to baseline), four concurrent MCP sessions on one
+  server (5.1 s wall), three concurrent MCP sessions cold-starting one endpoint
+  (all 3 rows, one Chrome, one page), one 9222 Chrome across repeated Google runs,
+  `CDP_URL=http://127.0.0.1:9455` launching/attaching its own profile,
+  `--engines google,brave,yahoo` returning 10/10/10 rows, and `--engines all`
+  returning 10 rows from five contributing engines in one command.
 - **Browserless `webrain_batch` (`scrape`/`read`) and `webrain_search` work
   without CDP** from both MCP and `webrain tool`; they no longer demand a
   browser connection before reaching the HTTP engines.
