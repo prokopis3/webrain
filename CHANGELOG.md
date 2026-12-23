@@ -93,6 +93,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   navigation** (was the 30s CDP/Obscura default unless explicitly overridden),
   so slow JS-heavy pages rendered by lightweight engines can finish instead of
   timing out.
+- **Dependency refresh: `sysinfo` 0.40.5.** Memory probes now handle the
+  fallible `System::new()` constructor and report unknown (`0` MB) instead of
+  panicking; the `soak` example and tab-budget callers remain coherent.
 
 ## [0.24.3] - 2026-12-18
 
