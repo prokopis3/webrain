@@ -1,9 +1,8 @@
 ---
 title: Architecture
-description: The crate map and the runtime path — one binary, three crates, one CDP backend.
+description: "The webrain crate map and runtime path: one Rust binary, three crates, one CDP backend and how MCP tools reach real Chrome, Obscura or Lightpanda."
+keywords: ["webrain architecture","Rust MCP server architecture","CDP browser backend","scraping runtime","MCP tool dispatch"]
 ---
-
-# Architecture
 
 One binary is a CLI, an MCP stdio server and an MCP HTTP server. The workspace is
 three Cargo members, edition 2024. There is **no intent detection in the code**

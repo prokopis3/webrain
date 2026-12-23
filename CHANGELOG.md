@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — SEO
+
+- **Full Mintlify SEO pass** — global `seo.metatags` OG/Twitter cover on `docs.webrayn.dev` (replaces 38 auto-OG URLs on `webrain.mintlify.site`); removed 37 duplicate body H1s and aligned five title/H1 pairs; rewrote 20 meta descriptions into the 70–160 character range; added keywords to 31 pages; added `SoftwareApplication` + `FAQPage` structured data to the homepage.
+
 ### Changed — docs & landing (PR #194)
 
 - **README captcha video now plays inline** — replaced the poster image link with the uploaded GitHub user attachment (`https://github.com/user-attachments/assets/dd0caca3-a6b6-4526-9def-1ef1fedd30cd`), which GitHub renders as a native video player; the repository MP4 stays as a fallback download. Poster image removed from the README.

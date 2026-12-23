@@ -18,6 +18,71 @@ keywords:
   - Docker MCP server
 og:image: https://docs.webrayn.dev/images/landing/og-cover.png
 twitter:image: https://docs.webrayn.dev/images/landing/og-cover.png
+structuredData:
+  - "@type": SoftwareApplication
+    name: webrain
+    applicationCategory: DeveloperApplication
+    operatingSystem: "Linux, macOS, Windows, Docker"
+    url: https://docs.webrayn.dev
+    codeRepository: https://github.com/prokopis3/webrain
+    license: https://opensource.org/licenses/MIT
+    description: "A local browser your agent can keep — open-source Rust MCP server for browser automation and web scraping."
+    offers:
+      "@type": Offer
+      price: "0"
+      priceCurrency: USD
+  - "@type": FAQPage
+    mainEntity:
+      - "@type": Question
+        name: "Do I need Node.js?"
+        acceptedAnswer:
+          "@type": Answer
+          text: "No. The MCP server and CLI are one static Rust binary. Node 18+ is only for the upcoming @webrain/cli npx wrapper (not yet published); webrain chat uses the Copilot runtime installed with webrain install copilot."
+      - "@type": Question
+        name: "Does webrain solve any CAPTCHA?"
+        acceptedAnswer:
+          "@type": Answer
+          text: "No. It detects gates and reports challenge; the login/launch flow makes a best-effort native wait and one widget claim; puzzle reading is vision-assisted; 2FA is human-in-the-loop; hard WAF/IP blocks are detect-only. Always verify the destination content."
+      - "@type": Question
+        name: "Which browser should my agent use?"
+        acceptedAnswer:
+          "@type": Answer
+          text: "Real Chrome for interactive pages, challenges and screenshots; Obscura for fast batch scraping of non-challenged pages; Lightpanda for a lightweight accessibility tree; or any CDP endpoint you already run. The engine is a per-task choice."
+      - "@type": Question
+        name: "Is my data uploaded anywhere?"
+        acceptedAnswer:
+          "@type": Answer
+          text: "No hosted API sits between the agent and the page. The browser, profiles, cookies and the encrypted vault live on your machine. Model access in chat is your own key (BYOK)."
+      - "@type": Question
+        name: "What tools does the MCP server expose?"
+        acceptedAnswer:
+          "@type": Answer
+          text: "19 intent-based tools with bare names — navigate, observe, interact, extract, batch, crawl, serp, session and more. Run webrain tool to list them and webrain tool <name> --help for arguments and examples."
+      - "@type": Question
+        name: "Is webrain an open-source Firecrawl alternative?"
+        acceptedAnswer:
+          "@type": Answer
+          text: "They are different shapes. Firecrawl is a hosted or self-hosted scraping API for bulk crawl and extract; webrain is a local MCP browser runtime under MIT. Choose webrain when your agent needs a persistent, logged-in browser, real Chrome interaction, selectable engines and no per-page fees — choose a hosted scraping API when you want managed, fire-and-forget crawling at scale."
+      - "@type": Question
+        name: "How is webrain different from Playwright or Puppeteer?"
+        acceptedAnswer:
+          "@type": Answer
+          text: "Playwright and Puppeteer are libraries you write code against. webrain exposes 19 intent-based tools to any MCP client, keeps profiles, vault and sessions, picks an engine per task and returns typed JSON — so an agent can act without you writing and maintaining a scraper."
+      - "@type": Question
+        name: "Does webrain charge per page or need an API key?"
+        acceptedAnswer:
+          "@type": Answer
+          text: "No. webrain is MIT-licensed and runs locally with no hosted API and zero per-page fees. webrain chat uses your own model key (BYOK); the MCP tools need no account and no API key."
+      - "@type": Question
+        name: "Can I use webrain from the terminal without an LLM?"
+        acceptedAnswer:
+          "@type": Answer
+          text: "Yes. webrain read, serp, pdf, spider, diff, watch and webrain tool <name> '<json>' run with no model, no API key and no MCP client. See the CLI guide."
+      - "@type": Question
+        name: "Does webrain run in Docker?"
+        acceptedAnswer:
+          "@type": Answer
+          text: "Yes. Run the published image ghcr.io/prokopis3/webrain:latest (linux/amd64; pin a tag such as 0.24.3) or build from docker/Dockerfile. The compose file publishes HTTP MCP on host loopback only and mounts persistent volumes."
 ---
 ---
 

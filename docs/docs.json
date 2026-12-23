@@ -134,5 +134,18 @@
     "socials": {
       "github": "https://github.com/prokopis3/webrain"
     }
+  },
+  "seo": {
+    "metatags": {
+      "og:image": "https://docs.webrayn.dev/images/landing/og-cover.png",
+      "og:image:width": "1200",
+      "og:image:height": "630",
+      "og:image:alt": "webrain — a local browser your agent can keep",
+      "twitter:card": "summary_large_image",
+      "twitter:image": "https://docs.webrayn.dev/images/landing/og-cover.png",
+      "twitter:image:width": "1200",
+      "twitter:image:height": "630",
+      "twitter:image:alt": "webrain — a local browser your agent can keep"
+    }
   }
 }
