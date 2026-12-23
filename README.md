@@ -134,6 +134,7 @@ webrain tool extract '{"mode":"autoschema"}' --url https://example.com
 
 # Search results as JSON, PDFs to Markdown, video transcript + frames
 webrain serp "rust async runtime" --engine bing --limit 10 --http
+webrain serp "rust async runtime" --engines all --limit 10
 webrain pdf report.pdf
 webrain watch https://www.youtube.com/watch?v=…
 
@@ -160,6 +161,7 @@ This domain is for use in documentation examples without needing permission…
 | 🧩 Typed JSON rows from a CSS schema | `webrain tool extract '{"mode":"schema", …}' --url <url>` |
 | 📊 Every table / JSON-LD block on a page | `webrain tool extract '{"mode":"table"}' --url <url>` |
 | 🔎 Search results as JSON | `webrain serp "<query>" --engine bing --limit 10 --http` |
+| 🔎 All search engines, fused | `webrain serp "<query>" --engines all --limit 10` |
 | 🕷️ Whole-site crawl | `webrain spider <url> --depth 3 --pages 200` |
 | 📕 A PDF as Markdown | `webrain pdf <file-or-url>` |
 | 🎬 Transcript + key frames from a video | `webrain watch <url-or-file>` |

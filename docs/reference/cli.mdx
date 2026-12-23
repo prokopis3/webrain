@@ -157,16 +157,24 @@ One query per call; returns structured rows (`position`, `title`, `url`, `domain
 webrain serp "rust async runtime" --engine bing --limit 20 --http
 webrain serp "web scraping cli" --engines duckduckgo,bing,yahoo --limit 10
 
-# Browser engines (google / brave) need Chrome; omit --http
+# Browser engines (google / brave) reuse CDP_URL or launch one per-port Chrome
 webrain serp "open source mcp server" --engine google --limit 5
+
+# Every engine in one fused RRF reply (launches one Chrome for browser engines)
+webrain serp "open source mcp server" --engines all --limit 10
 
 # Same thing through the raw tool surface
 webrain tool serp '{"q":"rust async","limit":10,"engine":"auto","http":true}'
 ```
 
 Engines: `duckduckgo`, `bing`, `yahoo`, `baidu`, `yandex`, `auto` (HTTP); `google`, `brave` use a
-browser. `--engines a,b,c` runs them at once and fuses with Reciprocal Rank Fusion. `--http` never
-touches a browser, even when `CDP_URL` is set. `--limit` clamps 1..=100, `--page` is 0-based.
+browser. `--engines a,b,c` runs them at once and fuses with Reciprocal Rank Fusion; `--engine all`
+or `--engines all` expands to all seven concrete engines. `google`/browser sets attach to the live
+`CDP_URL` endpoint (default `http://127.0.0.1:9222`) first; if none is live they launch normal Chrome
+on that loopback port with a per-endpoint profile (`serp/google`, `serp/google-<port>`), so multiple
+Chrome CDPs stay isolated. One-shot `brave`/sets close their launched Chrome; single-engine `google`
+keeps its warm session. A busy non-CDP default `9222` falls back to a free `9230+` port. `--http`
+never touches a browser, even when `CDP_URL` is set. `--limit` clamps 1..=100, `--page` is 0-based.
 
 ## Crawl a site — `webrain spider` / `webrain tool crawl`
 
@@ -423,7 +431,7 @@ under it — `chat` is not an `install` subcommand (`copilot` and `chat-ui` are)
 | `webrain watch <url\|file> [--detail transcript\|efficient\|balanced] [--max-frames N] [--resolution W] [--start S] [--end S] [--out-dir D] [--no-whisper] [--stt whisper\|gemini] [--vision]` | Transcript + frames for any video (no browser); `--vision` adds text captions |
 | `webrain screenshot <url>` | Full-page screenshot written to disk |
 | `webrain spider <url> [--depth N --pages N --respect-robots --json-urls --dfs --bestfirst --keywords k1,k2 --no-same-domain --discover-only]` | Crawl from a seed URL |
-| `webrain serp "query" [--engine …] [--engines a,b,c] [--limit N] [--page N] [--safe] [--region R] [--http] [--no-fallback] [--json] [--proxy URL] [--headless] [--fresh] [--pipe] [--hold]` | Structured SERP JSON (`position`/`title`/`url`/`domain`/`snippet`) — the CLI twin of `serp`. `duckduckgo`/`bing`/`yahoo`/`baidu`/`yandex`/`auto` are pure HTTP; `google` uses a browser and `brave` the connected CDP engine. `--engines a,b,c` fuses with Reciprocal Rank Fusion. `--http` never touches a browser. `--limit` clamps 1..=100, `--page` is 0-based |
+| `webrain serp "query" [--engine …\|all] [--engines a,b,c\|all] [--limit N] [--page N] [--safe] [--region R] [--http] [--no-fallback] [--json] [--proxy URL] [--headless] [--fresh] [--pipe] [--hold]` | Structured SERP JSON (`position`/`title`/`url`/`domain`/`snippet`) — the CLI twin of `serp`. `duckduckgo`/`bing`/`yahoo`/`baidu`/`yandex`/`auto` are pure HTTP; `google`/`brave` attach to live `CDP_URL` (default `http://127.0.0.1:9222`) or launch normal Chrome on that loopback port with per-port profiles. `--engines a,b,c` fuses with Reciprocal Rank Fusion; `--engine all`/`--engines all` runs every concrete engine. One-shot `brave`/sets close their launched Chrome; single-engine `google` stays warm. `--http` never touches a browser. `--limit` clamps 1..=100, `--page` is 0-based |
 | `webrain proxy-lanes [--engine chrome\|obscura\|lightpanda] [--start-port N] [--json]` | Read-only planner: one browser lane per `WEBRAIN_PROXIES` exit plus a ready `cdp_urls` batch payload |
 | `webrain click <i>` / `webrain type <i> <text>` / `webrain eval <js>` | Drive the `CDP_URL` backend by element index |
 | `webrain tool [<name>] ['<json>'] [--url URL] [--raw]` | Run **any** of the 19 MCP tools from the shell — no model, no client. Exit **0** ok, **1** tool error, **2** bad invocation |
