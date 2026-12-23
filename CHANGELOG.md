@@ -18,7 +18,7 @@ This minor release adds one-shot **all-engine SERP sets** (`webrain serp --engin
 
 ### Changed — packaging & CI
 
-- **@webrain/cli npm publishing workflow ready** — parked `integrations/npm/webrain-cli/publish-npm.workflow.yml` now runs after a successful `Release` (or manual dispatch after assets exist), validates the zero-dependency shim, requires `package.json`/`Cargo.toml` versions to match, skips already-published versions, and publishes with provenance. Activation requires copying it to `.github/workflows/publish-npm.yml` with a GitHub token that has `workflow` scope; publishing requires repository secret `NPM_TOKEN` with access to the `@webrain` npm scope.
+- **@webrain/cli npm publishing workflow active** — `.github/workflows/publish-npm.yml` runs after a successful `Release` (or manual dispatch after assets exist), validates the zero-dependency shim, requires `package.json`/`Cargo.toml` versions to match, skips already-published versions, and publishes with provenance. Requires repository secret `NPM_TOKEN` with publish access to the `@webrain` npm scope.
 
 ### Changed — SEO
 
