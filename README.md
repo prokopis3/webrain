@@ -28,9 +28,9 @@
   <a href="https://github.com/prokopis3/webrain/pkgs/container/webrain">Docker image</a>
 </p>
 
-[![Watch the real Baidu CAPTCHA solve — real OBS desktop capture showing the DSH chat on the left and real Chrome solving Baidu's draw-the-curve CAPTCHA on the right](docs/images/video/captcha-solve-poster.png)](docs/images/video/captcha-solve.mp4)
+https://github.com/user-attachments/assets/dd0caca3-a6b6-4526-9def-1ef1fedd30cd
 
-<sub>▶ **[Watch the CAPTCHA-solve video (MP4, 1:52, muted)](docs/images/video/captcha-solve.mp4)** — real OBS Studio desktop capture, 2026-12-23, cut 1:28→3:20 (top Brave browser chrome removed): DSH chat on the left, real Chrome on a new profile on the right; MCP `webrain interact drag_path` traces Baidu's draw-the-curve challenge, verified `svcp_stk` redirect to the Baidu SERP.</sub>
+<sub>▶ **CAPTCHA-solve video (1:52, muted, plays inline)** — real OBS Studio desktop capture, 2026-12-23, cut 1:28→3:20 (top Brave browser chrome removed): DSH chat on the left, real Chrome on a new profile on the right; MCP `webrain interact drag_path` traces Baidu's draw-the-curve challenge, verified `svcp_stk` redirect to the Baidu SERP. Prefer a file? [MP4 in repo](docs/images/video/captcha-solve.mp4).</sub>
 
 <p align="center">
   <a href="#install">🚀 Install</a> · <a href="#scrape-from-the-terminal--no-llm-required">💻 CLI, no LLM</a> ·
