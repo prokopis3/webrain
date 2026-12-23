@@ -93,6 +93,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   navigation** (was the 30s CDP/Obscura default unless explicitly overridden),
   so slow JS-heavy pages rendered by lightweight engines can finish instead of
   timing out.
+- **Dependency refresh: `zip` 9.10.0.** Engine/archive extraction continues
+  through the existing zip-slip guarded extractor with the refreshed crate.
 
 ## [0.24.3] - 2026-12-18
 
