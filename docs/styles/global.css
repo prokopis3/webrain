@@ -696,3 +696,87 @@
 .wr-page .wr-local h2, .wr-page .wr-proof-copy h2 { font-size: clamp(1.7rem, 3vw, 2.45rem); line-height: 1.08; letter-spacing: -0.035em; font-weight: 600; color: #f3f6fc; }
 .wr-page .wr-proof-term .wr-term-body { min-height: 0; }
 .wr-page .wr-proof-term { border: 1px solid var(--wr-border); border-radius: 16px; overflow: hidden; background: linear-gradient(180deg, #0c111c, #070b12); }
+
+/* ── Mintlify-style code views · typing + green caret · window switching ── */
+.wr-page .wr-term-body { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; font-size: 11.6px; line-height: 1.65; text-align: left; }
+.wr-page .wr-tline { white-space: nowrap; align-items: baseline; overflow-x: auto; scrollbar-width: none; }
+.wr-page .wr-tline::-webkit-scrollbar { display: none; }
+.wr-page .wr-tcmd { color: #e6edf3; white-space: nowrap; display: inline-flex; align-items: baseline; }
+.wr-page .wr-tout { white-space: normal; overflow: visible; }
+.wr-page .wr-tv { color: #e6edf3; }
+.wr-page .wr-c { color: #8b949e; }
+.wr-page .wr-typed { display: inline-block; white-space: nowrap; will-change: clip-path; }
+
+.wr-page pre.wr-tjson { margin: 8px 0 12px; padding: 12px 14px; background: #0d1117; border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; color: #c9d1d9; font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; font-size: 11.5px; line-height: 1.65; white-space: pre; overflow-x: auto; text-align: left; tab-size: 2; }
+.wr-page pre.wr-tjson::-webkit-scrollbar { height: 6px; }
+.wr-page .wr-code { background: #0d1117; border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; }
+.wr-page .wr-code-bar { background: rgba(255,255,255,0.025); border-bottom: 1px solid rgba(255,255,255,0.07); color: #8b949e; }
+.wr-page pre.wr-code-body, .wr-page .wr-panel pre.wr-code-body { background: #0d1117; color: #c9d1d9; text-align: left; }
+.wr-page .wr-step-code { background: #0d1117; border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; color: #c9d1d9; font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; font-size: 11px; line-height: 1.65; white-space: pre; overflow-x: auto; text-align: left; scrollbar-width: thin; }
+.wr-page .wr-step { background: rgba(7,12,20,0.72); backdrop-filter: blur(6px); }
+.wr-page .wr-local-art img { box-shadow: 0 24px 60px rgba(0,0,0,0.45); }
+.wr-page .wr-earth { opacity: 0.28; }
+
+/* green blinking caret */
+.wr-page .wr-caret { display: inline-block; flex: none; width: 7px; height: 1.05em; margin-left: 3px; border-radius: 1px; background: #c3f76a; box-shadow: 0 0 8px rgba(195,247,106,0.55); vertical-align: -0.16em; animation: wr-caret-blink 0.82s steps(2, start) infinite; }
+@keyframes wr-caret-blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+@keyframes wr-type { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 -6px 0 0); } }
+@keyframes wr-fade-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+
+/* hero recorded-run slides: command types when a slide becomes active, then output fades in */
+.wr-page .wr-run.is-on .wr-typed { animation: wr-type 2.1s steps(74, end) both; }
+.wr-page .wr-run.is-on .wr-tout { animation: wr-fade-in 0.4s ease both; animation-delay: 1.55s; }
+.wr-page .wr-run.is-on .wr-tjson, .wr-page .wr-run.is-on .wr-tnote { animation: wr-fade-in 0.45s ease both; animation-delay: 1.8s; }
+
+/* proof + structured-search terminals */
+.wr-page .wr-proof-term .wr-typed, .wr-page .wr-serp-term .wr-typed { animation: wr-type 2.1s steps(74, end) both; animation-delay: 0.6s; }
+.wr-page .wr-proof-term .wr-tout, .wr-page .wr-serp-term .wr-tout { animation: wr-fade-in 0.4s ease both; animation-delay: 2.05s; }
+.wr-page .wr-proof-term .wr-tjson, .wr-page .wr-serp-term .wr-tjson { animation: wr-fade-in 0.5s ease both; animation-delay: 2.3s; }
+.wr-page .wr-proof-term .wr-tnote, .wr-page .wr-serp-term .wr-tnote { animation: wr-fade-in 0.5s ease both; animation-delay: 2.65s; }
+
+/* 02 — Workflows: windows switch automatically; each command types as its window becomes active */
+.wr-page .wr-frame-1 { --fd: 0s; }
+.wr-page .wr-frame-2 { --fd: 8s; }
+.wr-page .wr-frame-3 { --fd: 16s; }
+.wr-page .wr-frame-4 { --fd: 24s; }
+@keyframes wr-reel-type {
+  0% { clip-path: inset(0 100% 0 0); }
+  8% { clip-path: inset(0 -6px 0 0); }
+  24.5% { clip-path: inset(0 -6px 0 0); }
+  25%, 100% { clip-path: inset(0 100% 0 0); }
+}
+@keyframes wr-reel-out {
+  0% { opacity: 0; transform: translateY(3px); }
+  2% { opacity: 1; transform: none; }
+  24.5% { opacity: 1; transform: none; }
+  25%, 100% { opacity: 0; transform: none; }
+}
+.wr-page .wr-frame .wr-tline:nth-child(1) .wr-typed { --d: 0.2s; }
+.wr-page .wr-frame .wr-tline:nth-child(2) .wr-typed { --d: 0.95s; }
+.wr-page .wr-frame .wr-tline:nth-child(4) .wr-typed { --d: 1.85s; }
+.wr-page .wr-frame .wr-typed { animation: wr-reel-type 32s steps(78, end) infinite; animation-delay: calc(var(--fd) + var(--d, 0s)); }
+.wr-page .wr-frame .wr-tline:nth-child(3) { --od: 1.65s; }
+.wr-page .wr-frame .wr-tline:nth-child(5) { --od: 2.55s; }
+.wr-page .wr-frame .wr-tout { opacity: 0; animation: wr-reel-out 32s linear infinite; animation-delay: calc(var(--fd) + var(--od, 0s)); }
+
+/* prompt chips & cards stay readable over the fixed Earth */
+.wr-page .wr-serp-caps > div, .wr-page .wr-faq-card, .wr-page .wr-fit-card, .wr-page .wr-panel, .wr-page .wr-news-card { background-color: rgba(7,12,20,0.62); }
+
+@media (prefers-reduced-motion: reduce) {
+  .wr-page .wr-typed, .wr-page .wr-run.is-on .wr-typed, .wr-page .wr-run.is-on .wr-tout, .wr-page .wr-run.is-on .wr-tjson, .wr-page .wr-run.is-on .wr-tnote,
+  .wr-page .wr-proof-term .wr-typed, .wr-page .wr-proof-term .wr-tout, .wr-page .wr-proof-term .wr-tjson, .wr-page .wr-proof-term .wr-tnote,
+  .wr-page .wr-serp-term .wr-typed, .wr-page .wr-serp-term .wr-tout, .wr-page .wr-serp-term .wr-tjson, .wr-page .wr-serp-term .wr-tnote,
+  .wr-page .wr-frame .wr-typed, .wr-page .wr-frame .wr-tout { animation: none !important; clip-path: none !important; opacity: 1 !important; transform: none !important; }
+  .wr-page .wr-caret { animation: none; opacity: 1; }
+  .wr-page .wr-frame-1 .wr-tout { opacity: 1; }
+}
+
+/* sequential workflows typing: one active caret per window */
+.wr-page .wr-frame .wr-tline:nth-child(1) .wr-typed { --d: 0.15s; }
+.wr-page .wr-frame .wr-tline:nth-child(2) .wr-typed { --d: 1.5s; }
+.wr-page .wr-frame .wr-tline:nth-child(4) .wr-typed { --d: 2.85s; }
+.wr-page .wr-frame .wr-tline:nth-child(3) { --od: 2.55s; }
+.wr-page .wr-frame .wr-tline:nth-child(5) { --od: 3.85s; }
+@keyframes wr-reel-caret { 0% { opacity: 1; } 0.7% { opacity: 0; } 1.4% { opacity: 1; } 2.1% { opacity: 0; } 2.8% { opacity: 1; } 3.5% { opacity: 0; } 4%, 100% { opacity: 0; } }
+.wr-page .wr-frame .wr-caret { animation: wr-reel-caret 32s linear infinite; animation-delay: calc(var(--fd) + var(--d, 0s)); }
+@media (prefers-reduced-motion: reduce) { .wr-page .wr-frame .wr-caret { animation: none; opacity: 1; } }

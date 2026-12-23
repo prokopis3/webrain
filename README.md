@@ -22,6 +22,13 @@
 </p>
 
 <p align="center">
+  <b>Latest release:</b> v0.24.3 (2026-12-18) ·
+  <a href="https://github.com/prokopis3/webrain/releases">Releases</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="https://github.com/prokopis3/webrain/pkgs/container/webrain">Docker image</a>
+</p>
+
+<p align="center">
   <a href="#install">🚀 Install</a> · <a href="#scrape-from-the-terminal--no-llm-required">💻 CLI, no LLM</a> ·
   <a href="#one-real-run-input--output">🎬 Real run</a> · <a href="#what-you-get">✨ What you get</a> ·
   <a href="#where-it-fits">🧭 Where it fits</a> · <a href="#challenge-and-anti-bot-handling">🛡️ Challenges</a> ·
@@ -74,6 +81,22 @@ More paths — Homebrew, Scoop, `cargo install`, manual binary, from source — 
 [installation](https://docs.webrayn.dev/installation). Node 18+ users will get the same
 SHA-256-verified binary through the `@webrain/cli` npx wrapper — **not published yet**;
 status and usage are in [installation-npx](https://docs.webrayn.dev/installation-npx).
+
+### Pick your path
+
+| I am… | Start with |
+|---|---|
+| 🤖 **An agent user** (Claude Code, Cursor, Copilot, Codex, DeepSeek Harness) | Paste the install prompt above, or register `claude mcp add webrain -- webrain mcp`. Connect guide: [MCP clients](https://docs.webrayn.dev/mcp/server). |
+| 💻 **Working in a terminal — no LLM** | `webrain read https://example.com` — one binary, no model, no API key. Full guide: [CLI guide](https://docs.webrayn.dev/reference/cli). |
+| 📦 **Shipping in a container or CI** | `docker run --rm -it ghcr.io/prokopis3/webrain:latest mcp` — published GHCR image, or build from `docker/Dockerfile`. See [Deployment](https://docs.webrayn.dev/deployment). |
+
+**Platforms & prerequisites.** Native binaries: Linux x86_64/aarch64 (glibc; static musl for x86_64), macOS arm64/x86_64, Windows x86_64/aarch64. No runtime toolchain is required. Node 18+ is only needed for the forthcoming `@webrain/cli` npx wrapper. The published container is `linux/amd64`. Details: [Installation](https://docs.webrayn.dev/installation).
+
+> [!IMPORTANT]
+> `@webrain/cli` on npm is **not published yet** (the registry returns 404). Use the installers above or run the shim from a checkout; status and usage: [installation-npx](https://docs.webrayn.dev/installation-npx).
+
+> [!NOTE]
+> Docker is published at **`ghcr.io/prokopis3/webrain`** with `latest` and version tags such as `0.24.3` (linux/amd64). For loopback HTTP MCP with persistent volumes use `docker compose -f docker/docker-compose.yml up -d`; to build for another platform use `docker build -f docker/Dockerfile -t webrain .`.
 
 <a id="scrape-from-the-terminal--no-llm-required"></a>
 
@@ -182,26 +205,32 @@ shapes, browserless tools, CDP setup, exit codes and the full command index — 
 Every MCP tool returns typed JSON, and a page that is gated says so in `challenge` instead of
 pretending it loaded. 19 tools in total — [reference](https://docs.webrayn.dev/reference/tools).
 
+**How to read this output**
+- `challenge: null` means the classifier detected no gate on this load — not a guarantee about every future load. Check the page content before trusting an extraction.
+- `elements[]` indices belong to that page snapshot; re-run `observe` after the DOM changes before clicking by index.
+- `extract` rows are deterministic and produced with **zero LLM tokens**; `autoschema` finds the repeated container, then `schema` types the fields.
+- A non-null `challenge` (`cloudflare_challenge`, `captcha`, `blocked`) is reported as a gate, never extracted as target content.
+
 <a id="what-you-get"></a>
 
 ## ✨ What you get
 
 - 👁️ **Read like a person does.** Real DOM text, accessibility tree, screenshots, PDFs, video
-  transcripts — not an HTML blob to re-parse.
+  transcripts — not an HTML blob to re-parse. [Tools reference](https://docs.webrayn.dev/reference/tools).
 - 🖱️ **Act safely.** Trusted CDP clicks, typing, drags, path strokes and held pointer gestures
   (`pointer_down` → `pointer_move` → `pointer_up`); every interactive element comes with an index,
-  so an agent does not guess coordinates.
+  so an agent does not guess coordinates. [MCP tools](https://docs.webrayn.dev/reference/tools).
 - 🧩 **Extract, don't scrape-and-pray.** Schema-typed extraction, tables, JSON-LD, links and assets;
   `extract` `mode=autoschema` discovers the repeated container, then schema/regex/table/jsonld/bm25
-  return clean JSON with no LLM in the loop — and `eval` is there as the escape hatch.
+  return clean JSON with no LLM in the loop — and `eval` is there as the escape hatch. [CLI guide](https://docs.webrayn.dev/reference/cli).
 - ⚡ **Scale locally.** Parallel batch over one connection, HTTP-only crawl (sitemap-seeded,
   same-domain, robots-aware), and a browser crawl; `if_changed` conditional reads,
-  `render_if_needed` and `dedupe_pages` keep re-reads cheap.
+  `render_if_needed` and `dedupe_pages` keep re-reads cheap. [Benchmarks](https://docs.webrayn.dev/benchmarks).
 - 🗂️ **Stay in your session.** Persistent Chrome profiles, cookie import, saved auth state, proxy
   switching per browser context, and selectable engines: Chrome, Obscura,
-  Lightpanda, or any CDP endpoint.
+  Lightpanda, or any CDP endpoint. [Sessions & profiles](https://docs.webrayn.dev/concepts/sessions).
 - 🖥️ **One surface, two doors.** The same 19 tools are an MCP server for agents and `webrain tool`
-  for terminals — plus one-verb CLI shortcuts that need no model at all.
+  for terminals — plus one-verb CLI shortcuts that need no model at all. [CLI guide](https://docs.webrayn.dev/reference/cli).
 
 <a id="where-it-fits"></a>
 

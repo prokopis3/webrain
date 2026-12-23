@@ -49,6 +49,22 @@ installed on any system and driven by **any LLM** (Copilot, Claude Code, Codex,
 Cursor, …). Follow `docs/guides/agent-decision-guide.mdx` — or just call the
 `guide` MCP tool — before browser tasks.
 
+### Surface truth (keep docs aligned)
+
+- **MCP:** 19 tools with **bare names** (`navigate`, `observe`, `interact`, `extract`,
+  `scrape`, `batch`, `crawl`, `serp`, `pdf`, `watch`, `session`, …). Legacy
+  `webrain_*` spellings are accepted aliases only; never use them in new docs or examples.
+- **CLI without an LLM:** `webrain read`, `pdf`, `serp`, `spider`, `diff`, `watch`,
+  `screenshot` and `webrain tool <name> '<json>'` need no model, API key or MCP client.
+  Usage forms: JSON argv, `--url`, `@file.json`, `--raw`; exit 0 ok / 1 tool error /
+  2 bad invocation. Source of truth: `docs/reference/cli.mdx`.
+- **Docker:** published as `ghcr.io/prokopis3/webrain:latest` + version tags (linux/amd64);
+  local `docker build -f docker/Dockerfile -t webrain .`; compose file owns loopback HTTP
+  (`WEBRAIN_HTTP_ADDR`, `WEBRAIN_ALLOW_UNAUTHENTICATED`) and persistent volumes.
+- **Docs/landing changes:** run `cd docs && mintlify validate` before committing. Landing
+  custom markup is sanitizer-limited (no canvas/circle/line/script); code text that must keep
+  straight quotes or avoid auto-links goes through JSX expressions, not raw MDX text.
+
 ### Browser selection (set `CDP_URL`)
 | Need | Browser |
 |---|---|
