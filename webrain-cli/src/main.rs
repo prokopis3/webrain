@@ -1487,7 +1487,14 @@ fn main() -> anyhow::Result<()> {
                 // anything that only answers a real browser) still answers Chrome:
                 // navigate, hand over the rendered document, run the SAME tail.
                 let backend = rt.block_on(CdpBackend::connect_default())?;
-                rt.block_on(backend.navigate(&target))?;
+                // Heavy JS pages can take longer than the default 30s under a
+                // lightweight CDP engine such as Obscura; give read --browser
+                // the same 60s cap as a slow human-facing page load.
+                let nav_opts = webrain_core::backends::cdp::NavOpts {
+                    navigate_timeout_ms: Some(60_000),
+                    ..Default::default()
+                };
+                rt.block_on(backend.navigate_opts(&target, &nav_opts))?;
                 let html = rt.block_on(backend.evaluate(
                     "document.documentElement ? document.documentElement.outerHTML : ''",
                 ))?;

@@ -5416,6 +5416,7 @@ fn browser_req<B>(mut req: ureq::RequestBuilder<B>) -> ureq::RequestBuilder<B> {
 /// wreq clients cache: one Chrome-145 BoringSSL agent per proxy (empty key =
 /// direct). The plain ureq path stays first; this is the WAF escalation, so
 /// ordinary fetches pay nothing for the extra TLS stack.
+#[cfg(not(target_env = "musl"))]
 fn impersonate_clients()
 -> &'static std::sync::Mutex<std::collections::HashMap<String, wreq::Client>> {
     static CLIENTS: std::sync::OnceLock<
@@ -5427,6 +5428,7 @@ fn impersonate_clients()
 /// `WEBRAIN_PROXIES` may store `user:pass@host:port` without a scheme; ureq
 /// accepts that shape, wreq's URI parser does not, so normalize it and pass
 /// credentials through `Proxy::basic_auth` (never in the request URL).
+#[cfg(not(target_env = "musl"))]
 fn wreq_proxy(raw: &str) -> anyhow::Result<wreq::Proxy> {
     let raw = raw.trim();
     let normalized = if raw.contains("://") {
@@ -5449,6 +5451,7 @@ fn wreq_proxy(raw: &str) -> anyhow::Result<wreq::Proxy> {
     Ok(proxy)
 }
 
+#[cfg(not(target_env = "musl"))]
 fn impersonate_client(proxy: Option<&str>) -> anyhow::Result<wreq::Client> {
     // Same exit rule as `http_agent`: explicit proxy wins, otherwise the pool
     // rotates per call. The key is the exit, so a proxied client keeps its
@@ -5484,6 +5487,7 @@ fn impersonate_client(proxy: Option<&str>) -> anyhow::Result<wreq::Client> {
 /// a tokio worker cannot start a second runtime on that thread; a scoped helper
 /// thread owns the block_on instead (no new runtime per call: the static one
 /// is shared and wreq keeps its own connection pool).
+#[cfg(not(target_env = "musl"))]
 fn block_on_impersonate<F, T>(future: F) -> T
 where
     F: std::future::Future<Output = T> + Send,
@@ -5531,6 +5535,7 @@ enum ImpersonateMethod {
     Post,
 }
 
+#[cfg(not(target_env = "musl"))]
 async fn impersonated_reply(resp: wreq::Response) -> anyhow::Result<ImpersonatedReply> {
     let status = resp.status().as_u16();
     let headers: Vec<(String, String)> = resp
@@ -5563,6 +5568,7 @@ async fn impersonated_reply(resp: wreq::Response) -> anyhow::Result<Impersonated
 /// HTTP through the BoringSSL Chrome fingerprint (TLS JA3/JA4 + HTTP/2 settings
 /// + original header case). Returns raw bytes so every caller shares the same
 /// `encoding_rs` decode and body bound as the ureq path.
+#[cfg(not(target_env = "musl"))]
 fn impersonate_request(
     method: ImpersonateMethod,
     url: &str,
@@ -5599,6 +5605,7 @@ fn impersonate_request(
     })
 }
 
+#[cfg(not(target_env = "musl"))]
 fn impersonate_get_headers(
     url: &str,
     headers: &[(&str, &str)],
@@ -5607,6 +5614,7 @@ fn impersonate_get_headers(
     impersonate_request(ImpersonateMethod::Get, url, headers, None, true, proxy)
 }
 
+#[cfg(not(target_env = "musl"))]
 fn impersonate_get(
     url: &str,
     accept: Option<&str>,
@@ -5614,6 +5622,37 @@ fn impersonate_get(
 ) -> anyhow::Result<ImpersonatedReply> {
     let headers: Vec<(&str, &str)> = accept.map(|a| vec![("accept", a)]).unwrap_or_default();
     impersonate_get_headers(url, &headers, proxy)
+}
+
+#[cfg(target_env = "musl")]
+fn impersonate_request(
+    _method: ImpersonateMethod,
+    url: &str,
+    _headers: &[(&str, &str)],
+    _body: Option<&str>,
+    _follow_redirects: bool,
+    _proxy: Option<&str>,
+) -> anyhow::Result<ImpersonatedReply> {
+    guard_url(url)?;
+    anyhow::bail!("Chrome TLS/HTTP2 impersonation is unavailable in static musl builds")
+}
+
+#[cfg(target_env = "musl")]
+fn impersonate_get_headers(
+    url: &str,
+    headers: &[(&str, &str)],
+    proxy: Option<&str>,
+) -> anyhow::Result<ImpersonatedReply> {
+    impersonate_request(ImpersonateMethod::Get, url, headers, None, true, proxy)
+}
+
+#[cfg(target_env = "musl")]
+fn impersonate_get(
+    url: &str,
+    _accept: Option<&str>,
+    proxy: Option<&str>,
+) -> anyhow::Result<ImpersonatedReply> {
+    impersonate_request(ImpersonateMethod::Get, url, &[], None, true, proxy)
 }
 
 /// Largest body the browserless extraction paths read. ureq's own default is
@@ -9123,6 +9162,7 @@ mod pdf_image_tests {
 
 #[cfg(test)]
 mod impersonation_helpers_tests {
+    #[cfg(not(target_env = "musl"))]
     #[test]
     fn wreq_proxy_accepts_schemeless_and_credentialed_urls() {
         assert!(super::wreq_proxy("user:pass@proxy.example:8000").is_ok());
