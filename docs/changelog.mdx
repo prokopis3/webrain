@@ -7,8 +7,15 @@ keywords: ["webrain changelog","webrain releases","MCP browser releases","webrai
 All notable changes, in reverse chronological order. The full version lives in
 [`CHANGELOG.md`](https://github.com/prokopis3/webrain/blob/main/CHANGELOG.md).
 
-## Unreleased
+## v0.25.0 - 2026-12-23
 
+This minor release adds one-shot **all-engine SERP sets** (`webrain serp --engine all` / `--engines all`, and MCP `engine: "all"`) with RRF fusion in one reply, plus a **Rust wreq Chrome-145 HTTP/2 fallback** for browserless HTTPS fetches. It fixes multi-Chrome SERP routing (reuse the live `CDP_URL` browser, per-endpoint profiles), browserless `batch`/`search` without CDP, classification of HTTP-200 challenge shells, Linux/musl `chat` builds, and read/obscura navigation timeouts. Dependencies were refreshed, docs updated, and this release ships the rebuilt README, CLI guide, expanded landing page with recorded-run logs, and the Mintlify SEO pass.
+
+
+
+### Changed — packaging & CI
+
+- **@webrain/cli npm publishing workflow ready** — parked `integrations/npm/webrain-cli/publish-npm.workflow.yml` now runs after a successful `Release` (or manual dispatch after assets exist), validates the zero-dependency shim, requires `package.json`/`Cargo.toml` versions to match, skips already-published versions, and publishes with provenance. Activation requires copying it to `.github/workflows/publish-npm.yml` with a GitHub token that has `workflow` scope; publishing requires repository secret `NPM_TOKEN` with access to the `@webrain` npm scope.
 ### Changed — SEO
 
 - **Full Mintlify SEO pass** — global `seo.metatags` OG/Twitter cover on `docs.webrayn.dev` (replaces 38 auto-OG URLs on `webrain.mintlify.site`); consolidated 37 duplicate body H1s into the optimized frontmatter title H1, preserving old H1 wording in titles/sidebar titles; optimized 21 meta descriptions to 70–160 characters while keeping original facts and keywords; added keywords to 31 pages; added `SoftwareApplication` + `FAQPage` structured data to the homepage.

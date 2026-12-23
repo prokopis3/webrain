@@ -82,7 +82,7 @@ structuredData:
         name: "Does webrain run in Docker?"
         acceptedAnswer:
           "@type": Answer
-          text: "Yes. Run the published image ghcr.io/prokopis3/webrain:latest (linux/amd64; pin a tag such as 0.24.3) or build from docker/Dockerfile. The compose file publishes HTTP MCP on host loopback only and mounts persistent volumes."
+          text: "Yes. Run the published image ghcr.io/prokopis3/webrain:latest (linux/amd64; pin a tag such as 0.25.0) or build from docker/Dockerfile. The compose file publishes HTTP MCP on host loopback only and mounts persistent volumes."
 ---
 ---
 
@@ -195,7 +195,7 @@ structuredData:
         <p className="wr-install-note">
           Then <code>webrain doctor</code> proves the install and <code>webrain install</code> fetches Chrome for Testing.
           The <code>@webrain/cli</code> npx wrapper is <a href="/installation-npx">not yet published to npm</a> — see its status page.
-          The Dockerfile tab pulls the published image <code>ghcr.io/prokopis3/webrain:latest</code> (pin a tag such as <code>0.24.3</code>; linux/amd64) — to build locally instead: <code>docker build -f docker/Dockerfile -t webrain .</code>. The entrypoint is <code>webrain</code>; mount volumes for <code>/root/.config/webrain</code> (vault + profiles) and <code>/root/.cache/webrain</code> (engines) to persist state.
+          The Dockerfile tab pulls the published image <code>ghcr.io/prokopis3/webrain:latest</code> (pin a tag such as <code>0.25.0</code>; linux/amd64) — to build locally instead: <code>docker build -f docker/Dockerfile -t webrain .</code>. The entrypoint is <code>webrain</code>; mount volumes for <code>/root/.config/webrain</code> (vault + profiles) and <code>/root/.cache/webrain</code> (engines) to persist state.
         </p>
       </div>
 
@@ -810,7 +810,7 @@ structuredData:
       </div>
       <div className="wr-faq-card">
         <h3>Does webrain run in Docker?</h3>
-        <p>Yes. Run the published image <code>ghcr.io/prokopis3/webrain:latest</code> (linux/amd64; pin a tag such as <code>0.24.3</code>) or build from <code>docker/Dockerfile</code>. The compose file publishes HTTP MCP on host loopback only and mounts persistent volumes.</p>
+        <p>Yes. Run the published image <code>ghcr.io/prokopis3/webrain:latest</code> (linux/amd64; pin a tag such as <code>0.25.0</code>) or build from <code>docker/Dockerfile</code>. The compose file publishes HTTP MCP on host loopback only and mounts persistent volumes.</p>
       </div>
       <div className="wr-faq-card">
         <h3>Which MCP clients work with webrain?</h3>

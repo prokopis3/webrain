@@ -1,6 +1,6 @@
 {
   "name": "@webrain/cli",
-  "version": "0.24.3",
+  "version": "0.25.0",
   "description": "Download and run the prebuilt webrain CLI and MCP server without a Rust toolchain.",
   "license": "MIT",
   "author": "webrain contributors",

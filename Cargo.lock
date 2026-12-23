@@ -4495,7 +4495,7 @@ dependencies = [
 
 [[package]]
 name = "webrain-cli"
-version = "0.24.3"
+version = "0.25.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -4517,7 +4517,7 @@ dependencies = [
 
 [[package]]
 name = "webrain-core"
-version = "0.24.3"
+version = "0.25.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -4554,7 +4554,7 @@ dependencies = [
 
 [[package]]
 name = "webrain-mcp"
-version = "0.24.3"
+version = "0.25.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",

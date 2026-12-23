@@ -27,7 +27,7 @@ const packageVersion = require('../package.json').version;
 function resolveVersion() {
   const raw = String(process.env.WEBRAIN_VERSION || packageVersion).trim().replace(/^v/, '');
   if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(raw)) {
-    throw new Error(`invalid version "${raw}" (expected X.Y.Z, e.g. WEBRAIN_VERSION=0.24.3)`);
+    throw new Error(`invalid version "${raw}" (expected X.Y.Z, e.g. WEBRAIN_VERSION=0.25.0)`);
   }
   return raw;
 }
