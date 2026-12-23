@@ -1,6 +1,7 @@
 ---
 title: Challenges & Anti-Bot
 description: Detect and get past Cloudflare, Turnstile, and CAPTCHA gates.
+keywords: ["Cloudflare Turnstile MCP","reCAPTCHA hCaptcha automation","anti-bot handling","challenge detection"]
 ---
 
 # Challenges & Anti-Bot
@@ -23,7 +24,7 @@ After `navigate(url)`, check the `challenge` field in the response:
   Akamai "Pardon Our Interruption", Imperva incident ID, AWS "Request blocked",
   Google `/sorry` unusual-traffic.
 
-The browserless paths classify too: `scrape`, `webrain_read` (and batch
+The browserless paths classify too: `scrape`, `read` (and batch
 `op=read`), and `crawl`'s `http_only`/`render_if_needed` paths report a
 gate as `challenge: <kind>` instead of returning the block page as content. That
 is **detection, not bypass** — passing a gate still needs real Chrome + a
@@ -41,18 +42,78 @@ persistent profile + a session (below).
 
 1. Start real Chrome on a persistent profile: `webrain launch <service> <profile>
    <url>` or `session(op=login, service, profile, url)` — native vault +
-   TOTP login that auto-waits challenges and claims Turnstile/reCAPTCHA/hCaptcha
-   widgets. Do **not** reload-spam — that resets the proof.
+   TOTP login. In that **login/launch flow only**, it waits out a Cloudflare
+   interstitial and makes one claim attempt on a Turnstile/reCAPTCHA/hCaptcha
+   widget, then polls for the token. Each step is best-effort. Do **not**
+   reload-spam — that resets the proof.
 2. On a 2FA/approval gate, login returns `waiting_for_human:true` — the human
    acts in the headed browser, then call login again.
 3. Re-attach webrain to that Chrome: `CDP_URL=http://127.0.0.1:9222` (or
    `session(op=open, cdp_url=...)`). Same profile → session/cookies shared.
 4. `navigate` the protected URL → `challenge: null`, authenticated →
-   extract normally.
+   **verify the target content**, then extract normally.
 
 No Python sidecar. Interactive Turnstile/hCaptcha the native path can't claim
 need a human in the headed browser (2FA/approval gates return
 `waiting_for_human:true`).
+
+## What is automatic, and what is not
+
+| Challenge | Runtime behaviour | Status |
+|---|---|---|
+| Cloudflare interstitial | waits/reloads in the login/launch flow, up to 90 s | best-effort |
+| Turnstile | one native widget claim, then token polling for 30 s | best-effort |
+| reCAPTCHA | same native claim; optional paid v2 solver returns **a token only** | best-effort; solver optional |
+| hCaptcha | widget can be claimed; reading the puzzle is vision-assisted | assisted, not a solver |
+| Image / drag puzzles | trusted `drag`, `drag_path`, `hold` primitives; the agent decides where | caller-driven |
+| 2FA / approval | `waiting_for_human:true`; TOTP autofill if seeded | human-in-the-loop |
+| Hard WAF / IP block | classified as `blocked` and reported | detect-only |
+
+**A plain `navigate` never clears a challenge.** The wait loop runs only
+from `login`/`launch`; `navigate` classifies and returns. The per-capability code
+citations are on [Capabilities](/concepts/capabilities).
+
+## A widget click is not a cleared gate
+
+The code's success signals are: the challenge classifier no longer matches the
+page, the hidden `*-response` textarea holds a token, or a session cookie for the
+login host exists. It does **not** assert the destination's content. `token exists`
+plus `challenge: null` is still not proof.
+
+So after a gate clears, verify the destination yourself: expected URL, title or a
+content marker. If the page is still a challenge shell, keep the `challenge`
+value, report the gate, and do not extract from it.
+
+## Widgets, puzzles, and the two fixes that made them fast
+
+hCaptcha / Turnstile / Stripe puzzles used to cost an agent a hand-written CDP
+driver before it could even read them. Both failure modes are now tool features:
+
+- **Cross-origin widgets were invisible to `eval_in_frame`.** A widget in an
+  hCaptcha frame is an *out-of-process iframe*: a separate CDP target that never
+  appears in the page's `Page.getFrameTree`, so the old lookup returned `null` for
+  a frame that was right there. It now falls back to `Target.getTargets` plus a
+  flattened `Target.attachToTarget`, and `pick:"largest"` (the default) chooses
+  the challenge (~520×570) over the checkbox (~302×76) — `webrain-mcp/src/tools.rs:971`.
+  On the re-run the widget DOM came back in **one call** (735 nodes) instead of a
+  hand-written WebSocket driver.
+- **Motion puzzles had no time series.** "Click the place where the dots are
+  coming from" is unanswerable from a single screenshot. `observe`
+  `what=pixel` takes `frames` + `gap_ms` and `clip`/`clip_space` and writes
+  `frame_NN_tile_000.png` — three frames at 420 ms in one call
+  (`webrain-mcp/src/tools.rs:1008-1010`).
+
+The same flow then solved a grid-pattern drag puzzle with
+`interact` `drag` → Verify and returned a **2,494-character
+`h-captcha-response` token**.
+
+> This is an **estimate, not a benchmark**: ~26 minutes → ~3–6 minutes is
+> reconstructed from one real agent session — neither figure is instrumented. The
+> measured facts are the call counts (one DOM read, one burst) and the token.
+> Operator recipe:
+> [`skills/webrain/workflows/captcha-solve.md`](https://github.com/prokopis3/webrain/blob/main/skills/webrain/workflows/captcha-solve.md);
+> OOPIF details:
+> [`skills/webrain/references/oopif-websocket.md`](https://github.com/prokopis3/webrain/blob/main/skills/webrain/references/oopif-websocket.md).
 
 ## Consent gates (Google)
 
@@ -64,7 +125,7 @@ webrain setcookies tmp/google_consent_cookies.json --port 9222
 
 ## Cross-browser cookie transfer
 
-Log in once in **real Chrome** (Turnstile/Cloudflare auto-solve), export, and
+Log in once in **real Chrome** (native login flow: best-effort Cloudflare wait + one widget claim — not an auto-solve), export, and
 replay into the batch browser:
 
 1. `session(op=cookies)` / `webrain cookies --port 9222 --out` — export

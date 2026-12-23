@@ -5,13 +5,17 @@ description: Run a single Copilot agent turn on your own model key, with webrain
 
 # Chat
 
+![A turn in webrain chat: the prompt, the answer streaming in, the turn footer and three follow-up chips](/images/chat-turn.gif)
+
+*One real recorded turn: the prompt, the answer arriving, the closing step line and the three follow-up chips the model wrote.*
+
 ```bash
 webrain chat "scrape news.ycombinator.com and summarise the top 5 posts"
 ```
 
 One command. The model runs on **your** key (BYOK), and the agent's tools *are
 webrain itself*: the session spawns `webrain mcp` over stdio, so the model gets
-the same 18 `webrain_*` tools an MCP client would, named `webrain-webrain_*`.
+the same 19 `webrain_*` tools an MCP client would, named `webrain-webrain_*`.
 Nothing is reimplemented for chat — the child inherits your `CDP_URL`, vault and
 engine cache, so it drives whatever browser the CLI would.
 
@@ -21,7 +25,9 @@ engine cache, so it drives whatever browser the CLI would.
   `webrain-macos-aarch64`, `webrain-windows-x86_64.exe`, …). The `chat` feature
   is built into every published target **except the two static musl ones** — see
   [What each build target carries](#what-each-build-target-carries).
-- Building from source needs **Rust 1.94+** and `--features chat`:
+- A browser engine — `webrain install` once — so the attached tools can drive a
+  real page.
+- Building from source needs **Rust 1.100+** and `--features chat`:
 
 ```bash
 cargo build --release --features chat
@@ -37,14 +43,21 @@ webrain install copilot
 That downloads the official runtime for this platform from `github/copilot-cli`
 (SHA-256 verified) into the engine cache, and `webrain chat` picks it up — no
 environment variable needed. `COPILOT_CLI_PATH` still wins if you already have a
-bundle of your own. **After `webrain upgrade` both of these need installing again** —
-the upgrade replaces the binary only, and a new binary will not run the runtime or the
-page the old one installed:
+bundle of your own. **The runtime and the page live outside the binary and are
+version-checked against it.** `webrain upgrade` refreshes both in the same run —
+only the ones already on disk, and only when the new build wants a different one
+(`--force` re-downloads both, `webrain-cli/src/main.rs:180`):
 
 ```bash
 webrain install chat-ui            # the new page; an old one fails its digest check
-webrain install copilot --force    # without --force it sees the old runtime and stops
+webrain install copilot            # keyed on this build's pin, so no --force
 ```
+
+Those two commands are what you run when you skip `webrain upgrade` — a
+`cargo install --force`, or switching between a release binary and a checkout.
+`install copilot` is keyed on the pin compiled into this build, so a runtime from
+another version is replaced rather than reported as "already installed";
+`--force` is only for re-downloading the same pin (a truncated archive, say).
 
 To bake the runtime into the binary instead:
 

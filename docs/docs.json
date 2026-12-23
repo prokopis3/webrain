@@ -6,9 +6,9 @@
     "family": "Geist"
   },
   "colors": {
-    "primary": "#2563EB",
-    "light": "#60A5FA",
-    "dark": "#2563EB"
+    "primary": "#65a30d",
+    "light": "#4d7c0f",
+    "dark": "#a3e635"
   },
   "favicon": "/images/webrain-logo-rounded.png",
   "llms": {
@@ -26,7 +26,8 @@
               "index",
               "overview",
               "quickstart",
-              "installation"
+              "installation",
+              "installation-npx"
             ]
           },
           {
@@ -42,10 +43,12 @@
           {
             "group": "Concepts",
             "pages": [
+              "concepts/architecture",
               "concepts/browsers",
               "concepts/profiles",
               "concepts/sessions",
               "concepts/challenges",
+              "concepts/capabilities",
               "concepts/runtime-flow"
             ]
           },
@@ -70,6 +73,7 @@
           {
             "group": "Comparisons",
             "pages": [
+              "benchmarks",
               "comparisons/playwright",
               "comparisons/browser-use",
               "comparisons/firecrawl",
