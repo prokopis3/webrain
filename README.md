@@ -36,10 +36,9 @@
   <a href="#documentation">📚 Docs</a>
 </p>
 
-![Real recorded run: webrain serp on Baidu with a fresh profile returns five structured rows](docs/images/demo-run.gif)
+[![Watch the real Baidu CAPTCHA solve — real OBS desktop capture of the draw-the-curve trace on a fresh Chrome profile, ending on the Baidu SERP](docs/images/video/captcha-solve-poster.png)](docs/images/video/captcha-solve.mp4)
 
-<sub>Real recorded run, 2026-12-23, webrain 0.24.3: `webrain serp "rust async runtime" --engine baidu --limit 5 --fresh --json`
-→ 5 structured rows (41.7 s). Output trimmed for the frame · [MP4](docs/images/demo-run.mp4) · no API key, no hosted service.</sub>
+<sub>▶ **[Watch the CAPTCHA-solve video (MP4, 1:52, muted)](docs/images/video/captcha-solve.mp4)** — real OBS Studio desktop capture, 2026-12-23, cut 1:28→3:20: real Chrome on a new profile, MCP `interact drag_path` traces Baidu's draw-the-curve challenge, verified `svcp_stk` redirect to the Baidu SERP. Cropped to the captcha pane; no API key, no hosted service.</sub>
 
 <a id="install"></a>
 
