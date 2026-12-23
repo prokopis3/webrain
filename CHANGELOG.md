@@ -93,6 +93,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   navigation** (was the 30s CDP/Obscura default unless explicitly overridden),
   so slow JS-heavy pages rendered by lightweight engines can finish instead of
   timing out.
+- **Dependency refresh: `copilot-sdk` 2.0.16.** The optional `chat` feature
+  uses the refreshed SDK; its public API usage stays unchanged.
 
 ## [0.24.3] - 2026-12-18
 
