@@ -451,6 +451,42 @@ twitter:image: https://docs.webrayn.dev/images/landing/og-cover.png
     <p className="wr-sec-note">If <code>challenge</code> is non-null, stop and report the gate; never extract a challenge page. <a href="/guides/agent-decision-guide">The agent decision guide →</a></p>
   </section>
 
+  {/* ── Structured search ───────────────────────────────── */}
+  <section className="wr-wrap wr-section" id="search">
+    <div className="wr-sec-head">
+      <span className="wr-kicker">Structured search</span>
+      <h2>Seven engines, one tool. Typed JSON out.</h2>
+      <p>Ask once and get rows: position, title, url, domain, snippet. DuckDuckGo, Bing, Yahoo, Baidu and Yandex answer over plain HTTP — no browser. Google renders in a persistent-profile Chrome; Brave uses the connected CDP engine.</p>
+    </div>
+    <div className="wr-serp">
+      <div className="wr-serp-caps">
+        <div><code>typed results</code><span>position · title · url · domain · snippet</span></div>
+        <div><code>seven engines + auto</code><span>duckduckgo · bing · google · brave · yahoo · baidu · yandex</span></div>
+        <div><code>RRF fusion</code><span>--engines a,b,c runs them together and ranks by agreement</span></div>
+        <div><code>pagination · safe · region</code><span>--page · --safe · --region · --limit 1..=100</span></div>
+        <div><code>one tool, two doors</code><span>MCP <code>serp</code> and CLI <code>webrain serp</code></span></div>
+        <div><code>no browser at all</code><span>--http never launches Chrome, even when CDP_URL is set</span></div>
+      </div>
+      <div className="wr-term wr-serp-term">
+        <div className="wr-term-bar">
+          <span className="wr-term-dots" aria-hidden="true"><i /><i /><i /></span>
+          <span className="wr-term-title">webrain · serp</span>
+          <span className="wr-term-tag">TYPED JSON</span>
+        </div>
+        <div className="wr-term-body">
+          <div className="wr-tline"><span className="wr-tprompt">$</span><span className="wr-tcmd">{`webrain serp "rust async runtime" --engine bing --limit 3 --http`}</span></div>
+          <div className="wr-tline wr-tout"><span className="wr-tok">✓</span><span>3 rows · plain HTTP · no browser</span></div>
+          <pre className="wr-tjson">{`{ "position": 1,
+  "title": "…",
+  "url": "https://…",
+  "domain": "…",
+  "snippet": "…" }`}</pre>
+          <div className="wr-tnote">Every engine keeps the same row shape. Fuse several with <code>--engines duckduckgo,bing,yahoo</code>.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   {/* ── Honest challenge table ───────────────────────────── */}
   <section className="wr-wrap wr-section">
     <div className="wr-sec-head">
@@ -475,6 +511,26 @@ twitter:image: https://docs.webrayn.dev/images/landing/og-cover.png
       </table>
     </div>
     <p className="wr-sec-note">Details, code citations and dated evidence: <a href="/concepts/challenges">Challenges &amp; anti-bot</a> · <a href="/concepts/capabilities">Capabilities</a>.</p>
+  </section>
+
+  {/* ── Local by design ──────────────────────────────────── */}
+  <section className="wr-wrap wr-section" id="local">
+    <div className="wr-local">
+      <div>
+        <span className="wr-kicker">Local by design</span>
+        <h2>Nothing leaves your machine.</h2>
+        <p className="wr-local-lede">No account, no API key, no page data through a third party. The browser runs where you run it, with the cookies you already have.</p>
+        <div className="wr-checks">
+          <span>Pages, cookies and profiles stay on your disk</span>
+          <span>Encrypted vault and TOTP for the logins you own</span>
+          <span>No hosted API between your agent and the page</span>
+          <span>MIT licensed — zero per-page fees</span>
+        </div>
+      </div>
+      <div className="wr-local-art">
+        <img src="/images/landing/local-window.webp" alt="A browser window glowing lime on a near-black background, ringed by a cyan node network" width="1024" height="1024" loading="lazy" />
+      </div>
+    </div>
   </section>
 
   {/* ── Chat + skills ────────────────────────────────────── */}
@@ -528,6 +584,36 @@ twitter:image: https://docs.webrayn.dev/images/landing/og-cover.png
         <span>Six CDP connections finished the 50-recipe run in 21.6 s and four in 22.2 s — the workload is origin-bound, so extra lanes are marginal.</span>
         <em>7 Dec 2026</em>
       </a>
+    </div>
+  </section>
+
+  {/* ── Real terminal proof ──────────────────────────────── */}
+  <section className="wr-wrap wr-section" id="proof-run">
+    <div className="wr-proof-split">
+      <div className="wr-term wr-proof-term">
+        <div className="wr-term-bar">
+          <span className="wr-term-dots" aria-hidden="true"><i /><i /><i /></span>
+          <span className="wr-term-title">webrain · shell</span>
+          <span className="wr-term-tag">REAL OUTPUT</span>
+        </div>
+        <div className="wr-term-body">
+          <div className="wr-tline"><span className="wr-tprompt">$</span><span className="wr-tcmd">{"webrain tool navigate '{\"url\":\"https://news.ycombinator.com/\"}'"}</span></div>
+          <div className="wr-tline wr-tout"><span className="wr-tok">✓</span><span>loaded · challenge: null · 60 elements</span></div>
+          <pre className="wr-tjson">{`{ "status": "ok", "title": "Hacker News",\n  "challenge": null,\n  "elements": [ … 60 items ] }`}</pre>
+          <div className="wr-tnote">Recorded 2026-12-18 · Chrome 159 · same JSON the MCP surface returns — no model, no client.</div>
+        </div>
+      </div>
+      <div className="wr-proof-copy">
+        <span className="wr-kicker">Proven on real jobs</span>
+        <h2>A real terminal, not a mock.</h2>
+        <p>Recorded on this machine: <code>webrain doctor</code> reports engines, CDP ports, vault and MCP server, then <code>webrain tool navigate</code> loads a page and returns its elements with <code>challenge: null</code>.</p>
+        <div className="wr-proof-points">
+          <div><b>Every tool from the shell</b><span>Same JSON the MCP surface returns — no model, no client.</span></div>
+          <div><b>Zero-LLM extraction</b><span>Schema, table, JSON-LD and regex modes run without a model.</span></div>
+          <div><b>Measured, with caveats</b><span>Dates, commands and full method in the benchmarks doc.</span></div>
+        </div>
+        <a className="wr-proof-link" href="/benchmarks">See the numbers and method →</a>
+      </div>
     </div>
   </section>
 
@@ -603,10 +689,10 @@ twitter:image: https://docs.webrayn.dev/images/landing/og-cover.png
       <p>These prompts go straight into any MCP client — no bespoke wrappers.</p>
     </div>
     <div className="wr-prompts">
-      <span>“scrape product prices from this store”</span>
-      <span>“log in once, then extract 12 authenticated pages”</span>
-      <span>“crawl the docs and return every API endpoint”</span>
-      <span>“watch this talk and summarize it with timestamps”</span>
+      <span>“scrape product prices from this store” → extract</span>
+      <span>“log in once, then extract 12 authenticated pages” → session · batch</span>
+      <span>“crawl the docs and return every API endpoint” → crawl</span>
+      <span>“watch this talk and summarize it with timestamps” → watch</span>
     </div>
     <div className="wr-faq">
       <div className="wr-faq-card">
@@ -660,10 +746,53 @@ twitter:image: https://docs.webrayn.dev/images/landing/og-cover.png
     </div>
   </section>
 
+  {/* ── First run, four commands ─────────────────────────── */}
+  <section className="wr-wrap wr-section" id="first-run">
+    <div className="wr-sec-head">
+      <span className="wr-kicker">First run</span>
+      <h2>Four commands to your first page.</h2>
+      <p>Install, prove the install, start the server, call a tool. Nothing to wire before the first page loads.</p>
+    </div>
+    <div className="wr-firstrun">
+      <div className="wr-step">
+        <span className="wr-step-n">01</span>
+        <h3>Install</h3>
+        <p>One binary for macOS, Linux and Windows. The installers verify checksums and put it on PATH.</p>
+        <pre className="wr-step-code">{`# macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.sh | bash
+
+# Windows PowerShell
+irm https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.ps1 | iex`}</pre>
+      </div>
+      <div className="wr-step">
+        <span className="wr-step-n">02</span>
+        <h3>Check it</h3>
+        <p><code>doctor</code> reports engines, CDP ports, the MCP server and the vault. Exit 0 is healthy, 2 is broken.</p>
+        <pre className="wr-step-code">{`webrain doctor`}</pre>
+      </div>
+      <div className="wr-step">
+        <span className="wr-step-n">03</span>
+        <h3>Start the server</h3>
+        <p>stdio by default, or HTTP on a loopback port for networked clients. Register it in your client once.</p>
+        <pre className="wr-step-code">{`webrain mcp                # stdio for an MCP client
+webrain mcp --http 9223    # or loopback HTTP`}</pre>
+      </div>
+      <div className="wr-step">
+        <span className="wr-step-n">04</span>
+        <h3>Call a tool</h3>
+        <p>No model and no client needed to see the surface: <code>webrain tool</code> lists all 19, any one runs from the shell.</p>
+        <pre className="wr-step-code">{`webrain tool
+webrain tool navigate '{"url":"https://example.com"}'`}</pre>
+      </div>
+    </div>
+    <p className="wr-firstrun-note">Full walkthrough with an MCP client: <a href="/quickstart">Quickstart</a> · Install options, engines and ports: <a href="/installation">Installation</a> · Terminal only? <a href="/reference/cli">CLI guide</a>.</p>
+  </section>
+
   {/* ── CTA / install ────────────────────────────────────── */}
   <section className="wr-wrap wr-section">
     <div className="wr-band">
       <img className="wr-band-mesh" src="/images/landing/mesh-loop.gif" alt="" aria-hidden="true" width="560" height="315" loading="lazy" />
+      <img className="wr-band-still" src="/images/landing/mesh-poster.webp" alt="" aria-hidden="true" width="560" height="315" loading="lazy" />
       <span className="wr-kicker wr-kicker-center">Get started</span>
       <h2>Give your agent its own browser in two minutes.</h2>
       <p>Install one binary, keep your logins, and let your agent work. No selectors, no wrappers, no account.</p>
