@@ -4,19 +4,20 @@ description: Version history for webrain — the 19-tool MCP surface, watch/vide
 keywords: ["webrain changelog","webrain releases","MCP browser releases","webrain version history"]
 ---
 
+All notable changes, in reverse chronological order. The full version lives in
+[`CHANGELOG.md`](https://github.com/prokopis3/webrain/blob/main/CHANGELOG.md).
+
 ## Unreleased
 
 ### Changed
 
+- **npm package renamed to `@ixnk/webrain`** — the `@webrain` npm organization name was unavailable, so the wrapper (still unpublished) now uses the existing `@ixnk` scope; workflow, README, docs and landing references updated.
 - **Landing “What shipped” cards synced to v0.25.0** — replaced the v0.24.3 headlines with the all-engine SERP sets and wreq Chrome-145 browserless fallback; README, docs and changelog version pins remain at 0.25.0.
 
 ### Fixed
 
 - **Docker builder includes git and CMake for wreq/BoringSSL** — `btls-sys` runs git on its vendored BoringSSL tree and builds it with CMake; the Docker builder stage now installs `git`, `cmake`, `make`, `g++` and `libclang-dev`, fixing the v0.25.0 Engine image build.
 
-
-All notable changes, in reverse chronological order. The full version lives in
-[`CHANGELOG.md`](https://github.com/prokopis3/webrain/blob/main/CHANGELOG.md).
 
 ## v0.25.0 - 2026-12-23
 
@@ -26,7 +27,7 @@ This minor release adds one-shot **all-engine SERP sets** (`webrain serp --engin
 
 ### Changed — packaging & CI
 
-- **@webrain/cli npm publishing workflow active** — `.github/workflows/publish-npm.yml` runs after a successful `Release` (or manual dispatch after assets exist), validates the zero-dependency shim, requires `package.json`/`Cargo.toml` versions to match, skips already-published versions, and publishes with provenance. Requires repository secret `NPM_TOKEN` with publish access to the `@webrain` npm scope.
+- **@ixnk/webrain npm publishing workflow active** — `.github/workflows/publish-npm.yml` runs after a successful `Release` (or manual dispatch after assets exist), validates the zero-dependency shim, requires `package.json`/`Cargo.toml` versions to match, skips already-published versions, and publishes with provenance. Requires repository secret `NPM_TOKEN` with publish access to the `@ixnk` npm scope.
 ### Changed — SEO
 
 - **Full Mintlify SEO pass** — global `seo.metatags` OG/Twitter cover on `docs.webrayn.dev` (replaces 38 auto-OG URLs on `webrain.mintlify.site`); consolidated 37 duplicate body H1s into the optimized frontmatter title H1, preserving old H1 wording in titles/sidebar titles; optimized 21 meta descriptions to 70–160 characters while keeping original facts and keywords; added keywords to 31 pages; added `SoftwareApplication` + `FAQPage` structured data to the homepage.

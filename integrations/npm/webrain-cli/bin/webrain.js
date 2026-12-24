@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-// @webrain/cli — a zero-dependency downloader for the prebuilt webrain binary.
+// @ixnk/webrain — a zero-dependency downloader for the prebuilt webrain binary.
 //
 // It is deliberately not a bundled binary: npx must work on a clean machine
 // with no install scripts, so the release asset is fetched from GitHub, checked
