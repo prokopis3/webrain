@@ -1,23 +1,24 @@
 ---
-title: Install with npx
-description: Run the same webrain release binary through @ixnk/webrain — Node 18+, SHA-256 verified, no bundled binary.
-keywords: ["install webrain npx","@ixnk/webrain","Node install","webrain npm","MCP server installation"]
+title: Install with npm or Bun
+description: Install webrain globally with npm or Bun — the @ixnk/webrain wrapper downloads the same SHA-256-verified release binary.
+keywords: ["install webrain npm","install webrain bun","npm install -g @ixnk/webrain","bun add -g @ixnk/webrain","webrain npx","Node install","MCP server installation"]
 ---
 
 <Note>
-  **Published on npm:** `@ixnk/webrain` is live at **0.25.0**. Run
-  `npx @ixnk/webrain --version` to download and SHA-256-verify the same release
-  binary. The wrapper source lives in `integrations/npm/webrain-cli/`.
+  **Published on npm:** `@ixnk/webrain` is live at **0.25.0**. Install it globally
+  with `npm install -g @ixnk/webrain` or `bun add -g @ixnk/webrain` to get the
+  plain `webrain` command. The wrapper downloads and SHA-256-verifies the same
+  release binary; source lives in `integrations/npm/webrain-cli/`.
 </Note>
 
-`@ixnk/webrain` is the Node entry point to the same CLI and MCP server. It is a
+`@ixnk/webrain` is the Node/Bun entry point to the same CLI and MCP server. It is a
 **downloader, not a bundled binary**: it fetches the prebuilt release asset for
 your platform, verifies it against the release's `checksums.txt`, caches it, and
 runs it with your arguments.
 
 ## Requirements
 
-- **Node.js 18 or newer** (`integrations/npm/webrain-cli/package.json:11`).
+- **Node.js 18 or newer, or Bun** (`integrations/npm/webrain-cli/package.json:11`).
 - Network access the first time a version is used; after that the binary is
   cached and runs offline.
 - A platform with a published asset — Linux x86_64/aarch64 (glibc and musl),
@@ -28,23 +29,31 @@ There are no runtime dependencies, no postinstall script, and no telemetry. The
 shim's only network requests are the release binary and its checksums file, and
 only when that version is not already cached.
 
-## Use
-
-```bash
-npx @ixnk/webrain --version
-npx @ixnk/webrain install          # first run: downloads Chrome for Testing
-npx @ixnk/webrain doctor
-npx @ixnk/webrain mcp --http 9223
-```
-
-Or install it globally and keep the plain command:
+## Install globally (recommended)
 
 ```bash
 npm install -g @ixnk/webrain
-webrain doctor
+# or with Bun
+bun add -g @ixnk/webrain
 ```
 
-`npx webrain` is **not** this package — that name belongs to an unrelated project.
+Then use the plain command:
+
+```bash
+webrain --version
+webrain install          # first run: downloads Chrome for Testing
+webrain doctor
+webrain mcp --http 9223
+```
+
+## Run without installing
+
+```bash
+npx @ixnk/webrain --version
+bunx @ixnk/webrain --version
+```
+
+`npx webrain` / `bunx webrain` is **not** this package — that name belongs to an unrelated project.
 Always use the scope: `@ixnk/webrain`.
 
 ## What it does on first run

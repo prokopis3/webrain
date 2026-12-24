@@ -61,8 +61,8 @@ scripts live as long as the tab.
 | `WEBRAIN_HTTP_TOKEN` | Bearer token for the HTTP transport, compared in constant time. Required on a non-loopback bind | unset (open on loopback) |
 | `WEBRAIN_ALLOW_UNAUTHENTICATED` | Set `1` to permit a non-loopback HTTP bind with no token — otherwise startup refuses | off |
 | `WEBRAIN_NO_STATE` | Set `1` to refuse the vault / launch / login / session tools and clamp fan-out (shared-instance mode) | off |
-| `WEBRAIN_INSTALL_DIR` | Installer / npx wrapper only: directory to install the `webrain` binary into instead of the default (`~/.local/bin` on Unix, or the npx per-version cache) | unset (default location) |
-| `WEBRAIN_VERSION` | npx wrapper only: release version to download and run, e.g. `0.25.0`; a leading `v` is accepted | package version |
+| `WEBRAIN_INSTALL_DIR` | Installer / npm/Bun wrapper only: directory to install the `webrain` binary into instead of the default (`~/.local/bin` on Unix, or the npm/Bun per-version cache) | unset (default location) |
+| `WEBRAIN_VERSION` | npm/Bun wrapper only: release version to download and run, e.g. `0.25.0`; a leading `v` is accepted | package version |
 | `RUST_LOG` | Log verbosity (`webrain=info,tungstenite=warn`) | as above |
 
 ## Vision `ask` chain

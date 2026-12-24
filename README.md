@@ -52,7 +52,16 @@ register `webrain mcp` as a stdio MCP server in my client, then verify with `web
 and call navigate + extract on https://example.com. Report both results.
 ```
 
-Or install it yourself — one binary, no runtime toolchain:
+Or install it globally with **npm or Bun** — Node 18+ / Bun, downloads and SHA-256-verifies the same release binary:
+
+```bash
+npm install -g @ixnk/webrain
+# or
+bun add -g @ixnk/webrain
+webrain --version
+```
+
+Prefer a standalone binary, with no runtime toolchain?
 
 ```bash
 # Linux / macOS
@@ -77,22 +86,24 @@ docker run --rm -it ghcr.io/prokopis3/webrain:latest mcp
 ```
 
 More paths — Homebrew, Scoop, `cargo install`, manual binary, from source — are in
-[installation](https://docs.webrayn.dev/installation). Node 18+ users get the same
-SHA-256-verified binary through the `@ixnk/webrain` npx wrapper — published on npm
-at **0.25.0**; usage is in [installation-npx](https://docs.webrayn.dev/installation-npx).
+[installation](https://docs.webrayn.dev/installation). Node 18+ and Bun users can
+install the `@ixnk/webrain` wrapper globally (`npm install -g @ixnk/webrain` or
+`bun add -g @ixnk/webrain`) for the plain `webrain` command; one-off runs use
+`npx @ixnk/webrain` / `bunx @ixnk/webrain`. Usage: [npm / Bun guide](https://docs.webrayn.dev/installation-npx).
 
 ### Pick your path
 
 | I am… | Start with |
 |---|---|
 | 🤖 **An agent user** (Claude Code, Cursor, Copilot, Codex, DeepSeek Harness) | Paste the install prompt above, or register `claude mcp add webrain -- webrain mcp`. Connect guide: [MCP clients](https://docs.webrayn.dev/mcp/server). |
+| 📦 **Node or Bun user** | `npm install -g @ixnk/webrain` or `bun add -g @ixnk/webrain` — then plain `webrain`. Guide: [npm / Bun](https://docs.webrayn.dev/installation-npx). |
 | 💻 **Working in a terminal — no LLM** | `webrain read https://example.com` — one binary, no model, no API key. Full guide: [CLI guide](https://docs.webrayn.dev/reference/cli). |
 | 📦 **Shipping in a container or CI** | `docker run --rm -it ghcr.io/prokopis3/webrain:latest mcp` — published GHCR image, or build from `docker/Dockerfile`. See [Deployment](https://docs.webrayn.dev/deployment). |
 
-**Platforms & prerequisites.** Native binaries: Linux x86_64/aarch64 (glibc; static musl for x86_64), macOS arm64/x86_64, Windows x86_64/aarch64. No runtime toolchain is required. Node 18+ is only needed for the `@ixnk/webrain` npx wrapper. The published container is `linux/amd64`. Details: [Installation](https://docs.webrayn.dev/installation).
+**Platforms & prerequisites.** Native binaries: Linux x86_64/aarch64 (glibc; static musl for x86_64), macOS arm64/x86_64, Windows x86_64/aarch64. No runtime toolchain is required. Node 18+ or Bun is only needed for the `@ixnk/webrain` npm/Bun wrapper. The published container is `linux/amd64`. Details: [Installation](https://docs.webrayn.dev/installation).
 
 > [!NOTE]
-> `@ixnk/webrain` is published on npm at **0.25.0**: `npx @ixnk/webrain --version`. It downloads and SHA-256-verifies the same release binary; usage: [installation-npx](https://docs.webrayn.dev/installation-npx).
+> `@ixnk/webrain` is published on npm at **0.25.0**. Install it globally with `npm install -g @ixnk/webrain` or `bun add -g @ixnk/webrain`; one-off runs use `npx @ixnk/webrain` or `bunx @ixnk/webrain`. It downloads and SHA-256-verifies the same release binary; usage: [installation-npx](https://docs.webrayn.dev/installation-npx).
 
 > [!NOTE]
 > Docker is published at **`ghcr.io/prokopis3/webrain`** with `latest` and version tags such as `0.25.0` (linux/amd64). For loopback HTTP MCP with persistent volumes use `docker compose -f docker/docker-compose.yml up -d`; to build for another platform use `docker build -f docker/Dockerfile -t webrain .`.
