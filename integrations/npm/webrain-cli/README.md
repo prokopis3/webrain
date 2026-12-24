@@ -1,35 +1,43 @@
 # @ixnk/webrain
 
-The `webrain` command for Node users. This package is a small downloader, not a
+The `webrain` command for Node and Bun users. This package is a small downloader, not a
 bundled binary: it fetches the prebuilt Rust binary for your platform from the
 GitHub release, verifies it against the release's `checksums.txt`, caches it, and
 runs it with your arguments.
 
 ## Requirements
 
-- Node.js 18 or newer.
+- Node.js 18 or newer, or Bun.
 - Network access the first time a version is used. After that the binary is
   cached and runs offline.
 
-## Use
-
-```bash
-npx @ixnk/webrain --version
-npx @ixnk/webrain doctor
-npx @ixnk/webrain install          # first run: downloads Chrome for Testing
-npx @ixnk/webrain mcp --http 9223
-```
-
-Or install it globally:
+## Install globally (recommended)
 
 ```bash
 npm install -g @ixnk/webrain
+# or with Bun
+bun add -g @ixnk/webrain
+```
+
+Then use the plain command:
+
+```bash
+webrain --version
+webrain install          # first run: downloads Chrome for Testing
 webrain doctor
+webrain mcp --http 9223
+```
+
+## Run without installing
+
+```bash
+npx @ixnk/webrain --version
+bunx @ixnk/webrain --version
 ```
 
 The command is the same `webrain` CLI the shell installers provide. There are no
-runtime dependencies, no postinstall scripts, and no telemetry. Once the npm
-package is installed, the shim makes only two network requests — the release
+runtime dependencies, no postinstall scripts, and no telemetry. Once the
+package is installed (npm or Bun), the shim makes only two network requests — the release
 binary and its checksums file — and only when that version is not cached.
 
 ## What it downloads
