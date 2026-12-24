@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **npm package renamed to `@ixnk/webrain`** — the `@webrain` npm organization name was unavailable, so the wrapper (still unpublished) now uses the existing `@ixnk` scope; workflow, README, docs and landing references updated.
 - **Landing “What shipped” cards synced to v0.25.0** — replaced the v0.24.3 headlines with the all-engine SERP sets and wreq Chrome-145 browserless fallback; README, docs and changelog version pins remain at 0.25.0.
 
 ### Fixed
@@ -22,7 +23,7 @@ This minor release adds one-shot **all-engine SERP sets** (`webrain serp --engin
 
 ### Changed — packaging & CI
 
-- **@webrain/cli npm publishing workflow active** — `.github/workflows/publish-npm.yml` runs after a successful `Release` (or manual dispatch after assets exist), validates the zero-dependency shim, requires `package.json`/`Cargo.toml` versions to match, skips already-published versions, and publishes with provenance. Requires repository secret `NPM_TOKEN` with publish access to the `@webrain` npm scope.
+- **@ixnk/webrain npm publishing workflow active** — `.github/workflows/publish-npm.yml` runs after a successful `Release` (or manual dispatch after assets exist), validates the zero-dependency shim, requires `package.json`/`Cargo.toml` versions to match, skips already-published versions, and publishes with provenance. Requires repository secret `NPM_TOKEN` with publish access to the `@ixnk` npm scope.
 
 ### Changed — SEO
 
@@ -233,7 +234,7 @@ conditional GET.
   login/launch flow does), "no Node.js" was false for the `copilot` runtime, and the capability table
   now separates implemented / best-effort / detect-only with a "widget cleared ≠ destination content"
   caveat. The static chat screenshot (`docs/images/chat-html-answer.png`) was removed; the real chat
-  recording (`chat-turn.gif`) moved into the chat guide. Adds the `@webrain/cli` npx wrapper
+  recording (`chat-turn.gif`) moved into the chat guide. Adds the `@ixnk/webrain` npx wrapper
   (`integrations/npm/webrain-cli`) — a zero-dependency downloader that SHA-256-verifies the release
   binary — with a manual publish workflow.
 - **`observe{what:"pixel"}` honours `format`/`quality`.** Tiles were hard-wired to PNG: `format`

@@ -1,18 +1,18 @@
 ---
 title: Install with npx
-description: Run the same webrain release binary through @webrain/cli — Node 18+, SHA-256 verified, no bundled binary.
-keywords: ["install webrain npx","@webrain/cli","Node install","webrain npm","MCP server installation"]
+description: Run the same webrain release binary through @ixnk/webrain — Node 18+, SHA-256 verified, no bundled binary.
+keywords: ["install webrain npx","@ixnk/webrain","Node install","webrain npm","MCP server installation"]
 ---
 
 <Note>
-  **Shipping in the next release.** `@webrain/cli` is in this repository
+  **Shipping in the next release.** `@ixnk/webrain` is in this repository
   (`integrations/npm/webrain-cli/`) and is **not yet published to npm** (checked
   2026-12-23: the registry returns 404). Until it is published, use the
   [shell installer](/installation) or run the shim in place:
   `node integrations/npm/webrain-cli/bin/webrain.js --version`.
 </Note>
 
-`@webrain/cli` is the Node entry point to the same CLI and MCP server. It is a
+`@ixnk/webrain` is the Node entry point to the same CLI and MCP server. It is a
 **downloader, not a bundled binary**: it fetches the prebuilt release asset for
 your platform, verifies it against the release's `checksums.txt`, caches it, and
 runs it with your arguments.
@@ -33,21 +33,21 @@ only when that version is not already cached.
 ## Use
 
 ```bash
-npx @webrain/cli --version
-npx @webrain/cli install          # first run: downloads Chrome for Testing
-npx @webrain/cli doctor
-npx @webrain/cli mcp --http 9223
+npx @ixnk/webrain --version
+npx @ixnk/webrain install          # first run: downloads Chrome for Testing
+npx @ixnk/webrain doctor
+npx @ixnk/webrain mcp --http 9223
 ```
 
 Or install it globally and keep the plain command:
 
 ```bash
-npm install -g @webrain/cli
+npm install -g @ixnk/webrain
 webrain doctor
 ```
 
 `npx webrain` is **not** this package — that name belongs to an unrelated project.
-Always use the scope: `@webrain/cli`.
+Always use the scope: `@ixnk/webrain`.
 
 ## What it does on first run
 
@@ -68,7 +68,7 @@ Always use the scope: `@webrain/cli`.
 | Variable | Effect |
 |---|---|
 | `WEBRAIN_INSTALL_DIR` | Put the binary in this directory instead of the per-version cache. It is the same variable the **Unix** installer uses; if a `webrain` binary is already there, it is used as-is (`bin/webrain.js:75-84`) |
-| `WEBRAIN_VERSION` | Pin a release, e.g. `WEBRAIN_VERSION=0.25.0 npx @webrain/cli --version`. A leading `v` is accepted; the default is the package's own version (`bin/webrain.js:27-33`) |
+| `WEBRAIN_VERSION` | Pin a release, e.g. `WEBRAIN_VERSION=0.25.0 npx @ixnk/webrain --version`. A leading `v` is accepted; the default is the package's own version (`bin/webrain.js:27-33`) |
 
 Default cache: `~/.cache/webrain/<version>/` — it uses `os.homedir()`, so on
 Windows that is `%USERPROFILE%\.cache\webrain\<version>\`, not
@@ -77,7 +77,7 @@ two paths do not share a binary.
 
 ## Compared with the shell installer
 
-| | `npx @webrain/cli` | Shell installer |
+| | `npx @ixnk/webrain` | Shell installer |
 |---|---|---|
 | Prerequisite | Node.js 18+ | a POSIX shell (or PowerShell on Windows) |
 | What is installed | the same release binary, downloaded and SHA-256 verified | the same release binary, SHA-256 verified |

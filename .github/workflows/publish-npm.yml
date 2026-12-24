@@ -1,5 +1,5 @@
 # ============================================================================
-# Publish @webrain/cli to the npm registry.
+# Publish @ixnk/webrain to the npm registry.
 # ============================================================================
 # The package is a zero-dependency downloader shim: `npm publish` is the whole
 # build, so there is no `npm ci` and no build step.
@@ -10,13 +10,13 @@
 # is skipped instead of failing.
 #
 # Required repository secret: NPM_TOKEN — an npm automation token (or granular
-# token with read/write + bypass 2FA) whose account can publish in the @webrain
+# token with read/write + bypass 2FA) whose account can publish in the @ixnk
 # scope. Provenance uses the built-in OIDC token via id-token: write, not a
 # GitHub token. If the version is not yet on npm and NPM_TOKEN is unset, the
 # token check fails with the exact setup instruction.
 # ============================================================================
 
-name: Publish @webrain/cli
+name: Publish @ixnk/webrain
 
 on:
   workflow_run:
@@ -34,7 +34,7 @@ permissions:
 
 jobs:
   publish:
-    name: Validate and publish @webrain/cli
+    name: Validate and publish @ixnk/webrain
     runs-on: ubuntu-latest
     if: >-
       github.event_name == 'workflow_dispatch' ||
@@ -59,7 +59,7 @@ jobs:
           node -e '
             const pkg = require("./package.json");
             const fail = (message) => { console.error(message); process.exit(1); };
-            if (pkg.name !== "@webrain/cli") fail(`unexpected package name: ${pkg.name}`);
+            if (pkg.name !== "@ixnk/webrain") fail(`unexpected package name: ${pkg.name}`);
             if (pkg.bin?.webrain !== "bin/webrain.js") fail("bin.webrain must point at bin/webrain.js");
             if (pkg.engines?.node !== ">=18") fail("engines.node must stay >=18");
             if (pkg.dependencies || pkg.optionalDependencies || pkg.peerDependencies) fail("runtime dependencies are not allowed");
@@ -85,7 +85,7 @@ jobs:
             exit 1
           fi
           echo "version=$PKG_VERSION" >> "$GITHUB_OUTPUT"
-          echo "Validated @webrain/cli@$PKG_VERSION against Cargo.toml"
+          echo "Validated @ixnk/webrain@$PKG_VERSION against Cargo.toml"
 
       - name: Check the registry
         id: registry
@@ -95,8 +95,8 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          if npm view "@webrain/cli@$VERSION" version >/dev/null 2>&1; then
-            echo "::notice::@webrain/cli@$VERSION is already published; nothing to do."
+          if npm view "@ixnk/webrain@$VERSION" version >/dev/null 2>&1; then
+            echo "::notice::@ixnk/webrain@$VERSION is already published; nothing to do."
             echo "publish=false" >> "$GITHUB_OUTPUT"
           else
             echo "publish=true" >> "$GITHUB_OUTPUT"
@@ -110,7 +110,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -z "${NODE_AUTH_TOKEN:-}" ]]; then
-            echo "::error::NPM_TOKEN is not set; add an npm automation token (or granular token with publish rights and 2FA bypass) that can publish @webrain/cli in the @webrain npm scope, then re-run this workflow."
+            echo "::error::NPM_TOKEN is not set; add an npm automation token (or granular token with publish rights and 2FA bypass) that can publish @ixnk/webrain in the @ixnk npm scope, then re-run this workflow."
             exit 1
           fi
 
@@ -124,4 +124,4 @@ jobs:
         run: |
           set -euo pipefail
           npm publish --access public --provenance
-          echo "published @webrain/cli@$VERSION"
+          echo "published @ixnk/webrain@$VERSION"

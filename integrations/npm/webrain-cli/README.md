@@ -1,4 +1,4 @@
-# @webrain/cli
+# @ixnk/webrain
 
 The `webrain` command for Node users. This package is a small downloader, not a
 bundled binary: it fetches the prebuilt Rust binary for your platform from the
@@ -14,16 +14,16 @@ runs it with your arguments.
 ## Use
 
 ```bash
-npx @webrain/cli --version
-npx @webrain/cli doctor
-npx @webrain/cli install          # first run: downloads Chrome for Testing
-npx @webrain/cli mcp --http 9223
+npx @ixnk/webrain --version
+npx @ixnk/webrain doctor
+npx @ixnk/webrain install          # first run: downloads Chrome for Testing
+npx @ixnk/webrain mcp --http 9223
 ```
 
 Or install it globally:
 
 ```bash
-npm install -g @webrain/cli
+npm install -g @ixnk/webrain
 webrain doctor
 ```
 
@@ -62,7 +62,7 @@ cannot replace a working install.
   default cache. It is the same variable `scripts/install.sh` uses. If a
   `webrain` binary is already there, it is used as-is.
 - `WEBRAIN_VERSION` — pin a release, for example
-  `WEBRAIN_VERSION=0.25.0 npx @webrain/cli --version`. A leading `v` is
+  `WEBRAIN_VERSION=0.25.0 npx @ixnk/webrain --version`. A leading `v` is
   accepted. The default is this package's own version.
 
 Default cache: `~/.cache/webrain/<version>/`.
@@ -102,6 +102,6 @@ registry, and runs `npm publish --access public --provenance`.
 
 **Required repository secret:** `NPM_TOKEN` — an npm automation token (or a granular
 token with read/write permission and 2FA bypass) belonging to an account that can
-publish in the `@webrain` npm scope. The workflow uses the built-in OIDC
+publish in the `@ixnk` npm scope. The workflow uses the built-in OIDC
 `id-token` for provenance; a GitHub token cannot publish to npm. If the version is
 not yet on npm and `NPM_TOKEN` is unset, the token check fails with instructions.
