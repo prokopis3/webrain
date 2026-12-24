@@ -77,9 +77,9 @@ docker run --rm -it ghcr.io/prokopis3/webrain:latest mcp
 ```
 
 More paths — Homebrew, Scoop, `cargo install`, manual binary, from source — are in
-[installation](https://docs.webrayn.dev/installation). Node 18+ users will get the same
-SHA-256-verified binary through the `@ixnk/webrain` npx wrapper — **not published yet**;
-status and usage are in [installation-npx](https://docs.webrayn.dev/installation-npx).
+[installation](https://docs.webrayn.dev/installation). Node 18+ users get the same
+SHA-256-verified binary through the `@ixnk/webrain` npx wrapper — published on npm
+at **0.25.0**; usage is in [installation-npx](https://docs.webrayn.dev/installation-npx).
 
 ### Pick your path
 
@@ -89,10 +89,10 @@ status and usage are in [installation-npx](https://docs.webrayn.dev/installation
 | 💻 **Working in a terminal — no LLM** | `webrain read https://example.com` — one binary, no model, no API key. Full guide: [CLI guide](https://docs.webrayn.dev/reference/cli). |
 | 📦 **Shipping in a container or CI** | `docker run --rm -it ghcr.io/prokopis3/webrain:latest mcp` — published GHCR image, or build from `docker/Dockerfile`. See [Deployment](https://docs.webrayn.dev/deployment). |
 
-**Platforms & prerequisites.** Native binaries: Linux x86_64/aarch64 (glibc; static musl for x86_64), macOS arm64/x86_64, Windows x86_64/aarch64. No runtime toolchain is required. Node 18+ is only needed for the forthcoming `@ixnk/webrain` npx wrapper. The published container is `linux/amd64`. Details: [Installation](https://docs.webrayn.dev/installation).
+**Platforms & prerequisites.** Native binaries: Linux x86_64/aarch64 (glibc; static musl for x86_64), macOS arm64/x86_64, Windows x86_64/aarch64. No runtime toolchain is required. Node 18+ is only needed for the `@ixnk/webrain` npx wrapper. The published container is `linux/amd64`. Details: [Installation](https://docs.webrayn.dev/installation).
 
-> [!IMPORTANT]
-> `@ixnk/webrain` on npm is **not published yet** (the registry returns 404). Use the installers above or run the shim from a checkout; status and usage: [installation-npx](https://docs.webrayn.dev/installation-npx).
+> [!NOTE]
+> `@ixnk/webrain` is published on npm at **0.25.0**: `npx @ixnk/webrain --version`. It downloads and SHA-256-verifies the same release binary; usage: [installation-npx](https://docs.webrayn.dev/installation-npx).
 
 > [!NOTE]
 > Docker is published at **`ghcr.io/prokopis3/webrain`** with `latest` and version tags such as `0.25.0` (linux/amd64). For loopback HTTP MCP with persistent volumes use `docker compose -f docker/docker-compose.yml up -d`; to build for another platform use `docker build -f docker/Dockerfile -t webrain .`.

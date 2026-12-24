@@ -37,7 +37,7 @@ structuredData:
         name: "Do I need Node.js?"
         acceptedAnswer:
           "@type": Answer
-          text: "No. The MCP server and CLI are one static Rust binary. Node 18+ is only for the upcoming @ixnk/webrain npx wrapper (not yet published); webrain chat uses the Copilot runtime installed with webrain install copilot."
+          text: "No. The MCP server and CLI are one static Rust binary. Node 18+ is only for the @ixnk/webrain npx wrapper (published on npm at 0.25.0); webrain chat uses the Copilot runtime installed with webrain install copilot."
       - "@type": Question
         name: "Does webrain solve any CAPTCHA?"
         acceptedAnswer:
@@ -194,7 +194,7 @@ structuredData:
         </div>
         <p className="wr-install-note">
           Then <code>webrain doctor</code> proves the install and <code>webrain install</code> fetches Chrome for Testing.
-          The <code>@ixnk/webrain</code> npx wrapper is <a href="/installation-npx">not yet published to npm</a> — see its status page.
+          The <code>@ixnk/webrain</code> npx wrapper is <a href="/installation-npx">published on npm</a> — run <code>npx @ixnk/webrain --version</code>.
           The Dockerfile tab pulls the published image <code>ghcr.io/prokopis3/webrain:latest</code> (pin a tag such as <code>0.25.0</code>; linux/amd64) — to build locally instead: <code>docker build -f docker/Dockerfile -t webrain .</code>. The entrypoint is <code>webrain</code>; mount volumes for <code>/root/.config/webrain</code> (vault + profiles) and <code>/root/.cache/webrain</code> (engines) to persist state.
         </p>
       </div>
@@ -774,7 +774,7 @@ structuredData:
     <div className="wr-faq">
       <div className="wr-faq-card">
         <h3>Do I need Node.js?</h3>
-        <p>No. The MCP server and CLI are one static Rust binary. Node 18+ is only for the upcoming <code>@ixnk/webrain</code> npx wrapper (not yet published); <code>webrain chat</code> uses the Copilot runtime installed with <code>webrain install copilot</code>.</p>
+        <p>No. The MCP server and CLI are one static Rust binary. Node 18+ is only for the <code>@ixnk/webrain</code> npx wrapper (published on npm at 0.25.0); <code>webrain chat</code> uses the Copilot runtime installed with <code>webrain install copilot</code>.</p>
       </div>
       <div className="wr-faq-card">
         <h3>Does webrain solve any CAPTCHA?</h3>
