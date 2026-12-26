@@ -11,7 +11,7 @@ scripts live as long as the tab.
 | Variable | Description | Default |
 |---|---|---|
 | `CDP_URL` | CDP endpoint to attach to | `http://127.0.0.1:9222` |
-| `WEBRAIN_PROXIES` | Proxy rotation pool — comma/newline-separated proxy URLs, round-robin in list order (first entry used first), with a walled exit resting 120 s before it is retried. Applied by **every HTTP fetch** (`serp`, `scrape`, `download`, `crawl` sitemap/validate, `webrain read`, `batch op=scrape\|read`) — per request, so a batch spreads across exits — and baked into the google/brave auto-launched SERP Chrome. It is **not** a browser-lane pool: browser tools take their exit at launch or from a Chrome session context; use `cdp_urls` for one browser per proxy. Process-global — an explicit per-call `proxy` overrides it and never rotates. The browserless `wreq` fallback retry uses the same exit as the first attempt | unset (no pool) |
+| `WEBRAIN_PROXIES` | Proxy rotation pool — comma/newline-separated proxy URLs, round-robin in list order (first entry used first), with a walled exit resting 120 s before it is retried. Applied by **every HTTP fetch** (`serp`, `scrape`, `download`, `crawl` sitemap/validate, `webrain read`, `batch op=scrape\|read`) — per request, so a batch spreads across exits — and baked into the google/brave auto-launched SERP Chrome. It is **not** a browser-lane pool: browser tools take their exit at launch or from a Chrome session context; use `cdp_urls` for one browser per proxy. Process-global — an explicit per-call `proxy` overrides it and never rotates. The browserless `wreq` fallback reuses an already-selected proxy; paths that resolve the pool per attempt (`crawl` bodies, `batch` `read`, PDF URLs) may advance to the next entry on retry | unset (no pool) |
 | `WEBRAIN_HTTP_CACHE` | Set `0`/`off`/`false`/`no` to disable the HTTP revalidation cache (conditional GETs on repeat fetches) | on |
 | `WEBRAIN_HTTP_CACHE_DIR` | Dir holding the HTTP cache metadata file | platform cache dir (`%LOCALAPPDATA%\webrain`, `~/.cache/webrain`) |
 | `WEBRAIN_DOWNLOAD_MAX_BYTES` | Per-file size cap in bytes for the `download` http engine | `536870912` (512 MiB) |
@@ -68,8 +68,9 @@ scripts live as long as the tab.
 <Note>
   **No environment variable controls the browserless HTTPS transport fallback.** On non-musl
   builds a failed or gated `ureq` request may be retried once automatically through a `wreq`
-  Chrome-145 fingerprint client, using the same proxy exit as the first attempt
-  (`WEBRAIN_PROXIES` or the explicit `proxy`). Static musl builds are `ureq`-only.
+  Chrome-145 fingerprint client. An already-selected proxy is reused for the retry;
+  paths that resolve the pool per attempt (`crawl` bodies, `batch` `read`, PDF URLs)
+  may advance to the next `WEBRAIN_PROXIES` entry. Static musl builds are `ureq`-only.
   `--no-fallback` is unrelated: it only disables the SERP engine/provider fallback chain, not
   this retry. Per-path triggers: [Tools reference](/reference/tools#browserless-https-fallback).
 </Note>
