@@ -18,8 +18,8 @@
 # Required repository secret: LOBEHUB_CLI_API_KEY — an API key created in
 # LobeHub (Settings → API Keys) for the account that owns the listing, with
 # full access (`*`) or the `agent:read` + `agent:write` scopes (the Market
-# namespace is gated by `agent:*`). Without it the job stops and prints how to
-# add the secret.
+# namespace is gated by `agent:*`). The key is available only to the isolated
+# publish step; it is never exposed to the downloaded release binary.
 # ============================================================================
 
 name: Publish LobeHub Marketplace listing
@@ -33,6 +33,7 @@ on:
       version:
         description: Version to publish (defaults to the version in lhm.plugin.json)
         required: false
+        type: string
 
 concurrency:
   group: publish-lobehub-market
@@ -42,22 +43,24 @@ permissions:
   contents: read
 
 jobs:
-  publish:
-    name: Publish prokopis3-webrain to LobeHub Market
+  introspect:
+    name: Generate the release manifest without publishing credentials
     runs-on: ubuntu-latest
     if: >-
       github.event_name == 'workflow_dispatch' ||
       github.event.workflow_run.conclusion == 'success'
     timeout-minutes: 15
-    env:
-      LOBEHUB_CLI_API_KEY: ${{ secrets.LOBEHUB_CLI_API_KEY }}
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.ref }}
+          ref: main
           persist-credentials: false
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
 
@@ -66,12 +69,19 @@ jobs:
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
+          RELEASE_EVENT: ${{ github.event.workflow_run.event }}
           RELEASE_TAG: ${{ github.event.workflow_run.head_branch }}
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
           DISPATCH_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           VERSION=""
           if [ "$EVENT_NAME" = "workflow_run" ]; then
+            if [ "$RELEASE_EVENT" != "push" ]; then
+              echo "::error::Only a tag-push Release workflow can trigger marketplace publishing (event=$RELEASE_EVENT)" >&2
+              exit 1
+            fi
             TAG="$RELEASE_TAG"
             case "$TAG" in
               v*) VERSION="${TAG#v}" ;;
@@ -83,21 +93,19 @@ jobs:
           if [ -z "$VERSION" ]; then
             VERSION="$(node -e 'console.log(JSON.parse(require("node:fs").readFileSync("lhm.plugin.json","utf8")).version)')"
           fi
-          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::expected a semver version (X.Y.Z), got '$VERSION'" >&2
             exit 1
           fi
+          if [ "$EVENT_NAME" = "workflow_run" ]; then
+            TAG_SHA="$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)"
+            if [ "$TAG_SHA" != "$RELEASE_SHA" ]; then
+              echo "::error::Release tag v$VERSION resolves to $TAG_SHA, not triggering workflow SHA $RELEASE_SHA" >&2
+              exit 1
+            fi
+          fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Publishing version $VERSION"
-
-      - name: Check the LobeHub CLI credential
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ -z "${LOBEHUB_CLI_API_KEY:-}" ]; then
-            echo "::error::LOBEHUB_CLI_API_KEY is not set. Create an API key in LobeHub (Settings → API Keys) for the listing owner with full access or agent:read + agent:write, then add it as the repository secret LOBEHUB_CLI_API_KEY."
-            exit 1
-          fi
 
       - name: Install the LobeHub CLI
         run: npm install -g @lobehub/cli@0.1.1
@@ -123,7 +131,18 @@ jobs:
           mv "$DEST/webrain-linux-x86_64" "$DEST/webrain"
           chmod +x "$DEST/webrain"
           echo "$DEST" >> "$GITHUB_PATH"
-          "$DEST/webrain" --version
+
+      - name: Verify the introspection binary version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ACTUAL_VERSION="$(webrain --version)"
+          if [[ "$ACTUAL_VERSION" != *"$VERSION"* ]]; then
+            echo "::error::release binary reports '$ACTUAL_VERSION', expected version $VERSION" >&2
+            exit 1
+          fi
 
       - name: Refresh lhm.plugin.json from the live MCP server
         shell: bash
@@ -131,8 +150,71 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: lh market mcp init --refresh --stdio "webrain mcp" --version "$VERSION"
 
+      - name: Validate refreshed manifest
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const manifest = JSON.parse(fs.readFileSync("lhm.plugin.json", "utf8"));
+            if (manifest.identifier !== "prokopis3-webrain") throw new Error("unexpected manifest identifier");
+            if (manifest.version !== process.env.VERSION) throw new Error(`manifest version ${manifest.version} does not match ${process.env.VERSION}`);
+            if (!Array.isArray(manifest.tools) || manifest.tools.length === 0) throw new Error("manifest has no tools");
+          '
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: lobehub-manifest
+          path: lhm.plugin.json
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish prokopis3-webrain to LobeHub Market
+    needs: introspect
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: lobehub-manifest
+          path: ${{ runner.temp }}/lobehub-manifest
+
+      - name: Validate downloaded manifest
+        working-directory: ${{ runner.temp }}/lobehub-manifest
+        env:
+          VERSION: ${{ needs.introspect.outputs.version }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const manifest = JSON.parse(fs.readFileSync("lhm.plugin.json", "utf8"));
+            if (manifest.identifier !== "prokopis3-webrain") throw new Error("unexpected manifest identifier");
+            if (manifest.version !== process.env.VERSION) throw new Error(`manifest version ${manifest.version} does not match ${process.env.VERSION}`);
+            if (!Array.isArray(manifest.tools) || manifest.tools.length === 0) throw new Error("manifest has no tools");
+          '
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+
+      - name: Install the LobeHub CLI
+        run: npm install -g @lobehub/cli@0.1.1
+
       - name: Preflight
+        working-directory: ${{ runner.temp }}/lobehub-manifest
         run: lh market mcp publish --dry-run
 
       - name: Publish to the LobeHub Marketplace
-        run: lh market mcp publish --wait --timeout 300
+        working-directory: ${{ runner.temp }}/lobehub-manifest
+        env:
+          LOBEHUB_CLI_API_KEY: ${{ secrets.LOBEHUB_CLI_API_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${LOBEHUB_CLI_API_KEY:-}" ]; then
+            echo "::error::LOBEHUB_CLI_API_KEY is not set. Add an API key for the listing owner with full access or agent:read + agent:write." >&2
+            exit 1
+          fi
+          lh market mcp publish --wait --timeout 300
