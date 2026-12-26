@@ -83,6 +83,16 @@ structuredData:
         acceptedAnswer:
           "@type": Answer
           text: "Yes. Run the published image ghcr.io/prokopis3/webrain:latest (linux/amd64; pin a tag such as 0.25.0) or build from docker/Dockerfile. The compose file publishes HTTP MCP on host loopback only and mounts persistent volumes."
+      - "@type": Question
+        name: "Which MCP clients work with webrain?"
+        acceptedAnswer:
+          "@type": Answer
+          text: "Any client that speaks MCP over stdio or HTTP — Claude Code, Claude Desktop, Cursor, VS Code / Copilot, Codex, Zed, Gemini, Windsurf, Cline, OpenCode, Qwen Code, Kimi, DeepSeek Harness, LobeHub and your own agent loop. Register webrain mcp or run webrain mcp --http 9223."
+      - "@type": Question
+        name: "Does webrain work with LobeHub?"
+        acceptedAnswer:
+          "@type": Answer
+          text: "Yes. LobeHub Desktop connects to webrain mcp over local stdio. LobeHub Cloud needs a Streamable HTTP endpoint it can reach: run webrain mcp --http 9223 behind a TLS tunnel or reverse proxy and protect it with a bearer token (WEBRAIN_HTTP_TOKEN). Setup guide: https://docs.webrain.sh/mcp/lobehub."
 ---
 ---
 
@@ -815,7 +825,11 @@ structuredData:
       </div>
       <div className="wr-faq-card">
         <h3>Which MCP clients work with webrain?</h3>
-        <p>Any client that speaks MCP over stdio or HTTP — Claude Code, Claude Desktop, Cursor, VS Code / Copilot, Codex, Zed, Gemini, Windsurf, Cline, OpenCode, Qwen Code, Kimi, DeepSeek Harness and your own agent loop. Register <code>webrain mcp</code> or run <code>webrain mcp --http 9223</code>.</p>
+        <p>Any client that speaks MCP over stdio or HTTP — Claude Code, Claude Desktop, Cursor, VS Code / Copilot, Codex, Zed, Gemini, Windsurf, Cline, OpenCode, Qwen Code, Kimi, DeepSeek Harness, <a href="/mcp/lobehub">LobeHub</a> and your own agent loop. Register <code>webrain mcp</code> or run <code>webrain mcp --http 9223</code>.</p>
+      </div>
+      <div className="wr-faq-card">
+        <h3>Does webrain work with LobeHub?</h3>
+        <p>Yes. LobeHub Desktop connects to <code>webrain mcp</code> over local stdio. LobeHub Cloud needs a Streamable HTTP endpoint it can reach: run <code>webrain mcp --http 9223</code> behind a TLS tunnel or reverse proxy and protect it with a bearer token (<code>WEBRAIN_HTTP_TOKEN</code>). See the <a href="/mcp/lobehub">LobeHub setup guide</a>.</p>
       </div>
       <div className="wr-faq-card">
         <h3>Is webrain a browser MCP server?</h3>
@@ -896,6 +910,7 @@ structuredData:
         <a href="/installation">Installation <span>every install path</span></a>
         <a href="/mcp/server">MCP server <span>stdin/out &amp; HTTP</span></a>
         <a href="/mcp/claude">Claude · Cursor · Copilot · Harness <span>client setup</span></a>
+        <a href="/mcp/lobehub">LobeHub <span>Desktop stdio &amp; Cloud HTTPS connector</span></a>
         <a href="/guides/agent-decision-guide">Agent decision guide <span>how an agent should pick tools</span></a>
       </div>
       <div className="wr-map-col">

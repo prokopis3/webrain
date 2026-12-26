@@ -1,6 +1,7 @@
 ---
-title: Install with npm or Bun
+title: "Install with npm or Bun: @ixnk/webrain CLI Guide"
 description: Install webrain globally with npm or Bun — the @ixnk/webrain wrapper downloads the same SHA-256-verified release binary.
+sidebarTitle: "Install with npm or Bun"
 keywords: ["install webrain npm","install webrain bun","npm install -g @ixnk/webrain","bun add -g @ixnk/webrain","webrain npx","Node install","MCP server installation"]
 ---
 
@@ -59,22 +60,22 @@ Always use the scope: `@ixnk/webrain`.
 ## What it does on first run
 
 1. Resolves the release asset for `process.platform` / `process.arch`, choosing
-   the musl build on a musl Linux (`bin/webrain.js:49-58`).
+   the musl build on a musl Linux (`bin/webrain.js:48-49, 56-69`).
 2. Downloads `checksums.txt` and that asset from
    `github.com/prokopis3/webrain/releases/download/v<version>/`
-   (`bin/webrain.js:137-149`).
+   (`bin/webrain.js:135-145`).
 3. Computes SHA-256 and refuses to install on a missing checksum or a mismatch
-   (`bin/webrain.js:139-155`).
+   (`bin/webrain.js:135-151`).
 4. Writes the verified file through a temporary file and renames it into place, so
-   an interrupted download cannot replace a working install (`bin/webrain.js:157-170`).
+   an interrupted download cannot replace a working install (`bin/webrain.js:153-166`).
 5. `spawnSync`s the binary with your argv and exits with its status
-   (`bin/webrain.js:174-184`).
+   (`bin/webrain.js:170-174`).
 
 ## Cache and environment
 
 | Variable | Effect |
 |---|---|
-| `WEBRAIN_INSTALL_DIR` | Put the binary in this directory instead of the per-version cache. It is the same variable the **Unix** installer uses; if a `webrain` binary is already there, it is used as-is (`bin/webrain.js:75-84`) |
+| `WEBRAIN_INSTALL_DIR` | Put the binary in this directory instead of the per-version cache. It is the same variable the **Unix** installer uses; if a `webrain` binary is already there, it is used as-is (`bin/webrain.js:71-80`) |
 | `WEBRAIN_VERSION` | Pin a release, e.g. `WEBRAIN_VERSION=0.25.0 npx @ixnk/webrain --version`. A leading `v` is accepted; the default is the package's own version (`bin/webrain.js:27-33`) |
 
 Default cache: `~/.cache/webrain/<version>/` — it uses `os.homedir()`, so on
