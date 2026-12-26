@@ -147,6 +147,5 @@
       "twitter:image:height": "630",
       "twitter:image:alt": "webrain — a local browser your agent can keep"
     }
-  },
-  "description": "webrain is one Rust binary that gives an AI agent a browser: it speaks MCP to any client, or runs the same 19-tool surface from a shell, and drives Chrome, Lightpanda and Obscura over CDP, any external CDP server such as Moli, or plain HTTP for static pages. Local execution, no Node, Python or Docker."
+  }
 }
