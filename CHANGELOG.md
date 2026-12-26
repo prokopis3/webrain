@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **LobeHub plugin manifest and root MCP metadata** — committed `lhm.plugin.json` (LobeHub listing `prokopis3-webrain`, version 0.25.0, 19 tools with input schemas), root `.mcp.json` (`webrain mcp` stdio with `WEBRAIN_STEALTH_NOISE=0`) and MCP Registry `server.json` (`io.github.prokopis3/webrain`, npm `@ixnk/webrain@0.25.0`), keeping repository scanners and the published listing in sync.
-- **LobeHub listing auto-published on release, with setup docs** — `.github/workflows/publish-lobehub-market.yml` runs after a successful Release (or manual dispatch), downloads and SHA-256-verifies the Linux binary, refreshes the manifest with `lh market mcp init --refresh`, dry-runs and publishes; requires repository secret `LOBEHUB_CLI_API_KEY`. New `docs/mcp/lobehub.mdx` (MCP Clients nav) documents LobeHub Desktop stdio, Cloud HTTP (`webrain mcp --http 9223`, `WEBRAIN_HTTP_TOKEN`, TLS/Bearer) and maintainer publishing.
+- **LobeHub listing auto-published on release, with setup docs** — `.github/workflows/publish-lobehub-market.yml` runs after a successful Release (or manual dispatch), downloads and SHA-256-verifies the Linux binary, refreshes the manifest with `lh market mcp init --refresh --stdio "webrain mcp" --version "$VERSION"`, dry-runs and publishes; requires repository secret `LOBEHUB_CLI_API_KEY`. New `docs/mcp/lobehub.mdx` (MCP Clients nav) documents LobeHub Desktop stdio, Cloud HTTP (`webrain mcp --http 9223`, `WEBRAIN_HTTP_TOKEN`, TLS/Bearer) and maintainer publishing.
 
 ### Changed
 
@@ -7086,7 +7086,8 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
 - **core**: regex `url` pattern unterminated-char-literal build error.
 - **core**: open-tab double-load (tab opened blank, then navigated once).
 
-[Unreleased]: https://github.com/prokopis3/webrain/compare/v0.24.3...HEAD
+[Unreleased]: https://github.com/prokopis3/webrain/compare/v0.25.0...HEAD
+[0.25.0]: https://github.com/prokopis3/webrain/compare/v0.24.3...v0.25.0
 [0.24.3]: https://github.com/prokopis3/webrain/compare/v0.24.0...v0.24.3
 [0.24.0]: https://github.com/prokopis3/webrain/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/prokopis3/webrain/compare/v0.22.0...v0.23.0
