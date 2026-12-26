@@ -1,0 +1,125 @@
+# ============================================================================
+# Publish the LobeHub Marketplace listing (prokopis3-webrain) from a release.
+# ============================================================================
+# The listing is manifest-driven: lhm.plugin.json at the repository root holds
+# the metadata and the tool schema. This workflow refreshes that manifest from
+# the live MCP server (`lh market mcp init --refresh --stdio "webrain mcp"`) at
+# the release's version and submits it with `lh market mcp publish`.
+#
+# Triggered when the Release workflow completes successfully, so the release
+# assets (the binary used for tool introspection) already exist. Also available
+# through workflow_dispatch, where `version` defaults to the version already in
+# lhm.plugin.json.
+#
+# Like the npm and dsh-webrain publishes, this is a release artifact, not a
+# commit: the refreshed manifest lives in the runner only, and the repository
+# keeps the version that was committed by hand.
+#
+# Required repository secret: LOBEHUB_CLI_API_KEY — an API key created in
+# LobeHub (Settings → API Keys) for the account that owns the listing, with
+# full access (`*`) or the `agent:read` + `agent:write` scopes (the Market
+# namespace is gated by `agent:*`). Without it the job stops and prints how to
+# add the secret.
+# ============================================================================
+
+name: Publish LobeHub Marketplace listing
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to publish (defaults to the version in lhm.plugin.json)
+        required: false
+
+concurrency:
+  group: publish-lobehub-market
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish prokopis3-webrain to LobeHub Market
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+    timeout-minutes: 15
+    env:
+      LOBEHUB_CLI_API_KEY: ${{ secrets.LOBEHUB_CLI_API_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.ref }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Resolve the version to publish
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=""
+          if [ "${{ github.event_name }}" = "workflow_run" ]; then
+            # For a tag-triggered Release, head_branch holds the tag name.
+            TAG="${{ github.event.workflow_run.head_branch }}"
+            case "$TAG" in
+              v*) VERSION="${TAG#v}" ;;
+            esac
+          elif [ -n "${{ inputs.version }}" ]; then
+            VERSION="${{ inputs.version }}"
+          fi
+          if [ -z "$VERSION" ]; then
+            VERSION="$(node -e 'console.log(JSON.parse(require("node:fs").readFileSync("lhm.plugin.json","utf8")).version)')"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Publishing version $VERSION"
+
+      - name: Check the LobeHub CLI credential
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${LOBEHUB_CLI_API_KEY:-}" ]; then
+            echo "::error::LOBEHUB_CLI_API_KEY is not set. Create an API key in LobeHub (Settings → API Keys) for the listing owner with full access or agent:read + agent:write, then add it as the repository secret LOBEHUB_CLI_API_KEY."
+            exit 1
+          fi
+
+      - name: Install the LobeHub CLI
+        run: npm install -g @lobehub/cli
+
+      - name: Install webrain for tool introspection
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="v${{ steps.version.outputs.version }}"
+          DEST="$RUNNER_TEMP/wb"
+          mkdir -p "$DEST"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern webrain-linux-x86_64 --pattern checksums.txt --dir "$DEST"
+          EXPECTED="$(grep -E ' webrain-linux-x86_64$' "$DEST/checksums.txt" | awk '{print $1}')"
+          ACTUAL="$(sha256sum "$DEST/webrain-linux-x86_64" | awk '{print $1}')"
+          if [ -z "$EXPECTED" ] || [ "$EXPECTED" != "$ACTUAL" ]; then
+            echo "::error::checksum mismatch for webrain-linux-x86_64 ($EXPECTED != $ACTUAL)"
+            exit 1
+          fi
+          mv "$DEST/webrain-linux-x86_64" "$DEST/webrain"
+          chmod +x "$DEST/webrain"
+          echo "$DEST" >> "$GITHUB_PATH"
+          "$DEST/webrain" --version
+
+      - name: Refresh lhm.plugin.json from the live MCP server
+        run: lh market mcp init --refresh --stdio "webrain mcp" --version "${{ steps.version.outputs.version }}"
+
+      - name: Preflight
+        run: lh market mcp publish --dry-run
+
+      - name: Publish to the LobeHub Marketplace
+        run: lh market mcp publish --wait --timeout 300

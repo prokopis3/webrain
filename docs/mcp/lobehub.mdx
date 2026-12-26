@@ -1,0 +1,92 @@
+---
+title: "LobeHub"
+description: Connect webrain to LobeHub — the Marketplace listing, a stdio connector in LobeHub Desktop, or an HTTPS endpoint for LobeHub Cloud.
+sidebarTitle: "LobeHub"
+keywords: ["webrain LobeHub","LobeHub MCP server","LobeHub connector","LobeHub Cloud MCP","webrain marketplace"]
+---
+
+Connect webrain to **LobeHub** as an MCP connector. Which transport you need depends on where LobeHub runs:
+
+| LobeHub runtime | Transport | What it needs |
+| --- | --- | --- |
+| LobeHub Desktop (local) | stdio | `webrain mcp` on the same machine |
+| LobeHub Cloud (`app.lobehub.com`) | Streamable HTTP | an HTTPS endpoint LobeHub can reach |
+
+The listing lives at [lobehub.com/mcp/prokopis3-webrain](https://lobehub.com/mcp/prokopis3-webrain).
+
+## LobeHub Desktop — stdio
+
+Install webrain first (`webrain install` once, `webrain doctor` to verify), then in LobeHub:
+
+1. **Settings → Connectors (MCP) → Add custom connector → STDIO**
+2. Command `webrain`, args `mcp`
+3. Optional environment: `CDP_URL=http://127.0.0.1:9222` to reuse an open Chrome, `WEBRAIN_STEALTH_NOISE=0`
+4. **Test connection** — 19 tools should be listed — **Install**, then enable the connector on your agent
+
+The same connector from the command line:
+
+```bash
+lh mcp add --stdio-cmd webrain --stdio-arg mcp --name WebRain --identifier webrain
+lh mcp list --json id,identifier,status,toolCount
+```
+
+## LobeHub Cloud — HTTPS endpoint
+
+LobeHub Cloud cannot start a local binary, so run the HTTP transport and put HTTPS in front of it:
+
+```bash
+export WEBRAIN_HTTP_TOKEN="$(openssl rand -hex 32)"   # keep it secret
+webrain mcp --http 9223
+```
+
+- Listens on `127.0.0.1:9223`; JSON-RPC over `POST /mcp` (any path answers).
+- Every request needs `Authorization: Bearer $WEBRAIN_HTTP_TOKEN` — without it the server returns `401`.
+- To bind elsewhere, set `WEBRAIN_HTTP_ADDR=0.0.0.0:9223`. A non-loopback bind without `WEBRAIN_HTTP_TOKEN` is refused on purpose; `WEBRAIN_ALLOW_UNAUTHENTICATED=1` overrides it only for container-internal ports.
+
+Expose it with a tunnel or reverse proxy that terminates TLS, for example:
+
+```bash
+# quick tunnel — the URL is public, so the bearer token is what protects it
+cloudflared tunnel --url http://127.0.0.1:9223
+```
+
+```caddyfile
+# Caddy on a VPS: mcp.example.com → 127.0.0.1:9223 with automatic TLS
+mcp.example.com {
+  reverse_proxy 127.0.0.1:9223
+}
+```
+
+Then in LobeHub: **Settings → Connectors → Add custom connector**, URL `https://<your-host>/mcp`, auth **Bearer** = `$WEBRAIN_HTTP_TOKEN`. From the CLI:
+
+```bash
+lh mcp add --url "https://<your-host>/mcp" --name WebRain --identifier webrain \
+  --auth bearer --token "$WEBRAIN_HTTP_TOKEN"
+lh mcp list --json id,identifier,status,toolCount
+lh mcp refresh webrain          # only if it shows 0 tools or an error
+```
+
+Verify the endpoint by hand before pointing LobeHub at it:
+
+```bash
+curl -sS "https://<your-host>/mcp" \
+  -H "Authorization: Bearer $WEBRAIN_HTTP_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | head -c 200
+```
+
+> [!WARNING]
+> One bearer token protects the whole browser engine — profiles, cookies and the vault — for anyone who holds it. Use a long random token, keep it out of shell history and CI logs, rotate it if it leaks, and never expose the port without TLS.
+
+## Marketplace listing (maintainers)
+
+- **Manifest:** `lhm.plugin.json` at the repository root — `lh market mcp init --refresh --stdio "webrain mcp"` regenerates it from the live server (tools, version), `--version` pins the release version.
+- **Automatic publish:** `.github/workflows/publish-lobehub-market.yml` runs after every successful **Release** (`v*` tag) and submits the manifest with `lh market mcp publish --wait`. It needs the repository secret `LOBEHUB_CLI_API_KEY` — an API key for the listing owner with full access or `agent:read` + `agent:write`.
+- **Manual publish:** `lh market mcp publish --dry-run` then `lh market mcp publish --wait` from a clone of the repository.
+- **Cloud install button:** a listing can carry a `cloudEndpoint` — add it only when the HTTPS endpoint above is public and token-protected.
+
+## Related
+
+- [MCP Server](/mcp/server) — transports and generic config
+- [Claude](/mcp/claude) · [Cursor](/mcp/cursor) · [GitHub Copilot](/mcp/copilot)

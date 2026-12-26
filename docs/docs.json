@@ -37,7 +37,8 @@
               "mcp/claude",
               "mcp/cursor",
               "mcp/copilot",
-              "mcp/deepseek-harness"
+              "mcp/deepseek-harness",
+              "mcp/lobehub"
             ]
           },
           {
