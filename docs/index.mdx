@@ -16,14 +16,14 @@ keywords:
   - Playwright alternative
   - MCP server for Claude and Cursor
   - Docker MCP server
-og:image: https://docs.webrayn.dev/images/landing/og-cover.png
-twitter:image: https://docs.webrayn.dev/images/landing/og-cover.png
+og:image: https://docs.webrain.sh/images/landing/og-cover.png
+twitter:image: https://docs.webrain.sh/images/landing/og-cover.png
 structuredData:
   - "@type": SoftwareApplication
     name: webrain
     applicationCategory: DeveloperApplication
     operatingSystem: "Linux, macOS, Windows, Docker"
-    url: https://docs.webrayn.dev
+    url: https://docs.webrain.sh
     codeRepository: https://github.com/prokopis3/webrain
     license: https://opensource.org/licenses/MIT
     description: "A local browser your agent can keep — open-source Rust MCP server for browser automation and web scraping."
@@ -190,7 +190,7 @@ structuredData:
         </div>
         <div className="wr-cmd">
           <span className="wr-prompt" aria-hidden="true">$</span>
-          <code className="wr-cmd-text" data-cmd-npm="npm install -g @ixnk/webrain" data-cmd-unix="curl -fsSL https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.sh | bash" data-cmd-windows="irm https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.ps1 | iex" data-cmd-agent="Install webrain from https://docs.webrayn.dev/installation, run webrain install once, register webrain mcp as a stdio MCP server, then verify with webrain doctor and call navigate + extract on https://example.com." data-cmd-docker="docker run --rm -it ghcr.io/prokopis3/webrain:latest mcp">npm install -g @ixnk/webrain</code>
+          <code className="wr-cmd-text" data-cmd-npm="npm install -g @ixnk/webrain" data-cmd-unix="curl -fsSL https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.sh | bash" data-cmd-windows="irm https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.ps1 | iex" data-cmd-agent="Install webrain from https://docs.webrain.sh/installation, run webrain install once, register webrain mcp as a stdio MCP server, then verify with webrain doctor and call navigate + extract on https://example.com." data-cmd-docker="docker run --rm -it ghcr.io/prokopis3/webrain:latest mcp">npm install -g @ixnk/webrain</code>
           <button type="button" className="wr-copy" aria-label="Copy install command" onClick={(e)=>{const btn=e.currentTarget;const t=btn.closest('.wr-install').querySelector('.wr-cmd-text').textContent;if(navigator.clipboard){navigator.clipboard.writeText(t).then(()=>{btn.textContent='Copied';btn.classList.add('is-copied');setTimeout(()=>{btn.textContent='Copy';btn.classList.remove('is-copied');},1500);});}}}>Copy</button>
         </div>
         <p className="wr-install-note">
