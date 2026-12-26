@@ -9,9 +9,14 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ## Unreleased
 
+### Added
+
+- **LobeHub plugin manifest and root MCP metadata** — committed `lhm.plugin.json` (LobeHub listing `prokopis3-webrain`, version 0.25.0, 19 tools with input schemas), root `.mcp.json` (`webrain mcp` stdio with `WEBRAIN_STEALTH_NOISE=0`) and MCP Registry `server.json` (`io.github.prokopis3/webrain`, npm `@ixnk/webrain@0.25.0`), keeping repository scanners and the published listing in sync.
+- **LobeHub listing auto-published on release, with setup docs** — `.github/workflows/publish-lobehub-market.yml` runs after a successful Release (or manual dispatch), downloads and SHA-256-verifies the Linux binary, refreshes the manifest with `lh market mcp init --refresh`, dry-runs and publishes; requires repository secret `LOBEHUB_CLI_API_KEY`. New `docs/mcp/lobehub.mdx` (MCP Clients nav) documents LobeHub Desktop stdio, Cloud HTTP (`webrain mcp --http 9223`, `WEBRAIN_HTTP_TOKEN`, TLS/Bearer) and maintainer publishing.
+
 ### Changed
 
-- **Documentation domain migrated to `docs.webrain.sh`** — installation, README, landing, CLI, and changelog links now use the canonical documentation domain; Mintlify SEO metadata and the install prompt are aligned.
+- **Documentation domain migrated to `docs.webrain.sh`** — installation, README, landing, CLI, and changelog links now use the canonical documentation domain; Mintlify SEO metadata, the `docs/docs.json` site URL used for canonical URLs, and the install prompt are aligned, and `docs/robots.txt` defines the crawler policy.
 - **Global npm and Bun installs promoted** — README, installation docs, landing install tabs/first-run and the wrapper README now lead with `npm install -g @ixnk/webrain` / `bun add -g @ixnk/webrain` for the plain `webrain` command; `npx` / `bunx` remain one-off options.
 - **npm package published as `@ixnk/webrain@0.25.0`** — the existing repository `NPM_TOKEN` published the zero-dependency wrapper with npm provenance; `npx @ixnk/webrain@0.25.0 --version` downloads and SHA-256-verifies the release binary and prints `webrain 0.25.0`. README, docs and landing now show the published npx instructions.
 - **npm package renamed to `@ixnk/webrain`** — the `@webrain` npm organization name was unavailable, so the wrapper now uses the existing `@ixnk` scope; workflow, README, docs and landing references updated.
