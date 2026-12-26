@@ -1,0 +1,1625 @@
+{
+  "author": "prokopis3",
+  "authorUrl": "https://github.com/prokopis3",
+  "category": "web-search",
+  "homepage": "https://webrain.sh",
+  "identifier": "prokopis3-webrain",
+  "name": "WebRain",
+  "prompts": [],
+  "resources": [],
+  "tools": [
+    {
+      "name": "guide",
+      "description": "Agent decision guide: browser selection (real Chrome vs obscura vs lightpanda vs scrape), challenge bypass, hydration failures, extraction matrix, delegation doctrine, and the environment variables that change all of it. Call FIRST when unsure which webrain tool to use. Returns an index (plus the tool list) by default; pass `topic` to read one section.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "topic": {
+            "description": "One section by name — `tools`, `browser`, `extraction`, `delegation`, `rules`, `env`, … (case-insensitive substring) — or `all` for the whole guide, or `skills` / `skill:<name>` to read an operator skill from WEBRAIN_SKILLS_DIR",
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "stats",
+      "description": "Host stats for the machine webrain runs in: load average, memory total/available, process counts (including how many browser processes are alive), and uptime. Read-only, takes no arguments. `available: false` means this platform has no /proc. Use it to tell 'the page is slow' from 'the machine is out of memory'.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "eval",
+      "description": "Run arbitrary JavaScript in the current page and return the JSON result. The escape hatch for anything a tool doesn't cover (probe DOM, read scripts, call APIs).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "js": {
+            "description": "JS expression. Return a JSON-serializable value (JSON.stringify(...)). Or `@path/to/file.js` to read the script from disk, which spares you escaping quotes and backslashes into JSON twice.",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "Route this call to a browser opened with session{op:'open', session_id, cdp_url}. Omit to use the connection's browser (CDP_URL, default 9222).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "js"
+        ]
+      }
+    },
+    {
+      "name": "eval_in_frame",
+      "description": "Run JS inside a cross-origin iframe (isolated world). url_contains selects the iframe by src substring; js runs in that frame and returns the JSON result.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "js": {
+            "description": "JS expression to run inside the iframe, or `@path/to/file.js` to read it from disk.",
+            "type": "string"
+          },
+          "pick": {
+            "default": "largest",
+            "description": "Cross-origin (OOPIF) fallback: which matching target to use — `first` in target-list order, `largest` by viewport area (default; an hCaptcha challenge frame ~520x570 beats its checkbox frame ~302x76)",
+            "enum": [
+              "first",
+              "largest"
+            ],
+            "type": "string"
+          },
+          "session_id": {
+            "description": "Route this call to a browser opened with session{op:'open', session_id, cdp_url}. Omit to use the connection's browser (CDP_URL, default 9222).",
+            "type": "string"
+          },
+          "url_contains": {
+            "description": "Substring of the target iframe's src to select it",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url_contains",
+          "js"
+        ]
+      }
+    },
+    {
+      "name": "navigate",
+      "description": "Navigate to a URL and return page state (title, visible text, interactive elements, same-origin links) plus `challenge` (cloudflare_challenge|blocked|captcha) when gated. THE entry point. Optional request-quality params: disable_resources, block_trackers, network_idle, wait_selector(+state), wait_timeout_secs, css_selector. Use `links` for one-call crawl discovery.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "block_trackers": {
+            "default": false,
+            "type": "boolean"
+          },
+          "css_selector": {
+            "description": "Narrow returned text to this element",
+            "type": "string"
+          },
+          "disable_resources": {
+            "default": false,
+            "type": "boolean"
+          },
+          "extra_headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Extra request headers for this navigation (merged with the browser's own). Invalid names/values (CR/LF) are dropped. The next navigation resets them, so they never leak between pages.",
+            "type": "object"
+          },
+          "network_idle": {
+            "default": false,
+            "type": "boolean"
+          },
+          "referer": {
+            "description": "Shortcut for the `Referer` header (ignored when extra_headers sets one).",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "Route this call to a browser opened with session{op:'open', session_id, cdp_url}. Omit to use the connection's browser (CDP_URL, default 9222).",
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "wait_selector": {
+            "type": "string"
+          },
+          "wait_selector_state": {
+            "default": "visible",
+            "enum": [
+              "attached",
+              "visible",
+              "hidden",
+              "detached"
+            ],
+            "type": "string"
+          },
+          "wait_timeout_secs": {
+            "default": 20,
+            "description": "Max seconds to wait for page load + conditions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    },
+    {
+      "name": "observe",
+      "description": "Read the CURRENT page without navigating. Pick `what` (required): state (page state), a11y (accessibility tree, role/filter/max_nodes), semantic (text tree), html (raw HTML — LAST RESORT), images (img/srcset/lazy/icon + CSS background-image), assets (EVERY link internal+external+non-http scheme, images incl. backgrounds, video sources+embeds, one pass; optional only=links|images|videos and max per array), console (page errors), flatten (Shadow-DOM text), fit (dense content), clean (boiled text), screenshot (base64+file, full_page/dir), pixel (vision tiles), page_info (scroll/viewport), annotate (numbered-box overlay), media (network media URLs, url/wait_ms).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "b64": {
+            "default": true,
+            "description": "screenshot: include base64 (that is the image block). false returns only the file path — use it for tall pages and long screenshot runs",
+            "type": "boolean"
+          },
+          "clip": {
+            "description": "pixel: [x,y,w,h] region to capture instead of the whole page (burst clips are one tile per frame)",
+            "items": {
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "clip_space": {
+            "default": "document",
+            "description": "pixel: coordinate space of clip — `viewport` is what getBoundingClientRect()/interact use; `document` is page-absolute (clip = rect + scroll)",
+            "enum": [
+              "document",
+              "viewport"
+            ],
+            "type": "string"
+          },
+          "dir": {
+            "default": "screenshots",
+            "description": "screenshot: output dir",
+            "type": "string"
+          },
+          "exclude_social": {
+            "default": true,
+            "description": "clean: drop social links",
+            "type": "boolean"
+          },
+          "filter": {
+            "description": "a11y: name/value/css substring filter",
+            "type": "string"
+          },
+          "format": {
+            "default": "png",
+            "description": "screenshot AND pixel: image encoding — webp (lossless for pixel tiles) is ~10x smaller than png; jpeg is lossy and blurs edges, so avoid it for captcha puzzles; avif applies to screenshots only and is rejected for pixel",
+            "enum": [
+              "png",
+              "jpeg",
+              "webp",
+              "avif"
+            ],
+            "type": "string"
+          },
+          "frames": {
+            "default": 1,
+            "description": "pixel: burst frame count 1-8. >1 captures a time series (motion/animation), written as frame_NN_tile_000.png when tiles_dir is set",
+            "type": "integer"
+          },
+          "full_page": {
+            "default": false,
+            "description": "screenshot: full scrollable page",
+            "type": "boolean"
+          },
+          "gap_ms": {
+            "default": 420,
+            "description": "pixel: delay between burst frames (ms)",
+            "type": "integer"
+          },
+          "max": {
+            "description": "assets: per-array cap (default 300)",
+            "type": "integer"
+          },
+          "max_nodes": {
+            "description": "a11y: node cap",
+            "type": "integer"
+          },
+          "max_tiles": {
+            "default": 16,
+            "description": "pixel: max tiles",
+            "type": "integer"
+          },
+          "only": {
+            "description": "assets: return just one group",
+            "enum": [
+              "links",
+              "images",
+              "videos"
+            ],
+            "type": "string"
+          },
+          "quality": {
+            "default": 80,
+            "description": "screenshot AND pixel: jpeg quality 1-100 (ignored for png; webp tiles are lossless)",
+            "type": "integer"
+          },
+          "role": {
+            "description": "a11y: ARIA role filter",
+            "type": "string"
+          },
+          "selector": {
+            "description": "html: CSS selector to narrow",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "Route this call to a browser opened with session{op:'open', session_id, cdp_url}. Omit to use the connection's browser (CDP_URL, default 9222).",
+            "type": "string"
+          },
+          "tile_height": {
+            "default": 800,
+            "description": "pixel: tile height px",
+            "type": "number"
+          },
+          "tile_width": {
+            "default": 800,
+            "description": "pixel: tile width px",
+            "type": "number"
+          },
+          "tiles_dir": {
+            "description": "pixel: write the tiles here and return paths instead of base64 (a 660 KB PNG page is ~10 MB across 16 tiles — use this, then feed the paths to vision{op:'ask', images:[...]})",
+            "type": "string"
+          },
+          "url": {
+            "description": "media: URL to load and capture network requests",
+            "type": "string"
+          },
+          "wait_ms": {
+            "default": 0,
+            "description": "media: keep capturing after load",
+            "type": "integer"
+          },
+          "what": {
+            "enum": [
+              "state",
+              "a11y",
+              "semantic",
+              "html",
+              "images",
+              "assets",
+              "console",
+              "flatten",
+              "fit",
+              "clean",
+              "screenshot",
+              "pixel",
+              "page_info",
+              "annotate",
+              "media"
+            ],
+            "type": "string"
+          },
+          "word_threshold": {
+            "default": 2,
+            "description": "clean: min word length",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "what"
+        ]
+      }
+    },
+    {
+      "name": "network",
+      "description": "The page's OWN HTTP traffic — every request the app makes, not just what it paints. op=log arms CDP Network capture (optionally navigating first with url, then capturing for wait_ms) and returns entries: id, url, method, type, status, mime, bytes, at (epoch ms), ms, failed. The arm stays on afterwards, so log → interact (a click) → requests reads one buffer. op=request returns ONE response body by that id — this is how a JS app with no visible data gets scraped; ask while the renderer still holds it, and note an entry with bytes:0 has no body to give. op=requests re-reads the buffer; op=har exports the same rows as HAR 1.2 (headers/cookies are not captured, so they are HAR's -1/[] unknowns); op=clear empties it. Narrow with filter (URL substring), type, status, limit.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "description": "only entries whose URL contains this",
+            "type": "string"
+          },
+          "id": {
+            "description": "request: the id from op=log",
+            "type": "string"
+          },
+          "limit": {
+            "default": 200,
+            "description": "max entries returned",
+            "type": "integer"
+          },
+          "op": {
+            "enum": [
+              "log",
+              "requests",
+              "request",
+              "har",
+              "clear"
+            ],
+            "type": "string"
+          },
+          "session_id": {
+            "description": "Route this call to a browser opened with session{op:'open', session_id, cdp_url}. Omit to use the connection's browser (CDP_URL, default 9222).",
+            "type": "string"
+          },
+          "status": {
+            "description": "only this status code",
+            "type": "integer"
+          },
+          "type": {
+            "description": "only this resource type: XHR, Fetch, Document, Script, Image…",
+            "type": "string"
+          },
+          "url": {
+            "description": "log: navigate first and capture the whole load",
+            "type": "string"
+          },
+          "wait_ms": {
+            "default": 0,
+            "description": "log: keep capturing this long after load, for late XHR",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      }
+    },
+    {
+      "name": "interact",
+      "description": "Drive the page. Pick `action` (required): click, click_coords (x,y), hold (x,y,ms: trusted press-and-hold for \"Press & Hold to confirm you are human\" / PerimeterX widgets, crosses cross-origin iframes), drag (x1,y1 → x2,y2 + optional ms hold: trusted slider/drag CAPTCHAs, eased smooth path, crosses cross-origin iframes), drag_path (points[[x,y],...] + optional ms: ONE trusted stroke — press at the first point, paint through all of them, release at the last; for draw-curve CAPTCHAs), pointer_down (x,y) / pointer_move (x,y) / pointer_up: trusted left-button holder across calls — pointer_down presses at (x,y), each pointer_move moves with the button still held, pointer_up releases at the last position; screenshot/eval between moves to steer any drag (captcha sliders, Canvas/iframe widgets). Requires one active pointer_down per gesture; do not mix with click/drag/hold. type (index,text + optional ms for real per-key typing), press (key or a shortcut like ctrl+a / shift+Tab), scroll (direction, or x,y,delta to wheel the element under a point), nav (back|forward|reload), tab (new|switch|close|list + url/id), select (index,value), hover (index), check (index,checked), dialog (accept|dismiss + prompt_text), wait (ms|selector|text + timeout_ms), frame_box (url_contains + optional selector, page-space iframe box), upload (index,files[]), dismiss_overlays, add_init_script (js). Element indices map to the elements[] from navigate/observe. `click` also takes `selector` — the only path that reaches a widget inside a CLOSED shadow root (pass the root-scoped css_path that observe what=a11y prints).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "enum": [
+              "click",
+              "click_coords",
+              "hold",
+              "drag",
+              "drag_path",
+              "pointer_down",
+              "pointer_move",
+              "pointer_up",
+              "type",
+              "press",
+              "scroll",
+              "nav",
+              "tab",
+              "select",
+              "hover",
+              "check",
+              "dialog",
+              "wait",
+              "frame_box",
+              "upload",
+              "dismiss_overlays",
+              "add_init_script"
+            ],
+            "type": "string"
+          },
+          "checked": {
+            "default": true,
+            "description": "check: desired state",
+            "type": "boolean"
+          },
+          "delta": {
+            "description": "scroll: signed wheel delta at (x,y) — negative scrolls up, default ±500",
+            "type": "number"
+          },
+          "dialog": {
+            "default": "accept",
+            "enum": [
+              "accept",
+              "dismiss"
+            ],
+            "type": "string"
+          },
+          "direction": {
+            "default": "down",
+            "description": "scroll",
+            "enum": [
+              "up",
+              "down"
+            ],
+            "type": "string"
+          },
+          "files": {
+            "description": "upload: absolute paths",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "description": "tab switch/close: tab id",
+            "type": "string"
+          },
+          "index": {
+            "description": "Element index from navigate/observe",
+            "type": "integer"
+          },
+          "js": {
+            "description": "add_init_script: JS to run on every new document",
+            "type": "string"
+          },
+          "key": {
+            "description": "press: a key or a shortcut — Enter|Tab|Escape|Backspace|Delete|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End|PageUp|PageDown|Space, or a combo like ctrl+a / shift+Tab / meta+v",
+            "type": "string"
+          },
+          "ms": {
+            "description": "wait: fixed delay ms; type: per-key delay ms (real keydown/keyup typing); hold: how long to keep the button down (default 6000); drag: how long to hold the handle before moving (default 150)",
+            "type": "integer"
+          },
+          "nav": {
+            "default": "back",
+            "enum": [
+              "back",
+              "forward",
+              "reload"
+            ],
+            "type": "string"
+          },
+          "pick": {
+            "default": "largest",
+            "description": "frame_box: choose the largest matching iframe or the first",
+            "enum": [
+              "largest",
+              "first"
+            ],
+            "type": "string"
+          },
+          "points": {
+            "description": "drag_path: ordered [x,y] viewport points — ONE trusted press at the first point, paint through every point with the button held, release at the last. For curve/draw CAPTCHAs that reject separate strokes",
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "prompt_text": {
+            "description": "dialog prompt(): text to type",
+            "type": "string"
+          },
+          "selector": {
+            "description": "click: CSS selector — the one path that reaches inside a CLOSED shadow root (use the root-scoped css_path from observe what=a11y); wait: CSS selector to poll for",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "Route this call to a browser opened with session{op:'open', session_id, cdp_url}. Omit to use the connection's browser (CDP_URL, default 9222).",
+            "type": "string"
+          },
+          "tab": {
+            "default": "list",
+            "enum": [
+              "new",
+              "switch",
+              "close",
+              "list"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "description": "type: text to type; wait: text substring to wait for",
+            "type": "string"
+          },
+          "timeout_ms": {
+            "default": 15000,
+            "description": "wait: max ms",
+            "type": "integer"
+          },
+          "url": {
+            "description": "tab new: URL",
+            "type": "string"
+          },
+          "url_contains": {
+            "description": "frame_box: substring identifying the iframe target",
+            "type": "string"
+          },
+          "value": {
+            "description": "select: option value or visible text",
+            "type": "string"
+          },
+          "x": {
+            "description": "click_coords/hold/pointer_down/pointer_move: viewport x; scroll: wheel point x",
+            "type": "number"
+          },
+          "x1": {
+            "description": "drag: start x",
+            "type": "number"
+          },
+          "x2": {
+            "description": "drag: end x",
+            "type": "number"
+          },
+          "y": {
+            "description": "click_coords/hold/pointer_down/pointer_move: viewport y; scroll: wheel point y",
+            "type": "number"
+          },
+          "y1": {
+            "description": "drag: start y",
+            "type": "number"
+          },
+          "y2": {
+            "description": "drag: end y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "extract",
+      "description": "Structured extraction from the CURRENT page. Pick `mode` (required): schema (CSS-schema → JSON rows: base_selector+fields, optional adaptive), regex (built-in email/url/phone/... + custom patterns), jsonld (JSON-LD blocks + schema.org microdata), table (HTML tables → JSON grid; thead/th headers, colspan/rowspan laid out, multi-row headers flattened to 'Parent / Child'), autoschema (discover repeated containers), bm25 (relevance-filter texts: query+items+top_k). Zero-LLM.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "adaptive": {
+            "default": false,
+            "description": "schema: relocate container if 0 matches (site redesign)",
+            "type": "boolean"
+          },
+          "base_fields": {
+            "description": "schema: container attrs [{name, attribute}]",
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "base_selector": {
+            "description": "schema: CSS selector per repeated item",
+            "type": "string"
+          },
+          "dedupe_rows": {
+            "default": false,
+            "description": "schema: drop near-duplicate rows (SimHash, 3-bit radius) and report `duplicates`; off by default because faceted catalogues repeat rows on purpose",
+            "type": "boolean"
+          },
+          "fields": {
+            "description": "schema: [{name, selector, type: text|attr|html|xpath, attr?}]",
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "items": {
+            "description": "bm25: texts to rank",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "min_occurrences": {
+            "default": 3,
+            "description": "autoschema: min repeats",
+            "type": "integer"
+          },
+          "mode": {
+            "enum": [
+              "schema",
+              "regex",
+              "jsonld",
+              "table",
+              "autoschema",
+              "bm25"
+            ],
+            "type": "string"
+          },
+          "patterns": {
+            "description": "regex: custom [{label, re}]",
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "query": {
+            "description": "bm25: what the kept items should be about",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "Route this call to a browser opened with session{op:'open', session_id, cdp_url}. Omit to use the connection's browser (CDP_URL, default 9222).",
+            "type": "string"
+          },
+          "top_k": {
+            "default": 10,
+            "description": "bm25: max results",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mode"
+        ]
+      }
+    },
+    {
+      "name": "scrape",
+      "description": "Fetch ONE URL's content over plain HTTP — no browser, 10-100x faster, zero memory. Returns {url, status, text, needs_js}. For static pages / quick probes / pagination probing. If a WAF gates the pure-Rust client, it retries once with a Chrome-145 TLS/HTTP2 fingerprint (BoringSSL) before reporting a challenge. For JS/SPA pages use navigate.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "autoschema": {
+            "default": false,
+            "description": "propose candidate CSS base selectors for this page instead of returning its text -- the browserless form of webrain_autoschema, so it runs on the shared pool. Answers [{selector, count}] to build a schema from.",
+            "type": "boolean"
+          },
+          "base_selector": {
+            "description": "optional CSS schema: selector per repeated item. With it the FULL page is fetched (no 3000-char probe cap) and parsed with the same field vocabulary as extract mode=schema -- no browser, so it runs on the shared pool.",
+            "type": "string"
+          },
+          "fields": {
+            "description": "optional CSS schema fields: [{name, selector, type: text|attr|html|list|nested_list, attr?}]",
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "full": {
+            "default": false,
+            "description": "return the whole body (no 3000-char cap). Use instead of upgrading to a browser when the page is static.",
+            "type": "boolean"
+          },
+          "if_changed": {
+            "default": false,
+            "description": "monitoring mode: conditional GET — answers {url, status, changed} and includes `text` only when the page changed since the last check. An unchanged page costs a 304 when the origin sends ETag/Last-Modified, or a body-hash compare when it sends neither, so a recrawl loop pays no tokens for pages it already has.",
+            "type": "boolean"
+          },
+          "max_chars": {
+            "description": "text cap in characters (default 3000). Raise it to PARSE the page rather than probe it; the reply reports truncated:true when the body was cut.",
+            "type": "integer"
+          },
+          "min_occurrences": {
+            "default": 3,
+            "description": "autoschema: min repeats for a container to count as a pattern",
+            "type": "integer"
+          },
+          "proxy": {
+            "description": "HTTP(S)/SOCKS proxy URL for this fetch, including the base_selector and autoschema forms (they fetch the full body over the same agent). Omit to use the WEBRAIN_PROXIES rotation pool.",
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    },
+    {
+      "name": "batch",
+      "description": "Run one op across MANY URLs in parallel tabs. op: fetch (visible text, 3000-char cap) | markdown (FULL page as Markdown, no cap; query+top_k bm25-prune it) | extract (CSS schema: base_selector+fields, in a browser tab) | scrape (the SAME schema over plain HTTP — no tab, no render, the batch twin of scrape) | read (the batch twin of `webrain read`: HTTP markdown negotiation, `.md` retry, nearest llms.txt — no tab) | interact (async JS per tab) | eval (custom JS extractor) | assets (every link internal+external, images incl. CSS backgrounds, video sources+embeds — counts plus a `max` sample per URL) | screenshot. concurrency bounds in-flight tabs; cdp_urls round-robins across N browsers and runs their batches CONCURRENTLY (per-proxy isolation). For a single-target engine — lightpanda, one page per CONNECTION — repeat the same endpoint in cdp_urls to get parallel pages (up to --cdp-max-connections, default 16); on one connection it reports single_target:true, effective_concurrency:1. The workhorse for at-scale scraping. PDFs are pdf, not an op here. Every row is {url, title, text, data, error, ms}: extract/scrape/read/eval/interact put the payload in `data` (text stays empty), fetch/markdown put it in `text`; `title` is the document that was actually read, so a challenge/consent/404 title means you did NOT read the page you asked for.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "autothrottle": {
+            "default": false,
+            "description": "Grow the pause after failures (200ms → autothrottle_max_ms) and decay it on success.",
+            "type": "boolean"
+          },
+          "autothrottle_max_ms": {
+            "default": 30000,
+            "type": "integer"
+          },
+          "base_selector": {
+            "description": "extract/interact: repeated-item selector",
+            "type": "string"
+          },
+          "block_trackers": {
+            "default": false,
+            "type": "boolean"
+          },
+          "cdp_urls": {
+            "description": "One backend per browser/egress; URLs round-robin by index (url[i] -> backend[i % n]). Each backend needs its own proxy at launch (or a Chrome session context); repeating one endpoint adds connections, not IPs. Tabs on one backend share its proxy and cookies.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "concurrency": {
+            "default": 4,
+            "type": "integer"
+          },
+          "delay_ms": {
+            "default": 0,
+            "description": "Fixed pause before each URL per worker (rate-limit friendly).",
+            "type": "integer"
+          },
+          "dir": {
+            "default": "screenshots",
+            "description": "screenshot: output dir",
+            "type": "string"
+          },
+          "disable_resources": {
+            "default": false,
+            "type": "boolean"
+          },
+          "extra_headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Extra request headers for every navigation in this call (Network.setExtraHTTPHeaders — merged with the browser's own). Names/values containing CR/LF or invalid characters are dropped, not forwarded. Reset on the next navigation, so headers never leak between pages.",
+            "type": "object"
+          },
+          "fields": {
+            "description": "extract/interact: schema",
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "filter": {
+            "description": "read ONLY: return just the section whose heading contains this text — the verb's `--filter`, applied per row",
+            "type": "string"
+          },
+          "if_changed": {
+            "default": false,
+            "description": "scrape ONLY: conditional GET per URL — an unchanged row carries data.changed=false and skips extraction, so monitoring a list of pages costs one flag per row instead of N bodies.",
+            "type": "boolean"
+          },
+          "interaction": {
+            "description": "interact: async JS to run in each tab; `@path/to/file.js` reads it from disk instead",
+            "type": "string"
+          },
+          "js": {
+            "description": "eval: JS extractor to run in each tab (required when op=eval); `@path/to/file.js` reads it from disk instead",
+            "type": "string"
+          },
+          "max": {
+            "description": "assets/network: per-array cap per URL (assets default 200, max 2000; network default 1000, max 5000)",
+            "type": "integer"
+          },
+          "max_chars": {
+            "description": "read ONLY: cap the returned text after selection — the verb's `--max`",
+            "type": "integer"
+          },
+          "min_occurrences": {
+            "default": 3,
+            "description": "autoschema: min repeats for a container to count as a pattern",
+            "type": "integer"
+          },
+          "navigate_timeout_ms": {
+            "description": "Per-command cap for Page.navigate, ms (default 30000). Raise it when wait_timeout_secs > 25 or a slow origin legitimately needs >30s; the command used to die at 30s regardless.",
+            "maximum": 120000,
+            "minimum": 5000,
+            "type": "integer"
+          },
+          "network_idle": {
+            "default": false,
+            "type": "boolean"
+          },
+          "op": {
+            "description": "pdf moved to its own tool (pdf) — it was advertised here but never dispatched, so `op=pdf` silently returned an empty fetch row. scrape: the CSS schema over plain HTTP, no tab (the batch twin of scrape); extract: the same schema in a browser tab; read: the batch twin of `webrain read` — HTTP markdown negotiation + `.md` retry + nearest llms.txt, no tab, payload in `data` with `source`. assets: internal+external links, images (incl. CSS backgrounds), videos, documents and network URLs, with `max` per array (default 200). network: every URL the page requested (Resource Timing, all initiator types).",
+            "enum": [
+              "fetch",
+              "markdown",
+              "extract",
+              "scrape",
+              "read",
+              "interact",
+              "eval",
+              "screenshot",
+              "autoschema",
+              "assets",
+              "network"
+            ],
+            "type": "string"
+          },
+          "outline": {
+            "default": false,
+            "description": "read ONLY: answer the heading tree instead of the body — the verb's `--outline`, applied per row",
+            "type": "boolean"
+          },
+          "output": {
+            "description": "Persist the full payload to this file path",
+            "type": "string"
+          },
+          "per_backend_concurrency": {
+            "default": 4,
+            "description": "tabs per backend when cdp_urls set; tabs share that backend's proxy/cookies/profile. Use 1 for identity-bound or one-exit-per-lane work.",
+            "type": "integer"
+          },
+          "proxy": {
+            "description": "scrape/read ONLY (the browserless ops): HTTP(S)/SOCKS exit for the fetches. Omit to rotate the WEBRAIN_PROXIES pool per request; an explicit URL is honored as-is and never rotates. Browser ops (fetch/markdown/extract/interact/eval/screenshot) ignore it — their exit is the browser's, set at launch or via cdp_urls.",
+            "type": "string"
+          },
+          "query": {
+            "description": "markdown/read: optional focus — bm25 keeps only the top_k chunks relevant to this query (crawl4ai fit_markdown style, no LLM). For read it prunes the markdown the row produced, so N pages can be read for ONE question",
+            "type": "string"
+          },
+          "referer": {
+            "description": "Shortcut for the `Referer` header (ignored when extra_headers already sets one).",
+            "type": "string"
+          },
+          "retry": {
+            "default": 0,
+            "description": "Retry a failed URL on the SAME tab before the batch recycles it (0 = off, max 3). Only errors matching retry_on are retried; the row reports `retries`.",
+            "type": "integer"
+          },
+          "retry_on": {
+            "default": "timeout",
+            "description": "Which failures are retryable: timeout (fixed CDP command cap / navigation deadline), connect (dead or refused socket), all.",
+            "enum": [
+              "timeout",
+              "connect",
+              "all"
+            ],
+            "type": "string"
+          },
+          "top_k": {
+            "description": "markdown/read: keep this many query-relevant chunks (requires query; 0 = whole document)",
+            "type": "integer"
+          },
+          "urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "wait_selector": {
+            "description": "Poll this CSS selector after navigate; `visible` is satisfied by ANY match, so a hidden mobile copy of a list (common in SPAs) does not stall the wait",
+            "type": "string"
+          },
+          "wait_selector_state": {
+            "default": "visible",
+            "enum": [
+              "attached",
+              "visible",
+              "hidden",
+              "detached"
+            ],
+            "type": "string"
+          },
+          "wait_selectors": {
+            "description": "per-URL wait selector, index-parallel to urls (empty string = no selector). Use when one batch spans HOSTS that render differently; overrides wait_selector per URL.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "wait_timeout_secs": {
+            "default": 20,
+            "description": "Max seconds to wait for page load + conditions per URL. A page with no match at all pays this in full — set 6-8s on a list that may legitimately be empty",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "op",
+          "urls"
+        ]
+      }
+    },
+    {
+      "name": "crawl",
+      "description": "Site traversal. Pick `mode` (required): spider (BFS/DFS/best-first whole-site crawl: seed_url + depth/pages/allow/deny/autothrottle/checkpoint), sitemap (discover URLs from a site's sitemap: url), scan (auto-scroll infinite-scroll: max_scrolls), validate (alive/dead URL probe: urls[]). Spider dedupes the frontier on path + sorted query (anchor fragments ignored, `#/` hash routes kept), so `?a=1&b=2` and `?b=2&a=1` are crawled once.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "allow": {
+            "description": "spider: only follow URLs matching these regexes",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "allowed_domains": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "autothrottle": {
+            "default": false,
+            "type": "boolean"
+          },
+          "autothrottle_max_ms": {
+            "default": 30000,
+            "type": "integer"
+          },
+          "block_trackers": {
+            "default": false,
+            "description": "spider: also block the 3500-domain tracker list",
+            "type": "boolean"
+          },
+          "cache_dir": {
+            "description": "spider: replay successful pages from this dir instead of fetching them (development aid while iterating selectors). Only pages that loaded are stored; failures are never cached. Report cache_hits/cache_misses in stats",
+            "type": "string"
+          },
+          "cache_ttl_secs": {
+            "description": "spider: max age of a replayed page in seconds (omit/0 = never expire). An expired entry is deleted and refetched — use it when the cache outlives one selector session",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "checkpoint_every": {
+            "default": 10,
+            "type": "integer"
+          },
+          "concurrency": {
+            "default": 4,
+            "description": "spider: concurrent page fetches — across tabs for the browser crawl, and across pooled HTTP fetches for `http_only`; `render_if_needed` stays serial because it shares one backend. single-target/lightpanda auto-serializes",
+            "type": "integer"
+          },
+          "concurrency_per_domain": {
+            "default": 0,
+            "description": "spider: cap concurrent requests to ONE domain (0 = no per-domain cap). The global worker count still applies; a cap-missed URL waits in the frontier instead of being dropped",
+            "maximum": 32,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "crawl_timeout_secs": {
+            "default": 0,
+            "description": "0 = no cap",
+            "type": "integer"
+          },
+          "crawldir": {
+            "description": "spider: checkpoint/resume dir. Persists {queue, seen, results} atomically; a resume (same crawldir) returns prior + new results and never re-fetches. max_pages counts the whole crawldir — raise it on resume to fetch more",
+            "type": "string"
+          },
+          "dedupe_pages": {
+            "default": false,
+            "description": "spider: drop pages that are NEAR-duplicates of an earlier page (SimHash, 64-bit, within 6 bits — catches a paginated/faceted template with one number changed, not just byte-identical text) and report `duplicates`. Off by default — it removes rows, so a caller wanting every facet/pagination row must leave it false",
+            "type": "boolean"
+          },
+          "delay_ms": {
+            "default": 0,
+            "type": "integer"
+          },
+          "deny": {
+            "description": "spider: skip URLs matching these regexes",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "disable_resources": {
+            "default": false,
+            "description": "spider: block fonts/images/media on every page fetch",
+            "type": "boolean"
+          },
+          "http_only": {
+            "default": false,
+            "description": "spider: fetch each page over the pooled HTTP agent instead of a browser tab (no JS/no tab; ideal for link discovery on static sites)",
+            "type": "boolean"
+          },
+          "keywords": {
+            "description": "spider bestfirst: relevance keywords",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "max_depth": {
+            "default": 2,
+            "type": "integer"
+          },
+          "max_pages": {
+            "default": 20,
+            "type": "integer"
+          },
+          "max_scrolls": {
+            "default": 15,
+            "description": "scan: max scroll steps",
+            "type": "integer"
+          },
+          "mode": {
+            "enum": [
+              "spider",
+              "sitemap",
+              "scan",
+              "validate"
+            ],
+            "type": "string"
+          },
+          "network_idle": {
+            "default": false,
+            "description": "spider: wait for network idle on every page",
+            "type": "boolean"
+          },
+          "no_content": {
+            "default": false,
+            "description": "spider: link-only fast path",
+            "type": "boolean"
+          },
+          "proxy": {
+            "description": "sitemap/validate ONLY (they are pure HTTP): proxy URL for the fetch. Omit to use the WEBRAIN_PROXIES rotation pool. spider/scan drive a browser, so their exit is set at launch or by the session context instead.",
+            "type": "string"
+          },
+          "render_if_needed": {
+            "default": false,
+            "description": "spider: fetch every page over HTTP first and render ONLY the bodies that are JS shells (almost no visible text, or a page that says it needs JavaScript). A static site then costs ~100 ms/page instead of a tab and its load, while a SPA still gets rendered content. Ignored when http_only is set",
+            "type": "boolean"
+          },
+          "respect_robots": {
+            "default": false,
+            "description": "spider/sitemap: honor the seed origin's robots.txt — Allow/Disallow with longest-match precedence, plus Crawl-delay / Request-rate as a politeness floor under delay_ms",
+            "type": "boolean"
+          },
+          "retry": {
+            "default": 0,
+            "description": "spider/sitemap: re-fetch a page that failed OR came back as an anti-bot challenge, up to N extra times. Backoff 500ms→1s→2s→4s… (cap 30s), raised to the origin's `Retry-After` when it sends one; a still-blocked page is recorded with error `challenge: <kind>`",
+            "maximum": 5,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "same_domain": {
+            "default": true,
+            "type": "boolean"
+          },
+          "seed_from_sitemap": {
+            "default": false,
+            "description": "spider: seed the frontier from robots.txt/sitemap.xml before crawling; falls back to the seed URL when no sitemap exists",
+            "type": "boolean"
+          },
+          "seed_url": {
+            "description": "spider: starting URL",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "Route this call to a browser opened with session{op:'open', session_id, cdp_url}. Omit to use the connection's browser (CDP_URL, default 9222).",
+            "type": "string"
+          },
+          "strategy": {
+            "default": "bfs",
+            "enum": [
+              "bfs",
+              "dfs",
+              "bestfirst"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "description": "sitemap: site root or sitemap URL",
+            "type": "string"
+          },
+          "urls": {
+            "description": "validate: URLs to probe",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "wait_selector": {
+            "description": "spider: wait for this CSS selector on every page",
+            "type": "string"
+          },
+          "wait_selector_state": {
+            "default": "visible",
+            "enum": [
+              "attached",
+              "visible",
+              "hidden",
+              "detached"
+            ],
+            "type": "string"
+          },
+          "wait_timeout_secs": {
+            "default": 20,
+            "description": "spider: max seconds per page load",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mode"
+        ]
+      }
+    },
+    {
+      "name": "search",
+      "description": "Search the web and navigate to the results page. engine: duckduckgo (default, scrape-friendly) | google | bing | brave (needs a browser — SPA). Returns the results page state.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "engine": {
+            "default": "duckduckgo",
+            "enum": [
+              "duckduckgo",
+              "google",
+              "bing",
+              "brave"
+            ],
+            "type": "string"
+          },
+          "proxy": {
+            "description": "HTTP(S)/SOCKS proxy URL for the fetch. Omit to use the WEBRAIN_PROXIES rotation pool. This tool fetches over HTTP with no browser, so the exit applies per call -- a launched browser's exit is set at launch (`--proxy-server`) instead.",
+            "type": "string"
+          },
+          "q": {
+            "type": "string"
+          },
+          "session_id": {
+            "description": "Route this call to a browser opened with session{op:'open', session_id, cdp_url}. Omit to use the connection's browser (CDP_URL, default 9222).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "q"
+        ]
+      }
+    },
+    {
+      "name": "serp",
+      "description": "STRUCTURED search results as typed JSON (position/title/url/domain/snippet) — a SERP API for any LLM. engine: duckduckgo (default) | bing | google | brave | yahoo | baidu | yandex | auto | all. duckduckgo|bing|yahoo|baidu|yandex|auto are pure HTTP (no browser; yahoo needs the client cookie jar). baidu/yandex are captcha-walled on many IPs, so a refused HTTP attempt is retried in a browser (attached, else auto-launched normal Chrome) before falling back; a wall is never reported as an empty result. google|brave are JS-gated and use the connected CDP engine (CDP_URL or default 9222), or launch a persistent-profile Chrome on the configured loopback endpoint when none is attached, then paginate the results page for more than 10. auto fetches duckduckgo+bing concurrently, then tops up from baidu, yandex and yahoo (yahoo last — it is the one that pages to a deep limit) until `limit` is met; google/brave join via the browser when one is attached, sequential. Relevance-filters junk pages, fuses engines with Reciprocal Rank Fusion over canonicalized URLs (tracking params stripped, AMP/mobile twins folded, `?v=` kept distinct). `engines: [..]` runs that set at once — HTTP engines on the pooled agent, browser engines in their own tabs — instead of one engine or the `auto` ladder; `[\"all\"]` means every concrete engine. limit 1..=100. Features: provider fallback (fallback, default true), pagination (page), safe search (safe), region/locale (region, e.g. us-en/gb-en/gr-el), request_id + ms + per_engine breakdown + source (actual provider after a fallback) in the reply, retry with backoff. Returns {status, query, engine, source, results[], per_engine[], request_id, ms, skipped[]}.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "browser": {
+            "default": false,
+            "description": "bing only: true attaches/launches Chrome and paginates its results page for more than ~10 results. Default false keeps the pure-HTTP path (measured 2026-10-10: 11 results for duckduckgo, 10 for bing at limit=50). google always needs a browser; brave needs one only when BRAVE_API_KEY is unset. Both ignore this flag.",
+            "type": "boolean"
+          },
+          "engine": {
+            "default": "duckduckgo",
+            "description": "duckduckgo|bing|yahoo|baidu|yandex|auto = HTTP (no browser); yahoo pages on b=11,21,...; baidu serves ~7 organic rows then a security check; yandex serves SmartCaptcha from datacenter IPs. brave = keyed API when BRAVE_API_KEY is set, else browser flow; google = browser flow; all = every concrete engine in one fused set.",
+            "enum": [
+              "duckduckgo",
+              "bing",
+              "google",
+              "brave",
+              "yahoo",
+              "baidu",
+              "yandex",
+              "auto",
+              "all"
+            ],
+            "type": "string"
+          },
+          "engines": {
+            "description": "Run THESE engines at once and fuse them (RRF), e.g. [\"google\",\"brave\",\"yahoo\"] — overrides `engine`. HTTP engines run concurrently on the pooled agent, browser engines in their own tabs when the backend can address one; [\"all\"] expands to every concrete engine. An engine that walls or has no backend is listed in `skipped` with the reason.",
+            "items": {
+              "enum": [
+                "duckduckgo",
+                "bing",
+                "google",
+                "brave",
+                "yahoo",
+                "baidu",
+                "yandex",
+                "all"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "fallback": {
+            "default": true,
+            "description": "fall back to another provider when the requested engine errors or returns zero",
+            "type": "boolean"
+          },
+          "http": {
+            "default": false,
+            "description": "Never touch a browser: no render, no browser launch, even when one is attached. The plain-HTML engines still answer; a browser-only engine is reported in `skipped`. Use it for the fastest possible SERP (sub-second per HTTP engine).",
+            "type": "boolean"
+          },
+          "limit": {
+            "default": 10,
+            "description": "max results, 1..=100",
+            "type": "integer"
+          },
+          "page": {
+            "default": 0,
+            "description": "0-based results page",
+            "type": "integer"
+          },
+          "proxy": {
+            "description": "HTTP(S)/SOCKS proxy URL (e.g. http://user:pass@host:port) for the HTTP engines (duckduckgo/bing/auto) and baked into the auto-launched Chrome for google/brave. Omit to use the WEBRAIN_PROXIES rotation pool instead (round-robin across exits, auto-rotating off a 403/429/503 wall); an explicit URL here is honored as-is and never rotates.",
+            "type": "string"
+          },
+          "q": {
+            "type": "string"
+          },
+          "region": {
+            "description": "locale/region, e.g. us-en, gb-en, gr-el, de-de",
+            "type": "string"
+          },
+          "retries": {
+            "default": 2,
+            "description": "transient-failure retries with backoff, 0..=5",
+            "type": "integer"
+          },
+          "safe": {
+            "default": false,
+            "type": "boolean"
+          },
+          "session_id": {
+            "description": "Route this call to a browser opened with session{op:'open', session_id, cdp_url}. Omit to use the connection's browser (CDP_URL, default 9222).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "q"
+        ]
+      }
+    },
+    {
+      "name": "pdf",
+      "description": "PDF work. Pick `op` (required): page (save current page as PDF) | extract (PDF → markdown/JSON: path or paths[], each a file OR an http(s) URL) | render (PDF pages → PNG tiles for vision: path + optional pages/dpi/tile_size) — needs a --features pdfium build | images (extract embedded images: path + optional pages).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "description": "render/images: write the PNGs here and return paths instead of base64. render writes p001.png (or p001_t0x0.png with tile_size); images writes img_p001_000.png at the embedded image's native size. A 9-page 150-dpi render is ~15 MB of base64 and 29 extracted figures can be ~20 MB — paths keep both out of the context window.",
+            "type": "string"
+          },
+          "dpi": {
+            "default": 150,
+            "description": "render: DPI",
+            "type": "number"
+          },
+          "op": {
+            "enum": [
+              "page",
+              "extract",
+              "render",
+              "images"
+            ],
+            "type": "string"
+          },
+          "pages": {
+            "description": "render/images: page numbers (1-based), omit = all",
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "path": {
+            "description": "extract/render/images: PDF file path OR http(s) URL (fetched to a temp .pdf first — no browser needed)",
+            "type": "string"
+          },
+          "paths": {
+            "description": "extract: batch paths",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "session_id": {
+            "description": "Route this call to a browser opened with session{op:'open', session_id, cdp_url}. Omit to use the connection's browser (CDP_URL, default 9222).",
+            "type": "string"
+          },
+          "sheet": {
+            "description": "render: also write contact-sheet.png grid of the rendered pages under dir (default false)",
+            "type": "boolean"
+          },
+          "tile_size": {
+            "description": "render: split pages into square tiles of this px",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      }
+    },
+    {
+      "name": "download",
+      "description": "Download files/media. engine: http (default — stream plain URLs, optional filter_extension narrows to one type) | ytdlp (video/audio via yt-dlp: HLS/DASH/playlists, audio_only, format, args[]). Batch via urls[].",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "args": {
+            "description": "ytdlp: extra CLI flags",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "audio_only": {
+            "default": false,
+            "description": "ytdlp: extract mp3",
+            "type": "boolean"
+          },
+          "dir": {
+            "default": "downloads",
+            "type": "string"
+          },
+          "engine": {
+            "default": "http",
+            "enum": [
+              "http",
+              "ytdlp"
+            ],
+            "type": "string"
+          },
+          "filter_extension": {
+            "description": "http: only download URLs ending in this extension",
+            "type": "string"
+          },
+          "format": {
+            "description": "ytdlp: -f value",
+            "type": "string"
+          },
+          "proxy": {
+            "description": "HTTP(S)/SOCKS proxy URL for BOTH engines (http via the pooled agent, ytdlp via --proxy). Omit to use the WEBRAIN_PROXIES rotation pool.",
+            "type": "string"
+          },
+          "urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "urls"
+        ]
+      }
+    },
+    {
+      "name": "watch",
+      "description": "Watch a video (URL or local path): download with yt-dlp, extract a timestamped transcript + scene frames, hand them to the LLM to summarize or answer a question about the video. No browser needed.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "detail": {
+            "default": "balanced",
+            "description": "transcript = captions only; efficient/balanced add frames within the budget",
+            "enum": [
+              "transcript",
+              "efficient",
+              "balanced"
+            ],
+            "type": "string"
+          },
+          "end": {
+            "description": "End offset in seconds",
+            "type": "number"
+          },
+          "max_frames": {
+            "description": "Cap on extracted frames (the detail preset's cap still applies)",
+            "type": "integer"
+          },
+          "no_whisper": {
+            "description": "Skip local whisper transcription (captions/STT API only)",
+            "type": "boolean"
+          },
+          "out_dir": {
+            "description": "Directory for frame files",
+            "type": "string"
+          },
+          "prompt": {
+            "description": "Optional question to answer from the transcript",
+            "type": "string"
+          },
+          "resolution": {
+            "default": 512,
+            "description": "Frame width in pixels",
+            "type": "integer"
+          },
+          "sources": {
+            "description": "Batch: several videos; the reply carries results[] with one row per source",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "start": {
+            "description": "Start offset in seconds",
+            "type": "number"
+          },
+          "stt_backend": {
+            "default": "whisper",
+            "enum": [
+              "whisper",
+              "gemini"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "description": "Video URL or local path (alias: source)",
+            "type": "string"
+          },
+          "vision": {
+            "description": "Send frames to the configured vision model, not just file paths",
+            "type": "boolean"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "session",
+      "description": "Browser / auth / session state. Pick `op` (required): open (create named session: session_id+cdp_url; add `proxy` to route it through a browser context -- re-open the same session_id with a different proxy to switch a LIVE Chrome's egress -- and `keep_identity` to carry the previous session's cookies across that switch), close (destroy session), list (active sessions), cookies (export), setcookies (import cookies[]), save_state / restore_state (auth state ↔ state.json: service+profile, plus port or cdp_url), profiles (vault names), login (auto-login from vault: service+profile+url, plus port or cdp_url), captcha (buy a reCAPTCHA-v2 token from the configured paid solver: sitekey+page_url, optional data_s+proxy; returns token+provider -- YOU still inject it into the page and call the callback), close_launch (stop a launched Chrome: service+profile).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cdp_url": {
+            "description": "open: CDP URL for this session; save_state/restore_state/login: the caller's own browser, used INSTEAD of `port`",
+            "type": "string"
+          },
+          "cookies": {
+            "description": "setcookies: cookie objects (name, value, domain, path, ...)",
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "data_s": {
+            "description": "captcha: Google /sorry's `data-s` challenge secret, when the page has one",
+            "type": "string"
+          },
+          "inline": {
+            "description": "save_state: return the state payload instead of writing state.json — for a caller that keeps the durable copy itself, so no credential is left on this worker",
+            "type": "boolean"
+          },
+          "keep_identity": {
+            "description": "open (with proxy): copy the previous session's COOKIES into the new context so the login survives the switch. Cookies only -- localStorage/IndexedDB/service workers stay behind. Best-effort: for sites that treat an IP change as fraud, pin one exit per profile instead of switching.",
+            "type": "boolean"
+          },
+          "op": {
+            "enum": [
+              "open",
+              "close",
+              "list",
+              "cookies",
+              "setcookies",
+              "save_state",
+              "restore_state",
+              "profiles",
+              "login",
+              "captcha",
+              "close_launch"
+            ],
+            "type": "string"
+          },
+          "page_url": {
+            "description": "captcha: the page URL the token must be valid for",
+            "type": "string"
+          },
+          "payload": {
+            "description": "restore_state: the state object to apply (what `save_state inline` returned); used INSTEAD of state.json, which may not exist on a machine that never logged in",
+            "type": "object"
+          },
+          "port": {
+            "default": 9222,
+            "description": "state/login: CDP port",
+            "type": "integer"
+          },
+          "profile": {
+            "description": "save/restore_state, login, close_launch: profile",
+            "type": "string"
+          },
+          "proxy": {
+            "description": "open: route THIS session through this proxy by creating a browser context with `proxyServer` (live switch -- re-open the same session_id with a different proxy to move it). Needs Chrome; lightpanda/obscura have no per-context proxy. New context is a fresh profile.",
+            "type": "string"
+          },
+          "service": {
+            "description": "save/restore_state, login, close_launch: service",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "open/close: session name",
+            "type": "string"
+          },
+          "sitekey": {
+            "description": "captcha: reCAPTCHA v2 sitekey — read it from the page, e.g. document.querySelector('[data-sitekey]').dataset.sitekey (or the iframe src's `k=`)",
+            "type": "string"
+          },
+          "url": {
+            "description": "login: login page to navigate first",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      }
+    },
+    {
+      "name": "vision",
+      "description": "Vision over screenshot pixels with the bundled local Qwen3-VL. op: index (embed current-page tiles into a named index: tag + tile params) | retrieve (cosine top-k tile ids for a text query: tag+query+k) | ask (screenshot the viewport or a clip region and ask the local vision model a prompt — THE captcha/visual-QA tool; returns the model's answer, no cloud key needed).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "h": {
+            "description": "ask: clip region height",
+            "type": "number"
+          },
+          "images": {
+            "description": "ask: file paths of tiles already saved by observe{what:pixel, tiles_dir}. Read from disk — no second capture, and paths keep the tool call small instead of megabytes of base64.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "k": {
+            "default": 5,
+            "description": "retrieve: top-k",
+            "type": "integer"
+          },
+          "max_tiles": {
+            "default": 8,
+            "description": "index: max tiles to embed",
+            "type": "integer"
+          },
+          "op": {
+            "enum": [
+              "index",
+              "retrieve",
+              "ask"
+            ],
+            "type": "string"
+          },
+          "prompt": {
+            "description": "ask: question for the local vision model",
+            "type": "string"
+          },
+          "query": {
+            "description": "retrieve: text query",
+            "type": "string"
+          },
+          "scale": {
+            "default": 1,
+            "description": "ask: upscale factor for each clip (>1 = higher-res capture — use 3 for small captcha tiles so the 2B model reads them accurately)",
+            "type": "number"
+          },
+          "session_id": {
+            "description": "Route this call to a browser opened with session{op:'open', session_id, cdp_url}. Omit to use the connection's browser (CDP_URL, default 9222).",
+            "type": "string"
+          },
+          "tag": {
+            "default": "default",
+            "description": "Index name",
+            "type": "string"
+          },
+          "tile_height": {
+            "default": 800,
+            "type": "number"
+          },
+          "tile_width": {
+            "default": 800,
+            "type": "number"
+          },
+          "tiles": {
+            "description": "ask: BATCH mode — array of clip regions; each is captured at `scale` and ALL sent in ONE llama request as numbered images (watch-frames batching). Use for per-tile captcha classification; the prompt must state the numbering (1..N).",
+            "items": {
+              "properties": {
+                "h": {
+                  "type": "number"
+                },
+                "w": {
+                  "type": "number"
+                },
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "w": {
+            "description": "ask: clip region width",
+            "type": "number"
+          },
+          "x": {
+            "description": "ask: clip region x (default full viewport)",
+            "type": "number"
+          },
+          "y": {
+            "description": "ask: clip region y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "op"
+        ]
+      }
+    }
+  ],
+  "version": "0.25.0",
+  "description": "Real-browser automation, crawling, structured extraction and Cloudflare/CAPTCHA handling. One local binary, 19 MCP tools.",
+  "tags": [
+    "browser-automation",
+    "web-scraping",
+    "cloudflare",
+    "captcha",
+    "cdp",
+    "chrome",
+    "mcp-server",
+    "rust"
+  ]
+}
