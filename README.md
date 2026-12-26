@@ -359,10 +359,10 @@ Read once at process start or CDP attach — restart the MCP server after changi
 |---|---|
 | [Quickstart](https://docs.webrain.sh/quickstart) | [Every tool](https://docs.webrain.sh/reference/tools) |
 | [Installation](https://docs.webrain.sh/installation) | [CLI guide — no LLM](https://docs.webrain.sh/reference/cli) |
-| [MCP clients](https://docs.webrain.sh/mcp/server) — Claude, Cursor, Copilot, Harness, [LobeHub](https://docs.webrain.sh/mcp/lobehub) | [Capabilities & limits](https://docs.webrain.sh/concepts/capabilities) |
+| [MCP clients](https://docs.webrain.sh/mcp/server) — Claude, Cursor, Copilot, Codex, Harness, [LobeHub](https://docs.webrain.sh/mcp/lobehub) | [Capabilities & limits](https://docs.webrain.sh/concepts/capabilities) |
 | [Built-in chat](https://docs.webrain.sh/guides/chat) · [Watch videos](https://docs.webrain.sh/guides/watch-videos) | [Environment variables](https://docs.webrain.sh/reference/environment) |
 | [Agent decision guide](https://docs.webrain.sh/guides/agent-decision-guide) | [Architecture](https://docs.webrain.sh/concepts/architecture) |
-| [Skills & recipes](skills/webrain/SKILL.md) | [Benchmarks](https://docs.webrain.sh/benchmarks) |
+| [Browserless scraping](https://docs.webrain.sh/guides/browserless-scraping) · [Skills & recipes](skills/webrain/SKILL.md) | [Benchmarks](https://docs.webrain.sh/benchmarks) · [Troubleshooting](https://docs.webrain.sh/troubleshooting) |
 | [llms.txt](https://docs.webrain.sh/llms.txt) — docs index for agents | [Comparisons](https://docs.webrain.sh/comparisons/playwright) |
 
 <a id="mcp-clients"></a>

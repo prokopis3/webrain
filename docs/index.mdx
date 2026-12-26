@@ -1,5 +1,5 @@
 ---
-title: "A local browser your agent can keep"
+title: "Local MCP Browser Server for AI Agents"
 description: "webrain is an open-source Rust MCP server: a local browser your agent keeps — real Chrome, selectable engines, persistent logins, typed JSON, no per-page fees."
 sidebarTitle: Home
 mode: custom
@@ -93,6 +93,11 @@ structuredData:
         acceptedAnswer:
           "@type": Answer
           text: "Yes. LobeHub Desktop connects to webrain mcp over local stdio. LobeHub Cloud needs a Streamable HTTP endpoint it can reach: run webrain mcp --http 9223 behind a TLS tunnel or reverse proxy and protect it with a bearer token (WEBRAIN_HTTP_TOKEN). Setup guide: https://docs.webrain.sh/mcp/lobehub."
+      - "@type": Question
+        name: "Is webrain a browser MCP server?"
+        acceptedAnswer:
+          "@type": Answer
+          text: "Yes. It exposes 19 intent-based browser tools over MCP — navigate, observe, interact, extract, batch, crawl, serp, pdf, watch and more — running real Chrome or selectable engines locally, with persistent profiles and typed JSON replies. MIT licensed, with no hosted API."
 ---
 ---
 
@@ -909,9 +914,10 @@ structuredData:
         <a href="/quickstart">Quickstart <span>first run in four commands</span></a>
         <a href="/installation">Installation <span>every install path</span></a>
         <a href="/mcp/server">MCP server <span>stdin/out &amp; HTTP</span></a>
-        <a href="/mcp/claude">Claude · Cursor · Copilot · Harness <span>client setup</span></a>
+        <a href="/mcp/claude">Claude · Codex · Cursor · Copilot · Harness <span>client setup</span></a>
         <a href="/mcp/lobehub">LobeHub <span>Desktop stdio &amp; Cloud HTTPS connector</span></a>
         <a href="/guides/agent-decision-guide">Agent decision guide <span>how an agent should pick tools</span></a>
+        <a href="/guides/browserless-scraping">Browserless scraping <span>fast HTTP when no browser is needed</span></a>
       </div>
       <div className="wr-map-col">
         <h3>Go deeper</h3>
@@ -919,7 +925,8 @@ structuredData:
         <a href="/concepts/capabilities">Capabilities &amp; limits <span>what is implemented vs best-effort</span></a>
         <a href="/concepts/architecture">Architecture <span>crates, runtime flow, engines</span></a>
         <a href="/benchmarks">Benchmarks <span>dated method and numbers</span></a>
-        <a href="/comparisons/playwright">Comparisons <span>Playwright · Browser Use · Crawl4AI</span></a>
+        <a href="/comparisons/playwright">Comparisons <span>Playwright · agent-browser · Browser Use · Crawl4AI</span></a>
+        <a href="/troubleshooting">Troubleshooting <span>install, browser and MCP fixes</span></a>
       </div>
     </div>
     <p className="wr-sec-note">For agents: <a href="/llms.txt">llms.txt</a> · <a href="/index.md">index.md</a> · <a href="/changelog">changelog</a>.</p>

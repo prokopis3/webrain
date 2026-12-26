@@ -21,6 +21,8 @@ names (`webrain tool navigate`). The old prefixed spelling (`webrain_navigate`)
 is still accepted by the dispatcher, so older prompts and saved clients keep
 working. From a terminal, `webrain tool <name> --help` prints the tool's
 arguments and copyable examples — see [CLI Reference](/reference/cli#every-mcp-tool-from-the-shell-—-webrain-tool).
+If a browser call fails or an engine will not start, see
+[Troubleshooting](/troubleshooting).
 
 > The accordions below document each capability under the consolidated tool and
 > selector that dispatches to it. The old prefixed legacy names (e.g.
@@ -553,6 +555,8 @@ No environment variable or CLI flag disables this transport retry. `--no-fallbac
 on `webrain serp` controls only the SERP engine/provider fallback chain (another
 engine or serpapi), not the `wreq` retry; `--http` only means "never touch a
 browser". Static musl builds are `ureq`-only.
+
+Workflow and when to choose it: [Browserless Scraping](/guides/browserless-scraping).
 
 ## Search
 

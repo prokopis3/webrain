@@ -108,7 +108,7 @@ Or over HTTP (start `webrain mcp --http 9223` first):
 ```
 
 Full per-client walkthroughs: [Claude](/mcp/claude) · [Cursor](/mcp/cursor) ·
-[GitHub Copilot](/mcp/copilot) · [MCP Server](/mcp/server).
+[GitHub Copilot](/mcp/copilot) · [Codex](/mcp/codex) · [MCP Server](/mcp/server).
 
 Restart the client, then **verify the server is live**: ask the LLM to call
 `guide` - it returns the browser/challenge/extraction decision guide.
@@ -132,3 +132,7 @@ webrain screenshot https://example.com
 webrain eval "document.title"
 webrain launch scrapingcourse demo "https://example.com/login" --port 9222
 ```
+
+If an install, engine, or MCP connection fails, run `webrain doctor` and check
+[Troubleshooting](/troubleshooting). For static pages that need no browser, see
+[Browserless Scraping](/guides/browserless-scraping).

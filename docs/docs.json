@@ -35,10 +35,11 @@
             "group": "MCP Clients",
             "pages": [
               "mcp/server",
-              "mcp/claude",
-              "mcp/cursor",
-              "mcp/copilot",
-              "mcp/deepseek-harness",
+          "mcp/claude",
+          "mcp/cursor",
+          "mcp/copilot",
+          "mcp/codex",
+          "mcp/deepseek-harness",
               "mcp/lobehub"
             ]
           },
@@ -67,6 +68,7 @@
             "pages": [
               "guides/structured-extraction",
               "guides/scrape-at-scale",
+              "guides/browserless-scraping",
               "guides/auth-and-login",
               "guides/watch-videos",
               "guides/chat"
