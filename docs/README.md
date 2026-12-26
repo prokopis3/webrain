@@ -1,6 +1,6 @@
 # webrain docs
 
-Source for the `docs.webrayn.dev` site. Deploys automatically from `main`.
+Source for the `docs.webrain.sh` site. Deploys automatically from `main`.
 Preview locally with `npx mintlify@latest dev`.
 
 ## Editing rules

@@ -11,6 +11,7 @@ All notable changes, in reverse chronological order. The full version lives in
 
 ### Changed
 
+- **Documentation domain migrated to `docs.webrain.sh`** — installation, README, landing, CLI, and changelog links now use the canonical documentation domain; Mintlify SEO metadata and the install prompt are aligned.
 - **Global npm and Bun installs promoted** — README, installation docs, landing install tabs/first-run and the wrapper README now lead with `npm install -g @ixnk/webrain` / `bun add -g @ixnk/webrain` for the plain `webrain` command; `npx` / `bunx` remain one-off options.
 - **npm package published as `@ixnk/webrain@0.25.0`** — the existing repository `NPM_TOKEN` published the zero-dependency wrapper with npm provenance; `npx @ixnk/webrain@0.25.0 --version` downloads and SHA-256-verifies the release binary and prints `webrain 0.25.0`. README, docs and landing now show the published npx instructions.
 - **npm package renamed to `@ixnk/webrain`** — the `@webrain` npm organization name was unavailable, so the wrapper now uses the existing `@ixnk` scope; workflow, README, docs and landing references updated.
@@ -32,7 +33,7 @@ This minor release adds one-shot **all-engine SERP sets** (`webrain serp --engin
 - **@ixnk/webrain npm publishing workflow active** — `.github/workflows/publish-npm.yml` runs after a successful `Release` (or manual dispatch after assets exist), validates the zero-dependency shim, requires `package.json`/`Cargo.toml` versions to match, skips already-published versions, and publishes with provenance. Requires repository secret `NPM_TOKEN` with publish access to the `@ixnk` npm scope.
 ### Changed — SEO
 
-- **Full Mintlify SEO pass** — global `seo.metatags` OG/Twitter cover on `docs.webrayn.dev` (replaces 38 auto-OG URLs on `webrain.mintlify.site`); consolidated 37 duplicate body H1s into the optimized frontmatter title H1, preserving old H1 wording in titles/sidebar titles; optimized 21 meta descriptions to 70–160 characters while keeping original facts and keywords; added keywords to 31 pages; added `SoftwareApplication` + `FAQPage` structured data to the homepage.
+- **Full Mintlify SEO pass** — global `seo.metatags` OG/Twitter cover on `docs.webrain.sh` (replaces 38 auto-OG URLs on `webrain.mintlify.site`); consolidated 37 duplicate body H1s into the optimized frontmatter title H1, preserving old H1 wording in titles/sidebar titles; optimized 21 meta descriptions to 70–160 characters while keeping original facts and keywords; added keywords to 31 pages; added `SoftwareApplication` + `FAQPage` structured data to the homepage.
 
 ### Changed — docs & landing (PR #194)
 
@@ -58,7 +59,7 @@ This minor release adds one-shot **all-engine SERP sets** (`webrain serp --engin
 - **Docker / GHCR documented** — `ghcr.io/prokopis3/webrain:latest` and version tags (linux/amd64)
   in README, deployment and the landing Dockerfile tab; local `docker build` kept as the source path.
 - **SEO pass** — title/description refreshed, custom 1200×630 OG/Twitter cover at
-  `docs/images/landing/og-cover.png` served absolutely from `https://docs.webrayn.dev`, keyword
+  `docs/images/landing/og-cover.png` served absolutely from `https://docs.webrain.sh`, keyword
   frontmatter on high-intent pages, keyword-rich comparison heading and four new FAQ entries.
 - **ARCHITECTURE / AGENTS** — MCP tool names corrected to bare names and the CLI-without-LLM surface
   and Docker image added as first-class entry points.
