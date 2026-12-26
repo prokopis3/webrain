@@ -2,14 +2,21 @@
 title: "LobeHub"
 description: Connect webrain to LobeHub — the Marketplace listing, a stdio connector in LobeHub Desktop, or an HTTPS endpoint for LobeHub Cloud.
 sidebarTitle: "LobeHub"
-keywords: ["webrain LobeHub","LobeHub MCP server","LobeHub connector","LobeHub Cloud MCP","webrain marketplace"]
+keywords:
+  [
+    "webrain LobeHub",
+    "LobeHub MCP server",
+    "LobeHub connector",
+    "LobeHub Cloud MCP",
+    "webrain marketplace",
+  ]
 ---
 
 Connect webrain to **LobeHub** as an MCP connector. Which transport you need depends on where LobeHub runs:
 
-| LobeHub runtime | Transport | What it needs |
-| --- | --- | --- |
-| LobeHub Desktop (local) | stdio | `webrain mcp` on the same machine |
+| LobeHub runtime                   | Transport       | What it needs                       |
+| --------------------------------- | --------------- | ----------------------------------- |
+| LobeHub Desktop (local)           | stdio           | `webrain mcp` on the same machine   |
 | LobeHub Cloud (`app.lobehub.com`) | Streamable HTTP | an HTTPS endpoint LobeHub can reach |
 
 The listing lives at [lobehub.com/mcp/prokopis3-webrain](https://lobehub.com/mcp/prokopis3-webrain).
@@ -35,7 +42,7 @@ lh mcp list --json id,identifier,status,toolCount
 LobeHub Cloud cannot start a local binary, so run the HTTP transport and put HTTPS in front of it:
 
 ```bash
-export WEBRAIN_HTTP_TOKEN="$(openssl rand -hex 32)"   # keep it secret
+export WEBRAIN_HTTP_TOKEN="$(openssl rand -hex 32)" # keep it secret
 webrain mcp --http 9223
 ```
 
