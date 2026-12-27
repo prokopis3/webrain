@@ -1,5 +1,5 @@
 ---
-title: "LobeHub"
+title: "LobeHub MCP Server Setup: Desktop & Cloud Guides"
 description: Connect webrain to LobeHub — the Marketplace listing, a stdio connector in LobeHub Desktop, or an HTTPS endpoint for LobeHub Cloud.
 sidebarTitle: "LobeHub"
 keywords:
@@ -46,9 +46,10 @@ export WEBRAIN_HTTP_TOKEN="$(openssl rand -hex 32)" # keep it secret
 webrain mcp --http 9223
 ```
 
-- Listens on `127.0.0.1:9223`; JSON-RPC over `POST /mcp` (any path answers).
-- Every request needs `Authorization: Bearer $WEBRAIN_HTTP_TOKEN` — without it the server returns `401`.
-- To bind elsewhere, set `WEBRAIN_HTTP_ADDR=0.0.0.0:9223`. A non-loopback bind without `WEBRAIN_HTTP_TOKEN` is refused on purpose; `WEBRAIN_ALLOW_UNAUTHENTICATED=1` overrides it only for container-internal ports.
+- Listens on `127.0.0.1:9223`; JSON-RPC over `POST /mcp` — any path except `/health` answers.
+- `/health` is handled before auth and returns an unauthenticated `200 {"status":"ok"}`.
+- Every other request, when `WEBRAIN_HTTP_TOKEN` is set, needs `Authorization: Bearer $WEBRAIN_HTTP_TOKEN`; a missing or wrong token returns `401`. On loopback without a token the transport is open to local callers (a non-loopback `Host`/`Origin` gets `403`) — set a token whenever a tunnel or proxy reaches it.
+- To bind elsewhere, set `WEBRAIN_HTTP_ADDR=0.0.0.0:9223`. A non-loopback bind without `WEBRAIN_HTTP_TOKEN` is refused on purpose; `WEBRAIN_ALLOW_UNAUTHENTICATED=1` overrides that startup refusal, but is intended only for container-internal ports — nothing enforces that.
 
 Expose it with a tunnel or reverse proxy that terminates TLS, for example:
 
@@ -96,4 +97,4 @@ curl -sS "https://<your-host>/mcp" \
 ## Related
 
 - [MCP Server](/mcp/server) — transports and generic config
-- [Claude](/mcp/claude) · [Cursor](/mcp/cursor) · [GitHub Copilot](/mcp/copilot)
+- [Claude](/mcp/claude) · [Cursor](/mcp/cursor) · [GitHub Copilot](/mcp/copilot) · [DeepSeek Harness](/mcp/deepseek-harness)

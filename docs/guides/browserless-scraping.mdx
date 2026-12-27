@@ -1,0 +1,61 @@
+---
+title: "Browserless Scraping: Fast HTTP Without a Browser"
+sidebarTitle: "Browserless Scraping"
+description: "Choose plain HTTP over a browser in webrain: scrape, read and batch static pages fast, and know when the Chrome-145 HTTPS retry is not enough."
+keywords: ["browserless scraping","plain HTTP scraping","webrain read","scrape without browser","fast HTTP extraction"]
+---
+
+Most pages that carry useful data don't need a browser. **Browserless scraping** in webrain is a plain HTTP request: no browser process, no CDP connection, no render, no JavaScript execution. It returns the server's response fast and with effectively no memory. Browser tools (`navigate`, `observe`, `interact`) attach to a real engine and wait for scripts, layout and paint — use them when content only exists after JS runs or someone clicks.
+
+## What runs without a browser
+
+- `scrape` — one HTTP GET; returns `{url, status, text}` (plus `needs_js`). Use `if_changed:true` for cheap change monitoring.
+- `webrain read <url>` — a page as Markdown, negotiating `text/markdown`, `.md`/`index.md` and the nearest `llms.txt` before converting HTML.
+- `batch` with `op:"read"` or `op:"scrape"` — the same HTTP paths over many URLs, with no tab and no CDP engine.
+- `crawl` with `mode:"sitemap"` or `http_only:true` — URL discovery and HTTP crawling over plain HTTP. The validate probe itself is plain HTTP, but MCP `crawl` with `mode:"validate"` currently still requires a configured CDP connection.
+- `search`, `serp` on HTTP engines, `pdf` on a URL, `download`, `webrain diff`, `guide` and `stats`.
+
+Static server-rendered HTML, JSON/Markdown docs and feeds are the sweet spot. The CLI forms are verified in the [CLI reference](/reference/cli):
+
+```bash
+webrain read https://example.com
+webrain tool scrape --url https://example.com
+```
+
+```json
+{ "op": "read", "urls": ["https://example.com/docs", "https://example.com/changelog"] }
+```
+
+If a `scrape` reply says `needs_js: true`, or the content only appears after scripts run, stop and switch to a browser tool.
+
+## When not to use it
+
+- **JS-rendered SPAs and interactions.** Browserless cannot render JavaScript, so it cannot open a dropdown, scroll a feed, wait for hydration or take a screenshot/a11y snapshot. Use `navigate`/`observe`/`interact` on real Chrome for interactive Material-style widgets; obscura handles non-interactive JS pages.
+- **Authenticated, challenged or protected pages.** A gate is never solved over plain HTTP. Go to real Chrome with a persistent profile and session (`webrain launch` / `webrain login`, or `session(op=login)`) and read the `challenge` field before extracting. Browserless paths classify a gate as `challenge: <kind>` instead of returning the block page as content — never extract it as target content.
+
+## The Chrome-145 HTTPS retry
+
+Browserless calls start on a pooled `ureq` agent. On non-musl builds, a failed or gated request can be retried **once** through a cached `wreq` client that emulates Chrome 145 — BoringSSL TLS and HTTP/2 fingerprint, its own cookie store, a 30 s timeout, cached per proxy with proxy auth handled. Static musl builds are `ureq`-only. The acceptance rule depends on the path: the capped `scrape` and full-body read retries are accepted only for a clean, gate-free 2xx; `if_changed`, SERP-helper and crawl-body retries accept any gate-free reply (including non-2xx statuses). See the per-path bullets and the full table for the exact behavior.
+
+Triggers differ by path:
+
+- `scrape` (and `search`, `diff`, which share its capped path): any `ureq` error.
+- Full-body reads (`webrain read`, `batch` `read`/`scrape`, full-body `extract`/`autoschema`, `fetch_links`): a `ureq` error, a classified gate, or any non-2xx reply.
+- `if_changed`: a gate, a 403/429/503, or a first-attempt error, sent with the stored validators.
+- HTTP SERP helpers: a first-attempt transport error, or a classified gate / 403 / 429 / 503 on a reply that is not a 304.
+- `crawl`: page bodies on a `ureq` error or gate; `sitemap` on a non-2xx or error; `validate_urls` on a non-2xx or transport error; `download` and PDF URLs on a `ureq` error.
+
+The per-path table lives in the [Tools reference](/reference/tools#browserless-https-fallback).
+
+The retry is a **fingerprint retry only**. It does not solve or bypass gates: a gated response is still reported as a challenge error and never extracted. Replies do not say which client answered. No environment variable or CLI flag disables it; `--no-fallback` on `webrain serp` disables only the SERP engine/provider fallback chain (another engine or serpapi), and `--http` only means "never touch a browser".
+
+## Proxies
+
+`WEBRAIN_PROXIES` is a per-request rotation pool. An explicit per-call `proxy` pins one exit and never rotates. The `wreq` retry reuses an already-selected proxy; paths that resolve the pool per attempt (`crawl` bodies, `batch` `read`, PDF URLs) may advance to the next `WEBRAIN_PROXIES` entry on retry. See [Environment variables](/reference/environment).
+
+## Related
+
+- [Tools reference](/reference/tools) — schemas for every browserless tool and the full fallback table
+- [Browser Engines](/concepts/browsers) — when a browser is the right tool
+- [Agent Decision Guide](/guides/agent-decision-guide) — task-to-tool map
+- [Scraping at Scale](/guides/scrape-at-scale) — `batch` and `crawl` at volume

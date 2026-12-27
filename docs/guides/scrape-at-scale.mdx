@@ -35,8 +35,10 @@ per-proxy isolation in one call, no subagents. Optional `output` persists the
 full payload to disk (survives temp-file GC between turns).
 
 <Note>
-  `batch` requires a browser backend — if no browser is running it
-  errors fast (5s timeout).
+  `batch` browser operations (for example `extract`, `interact`, `screenshot`)
+  require a browser backend — if none is running they error fast (5s timeout).
+  `op=read` and `op=scrape` are browserless HTTP and need no CDP engine; see
+  [Browserless Scraping](/guides/browserless-scraping).
 </Note>
 
 ### Read the report, not the request

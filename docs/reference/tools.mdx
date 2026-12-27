@@ -1,6 +1,7 @@
 ---
-title: Tools Reference
-description: The 19-tool consolidated MCP surface (63 legacy capabilities folded via map_surface), grouped and verbatim.
+title: "MCP Tools Reference: All 19 Tools & Selectors"
+description: "Browse all 19 webrain MCP tools and their selectors — navigate, observe, interact, extract, batch, crawl, search, PDF, video, sessions and more."
+sidebarTitle: "Tools Reference"
 keywords: ["webrain tools","MCP browser tools","navigate observe interact extract","web scraping MCP tools","browser automation tools"]
 ---
 
@@ -16,10 +17,12 @@ LLM. The surface is **intent-based** (firecrawl-style): each tool has a `what`
 
 Tool names carry **no `webrain_` prefix**: the MCP server advertises
 `navigate`, `observe`, `extract`, `batch`, … and the CLI takes the same bare
-names (`webrain tool navigate`). The old prefixed spelling (`interact(action=nav)igate`)
+names (`webrain tool navigate`). The old prefixed spelling (`webrain_navigate`)
 is still accepted by the dispatcher, so older prompts and saved clients keep
 working. From a terminal, `webrain tool <name> --help` prints the tool's
-arguments and copyable examples — see [CLI Reference](/reference/cli#webrain-tool-from-a-terminal).
+arguments and copyable examples — see [CLI Reference](/reference/cli#every-mcp-tool-from-the-shell-—-webrain-tool).
+If a browser call fails or an engine will not start, see
+[Troubleshooting](/troubleshooting).
 
 > The accordions below document each capability under the consolidated tool and
 > selector that dispatches to it. The old prefixed legacy names (e.g.
@@ -522,12 +525,45 @@ No-browser HTTP fetch: GET a URL, return `{url, status, text}`. No browser proce
 
 </AccordionGroup>
 
+## Browserless HTTPS fallback
+
+Browserless HTTP calls start on a pooled `ureq` agent. On non-musl builds
+(`cfg(not(target_env = "musl"))`) a `wreq` client emulating Chrome 145 —
+BoringSSL TLS and HTTP/2 fingerprint, its own cookie store, a 30 s timeout,
+cached per proxy with proxy auth handled — can be tried once more. It is a
+fingerprint retry only: a gate is still reported as a challenge error and never
+extracted as content, and the successful reply does not say which client
+answered.
+
+- `scrape` (`http_fetch_capped_proxied`: probe, and the same path behind
+  `search` and `diff`): any error from the `ureq` path triggers one `wreq`
+  attempt, accepted only for a clean gate-free 2xx; otherwise the original
+  `ureq` error is returned.
+- Full-body reads (`http_get_accept`: `read`, `batch` `read`/`scrape`, full-body
+  `extract`/`autoschema`, `fetch_links`): a `ureq` error, a classified gate, or
+  any non-2xx reply triggers one `wreq` attempt; it replaces the result only if
+  it is a gate-free 2xx, otherwise the original reply or error stands.
+- `if_changed`: a gate, a 403/429/503, or a first-attempt error triggers the
+  `wreq` attempt with the stored validators.
+- SERP HTTP helpers: impersonation is tried on a first-attempt transport error,
+  or when `status != 304` and the reply is a classified gate or 403/429/503.
+- `crawl`: page bodies retry on a `ureq` error or gate; `sitemap` on a non-2xx
+  or error; `validate_urls` probes on a non-2xx or transport error; `download`
+  and PDF URLs on a `ureq` error.
+
+No environment variable or CLI flag disables this transport retry. `--no-fallback`
+on `webrain serp` controls only the SERP engine/provider fallback chain (another
+engine or serpapi), not the `wreq` retry; `--http` only means "never touch a
+browser". Static musl builds are `ureq`-only.
+
+Workflow and when to choose it: [Browserless Scraping](/guides/browserless-scraping).
+
 ## Search
 
 <AccordionGroup>
 
 <Accordion title="search">
-Search the web and navigate to the results page. `duckduckgo` is HTML-lite and scrape-friendly (default); `google` and `bing` return plain HTML via HTTP; `brave` returns an SPA shell — use `navigate` to Brave's URL instead for real results.
+Browserless HTTP search: fetches a search-results page over plain HTTP (no browser, no page navigation) and returns its text. `duckduckgo` is HTML-lite and scrape-friendly (default); `google` and `bing` return plain HTML via HTTP; `brave` returns an SPA shell — use `serp` or `navigate` to Brave's URL for real results. The [browserless HTTPS fallback](#browserless-https-fallback) applies.
 
 ```json
 { "q": "product reviews", "engine": "duckduckgo" }

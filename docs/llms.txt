@@ -1,6 +1,6 @@
 # webrain
 
-> webrain is one Rust binary that gives an AI agent a browser: it speaks MCP to any client, or runs the same 19-tool surface from a shell, and drives Chrome, Lightpanda and Obscura over CDP, any external CDP server such as Moli, or plain HTTP for static pages. Local execution, no Node, Python or Docker.
+> webrain is one Rust binary that gives an AI agent a browser: it speaks MCP to any client, or runs the same 19-tool surface from a shell, and drives Chrome, Lightpanda and Obscura over CDP, any external CDP server such as Moli, or plain HTTP for static sites (with a Chrome-145 fingerprint fallback on non-musl builds).
 
 Read this file to install webrain and connect it. Every command below exists in the released binary; the pages listed are the source of truth.
 
@@ -8,12 +8,27 @@ Read this file to install webrain and connect it. Every command below exists in 
 
 - [Quickstart](/quickstart.md): the same path with a client walkthrough, for a human reading alongside.
 - [Installation](/installation.md): Homebrew, Scoop, `cargo install`, manual binaries, Linux system libraries.
+- [Install with npm or Bun](/installation-npx.md): global `npm install -g @ixnk/webrain` / `bun add -g @ixnk/webrain`, or one-off `npx` / `bunx`.
+
+## Connect your MCP client
+
+- [MCP Server](/mcp/server.md): stdio and HTTP transports, client configuration.
+- [Claude](/mcp/claude.md): Claude Desktop and Claude Code setup.
+- [Cursor](/mcp/cursor.md): project `.mcp.json` and Cursor settings.
+- [GitHub Copilot](/mcp/copilot.md): VS Code MCP setup.
+- [Codex](/mcp/codex.md): `codex mcp add` and `config.toml` setup, verification and workflows.
+- [DeepSeek Harness](/mcp/deepseek-harness.md): installable `@ixnk/dsh-webrain` bundle.
+- [LobeHub](/mcp/lobehub.md): Desktop stdio connector and Cloud HTTPS endpoint.
 
 ## Use it
 
+- [CLI Guide](/reference/cli.md): run every capability from a terminal without an LLM, including browserless HTTP reads and fallback notes.
+- [Tools Reference](/reference/tools.md): every tool, selector and argument, grouped; includes the browserless HTTPS fallback note.
+- [Environment Variables](/reference/environment.md): every supported `WEBRAIN_*` and provider setting.
 - [Agent Decision Guide](/guides/agent-decision-guide.md): maps a task to a tool, and documents the crawl arguments (robots, retry, per-domain concurrency, cache, checkpoints).
-- [Tools Reference](/reference/tools.md): every tool, selector and argument, grouped.
-- [MCP Server](/mcp/server.md): stdio and HTTP transports, client configuration.
+- [Browserless Scraping](/guides/browserless-scraping.md): when plain HTTP beats a browser, the tools that use it, and the Chrome-145 fingerprint fallback.
+- [Structured Extraction](/guides/structured-extraction.md): autoschema, CSS schema, table, JSON-LD, regex and BM25 modes.
+- [Scraping at Scale](/guides/scrape-at-scale.md), [Auth & Login](/guides/auth-and-login.md), [Watch Videos](/guides/watch-videos.md), [Chat](/guides/chat.md).
 - [Runtime flow](/concepts/runtime-flow.md): how a tool call becomes a browser action.
 
 ## Understand it
@@ -24,12 +39,20 @@ Read this file to install webrain and connect it. Every command below exists in 
 - [Challenges](/concepts/challenges.md): detection, and the real Chrome plus session workflow behind it.
 - [Protected sites](/agent/protected-sites.md): the workflow, stated as a workflow, not a guarantee.
 
-## Compare
+## Compare and measure
 
+- [Benchmarks](/benchmarks.md): dated methods, numbers and caveats.
 - [vs Playwright](/comparisons/playwright.md)
 - [vs Browser Use](/comparisons/browser-use.md)
 - [vs Crawl4AI](/comparisons/crawl4ai.md)
 - [vs Firecrawl](/comparisons/firecrawl.md)
+- [vs agent-browser](/comparisons/agent-browser.md)
+- [Performance](/comparisons/performance.md)
+
+## Operate and troubleshoot
+
+- [Troubleshooting](/troubleshooting.md)
+- [Deployment](/deployment.md)
 
 ## Optional
 

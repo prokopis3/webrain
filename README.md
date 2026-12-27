@@ -100,7 +100,7 @@ install the `@ixnk/webrain` wrapper globally (`npm install -g @ixnk/webrain` or
 | 💻 **Working in a terminal — no LLM** | `webrain read https://example.com` — one binary, no model, no API key. Full guide: [CLI guide](https://docs.webrain.sh/reference/cli). |
 | 📦 **Shipping in a container or CI** | `docker run --rm -it ghcr.io/prokopis3/webrain:latest mcp` — published GHCR image, or build from `docker/Dockerfile`. See [Deployment](https://docs.webrain.sh/deployment). |
 
-**Platforms & prerequisites.** Native binaries: Linux x86_64/aarch64 (glibc; static musl for x86_64), macOS arm64/x86_64, Windows x86_64/aarch64. No runtime toolchain is required. Node 18+ or Bun is only needed for the `@ixnk/webrain` npm/Bun wrapper. The published container is `linux/amd64`. Details: [Installation](https://docs.webrain.sh/installation).
+**Platforms & prerequisites.** Native binaries: Linux x86_64/aarch64 (glibc and static musl), macOS arm64/x86_64, Windows x86_64/aarch64. No runtime toolchain is required. Static musl builds are `ureq`-only — no `wreq` fingerprint retry. Node 18+ or Bun is only needed for the `@ixnk/webrain` npm/Bun wrapper. The published container is `linux/amd64`. Details: [Installation](https://docs.webrain.sh/installation).
 
 > [!NOTE]
 > `@ixnk/webrain` is published on npm at **0.25.0**. Install it globally with `npm install -g @ixnk/webrain` or `bun add -g @ixnk/webrain`; one-off runs use `npx @ixnk/webrain` or `bunx @ixnk/webrain`. It downloads and SHA-256-verifies the same release binary; usage: [installation-npx](https://docs.webrain.sh/installation-npx).
@@ -333,7 +333,7 @@ One CDP backend, four ways to reach a page. The engine is a per-task decision, n
 | **Obscura** | Fast batch scraping of non-challenged JS pages; render builds paint screenshots/PDF | Material widgets don't respond; cannot pass interactive challenges |
 | **Lightpanda** | Lightweight accessibility-tree reads; parallel via multiple connections | partial JS/layout; limited screenshots; binary may need to be on PATH |
 | **HTTP / no browser** | Static HTML, JSON, PDFs, SERP helpers, `scrape`/`read` with `http_only` | no JavaScript or authenticated interaction |
-| **Any CDP endpoint** | Molo, a cloud browser, or your own Chrome on a port | check `caps()` — `null` means not proven on that connection |
+| **Any CDP endpoint** | Moli (`moli serve`), or your own Chrome on a port | check `caps()` — `null` means not proven on that connection |
 
 Install/download engines with `webrain install` or `webrain install --engine obscura`; details: [capabilities & limits](https://docs.webrain.sh/concepts/capabilities) · [agent decision guide](https://docs.webrain.sh/guides/agent-decision-guide).
 
@@ -359,10 +359,10 @@ Read once at process start or CDP attach — restart the MCP server after changi
 |---|---|
 | [Quickstart](https://docs.webrain.sh/quickstart) | [Every tool](https://docs.webrain.sh/reference/tools) |
 | [Installation](https://docs.webrain.sh/installation) | [CLI guide — no LLM](https://docs.webrain.sh/reference/cli) |
-| [MCP clients](https://docs.webrain.sh/mcp/server) — Claude, Cursor, Copilot, Harness | [Capabilities & limits](https://docs.webrain.sh/concepts/capabilities) |
+| [MCP clients](https://docs.webrain.sh/mcp/server) — Claude, Cursor, Copilot, Codex, Harness, [LobeHub](https://docs.webrain.sh/mcp/lobehub) | [Capabilities & limits](https://docs.webrain.sh/concepts/capabilities) |
 | [Built-in chat](https://docs.webrain.sh/guides/chat) · [Watch videos](https://docs.webrain.sh/guides/watch-videos) | [Environment variables](https://docs.webrain.sh/reference/environment) |
 | [Agent decision guide](https://docs.webrain.sh/guides/agent-decision-guide) | [Architecture](https://docs.webrain.sh/concepts/architecture) |
-| [Skills & recipes](skills/webrain/SKILL.md) | [Benchmarks](https://docs.webrain.sh/benchmarks) |
+| [Browserless scraping](https://docs.webrain.sh/guides/browserless-scraping) · [Skills & recipes](skills/webrain/SKILL.md) | [Benchmarks](https://docs.webrain.sh/benchmarks) · [Troubleshooting](https://docs.webrain.sh/troubleshooting) |
 | [llms.txt](https://docs.webrain.sh/llms.txt) — docs index for agents | [Comparisons](https://docs.webrain.sh/comparisons/playwright) |
 
 <a id="mcp-clients"></a>
@@ -375,7 +375,7 @@ Webrain is an MCP server, so it plugs into any MCP-capable IDE — register it a
 claude mcp add webrain -- webrain mcp
 ```
 
-VS Code / GitHub Copilot, Cursor, Codex, DeepSeek Harness and other client configs: [MCP clients](https://docs.webrain.sh/mcp/server).
+Client guides: [Claude](https://docs.webrain.sh/mcp/claude) · [Cursor](https://docs.webrain.sh/mcp/cursor) · [GitHub Copilot](https://docs.webrain.sh/mcp/copilot) · [DeepSeek Harness](https://docs.webrain.sh/mcp/deepseek-harness) · [LobeHub](https://docs.webrain.sh/mcp/lobehub). Any other MCP-capable client — Codex included — can launch `webrain mcp` over stdio; generic config: [MCP clients](https://docs.webrain.sh/mcp/server).
 
 **Skills** are Markdown procedures the agent loads on demand, served over MCP alongside the tools: `webrain install skills` writes the bundled set offline, `webrain skills` lists installed skills, and `webrain skills add <path-or-url>` / `webrain skills rm <name>` manage more. The bundled webrain skill lives at [skills/webrain/SKILL.md](skills/webrain/SKILL.md), with the [/captcha-solve workflow](skills/webrain/workflows/captcha-solve.md).
 
