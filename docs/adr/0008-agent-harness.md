@@ -1,6 +1,6 @@
 # ADR-008: an agent-harness path for the 19-tool surface
 
-- **Status:** Accepted (2026-12-16). PR #191 is open (not merged): steps 1–4 are
+- **Status:** Accepted (2026-12-16). PR #191 is merged (`98947fb`): steps 1–4 are
   implemented; step 6's local benchmark is recorded in `docs/benchmarks/` (see
   [Step 6 local run](#step-6-local-run-2026-12-16)); step 5 is deferred. Step 1's
   prompt drift was fixed upstream by main's bare-name surface (#199), so this PR
