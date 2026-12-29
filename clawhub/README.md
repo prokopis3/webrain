@@ -4,7 +4,7 @@ Two artifacts are published from here to <https://clawhub.ai>:
 
 | Artifact | Path | Command |
 |---|---|---|
-| Bundle plugin `webrain` | `clawhub/webrain/` | `clawhub package publish . --family bundle-plugin --bundle-format claude --version 1.0.2 --wait` |
+| Bundle plugin `webrain` | `clawhub/webrain/` | `clawhub package publish . --family bundle-plugin --bundle-format claude --version 1.1.0 --wait` |
 | Skill `webrain` | `clawhub/webrain/skills/webrain/` | `clawhub skill publish . --slug webrain --name "Webrain" --categories research --topics "scraping,browser-automation,mcp,anti-bot,stealth"` |
 
 The bundle is the single source of truth for the published skill payload:
@@ -21,16 +21,15 @@ plugin would need a TypeScript runtime, an `openclaw` peer dependency and built
 
 ## Regenerating
 
-`skills/webrain/` here is a curated copy of the repo skill: the **16-file main
-bundle** (`SKILL.md`, `references/` ×8, `workflows/` ×3, `prompts/`, `evals/`,
-`credentials/`, `scripts/`) — the same set the published skill ships. It is
-**not** the whole `skills/webrain/` tree: the sibling directories
-(`product-market-research`, `web-research`, `monitoring`, `page-tiles`,
-`pdf-extraction`, `domain-links`, `auth-media-vision`) are separate skills and
-are published separately.
+`skills/webrain/` here mirrors the repo's `skills/webrain/` tree — the
+**25-file bundle** with 13 skills, including `webrain-harness` and the sibling
+skills (`auth-media-vision`, `credentials`, `domain-links`, `monitoring`,
+`page-tiles`, `pdf-extraction`, `product-market-research`, `web-research`) plus
+`references/`, `workflows/`, `prompts/`, `evals/` and `scripts/`. That matches
+what `webrain install skills` writes.
 
 The mirror carries one addition for ClawHub — the runtime requirement block in
-`SKILL.md` frontmatter:
+the frontmatter of `SKILL.md` and `harness/SKILL.md`:
 
 ```yaml
 metadata:
@@ -40,7 +39,7 @@ metadata:
 ```
 
 Keep the copy in sync when the skill changes; the repo copy is the source
-(`cp -r skills/webrain/{SKILL.md,references,workflows,prompts,evals,credentials,scripts}
-clawhub/webrain/skills/webrain/`, then re-add the `openclaw:` block). Current
-published versions: bundle plugin **1.0.2**, skill **1.0.2** (skill content
-version `0.13.2`).
+(`cp -r skills/webrain/. clawhub/webrain/skills/webrain/`, then re-add the
+`openclaw:` blocks). This tree prepares bundle plugin **1.1.0** with skill
+content version `0.15.0` (harness skill `0.2.0`). Publish the two artifacts with
+the commands above.

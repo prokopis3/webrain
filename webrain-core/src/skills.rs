@@ -32,6 +32,10 @@ pub const BUNDLED: &[(&str, &str)] = &[
         include_str!("../../skills/webrain/SKILL.md"),
     ),
     (
+        "webrain/harness/SKILL.md",
+        include_str!("../../skills/webrain/harness/SKILL.md"),
+    ),
+    (
         "webrain/auth-media-vision/SKILL.md",
         include_str!("../../skills/webrain/auth-media-vision/SKILL.md"),
     ),
@@ -428,5 +432,17 @@ mod tests {
         assert_eq!(slug("a/b"), None);
         assert_eq!(slug("c:evil"), None);
         assert_eq!(slug(""), None);
+    }
+
+    #[test]
+    fn the_harness_skill_ships_in_the_bundle() {
+        let (_, body) = BUNDLED
+            .iter()
+            .find(|(rel, _)| rel.ends_with("harness/SKILL.md"))
+            .expect("harness skill missing from BUNDLED");
+        assert_eq!(frontmatter_name(body).as_deref(), Some("webrain-harness"));
+        for recipe in ["## Recipe 1", "## Recipe 2", "## Recipe 3"] {
+            assert!(body.contains(recipe), "{recipe} missing from harness skill");
+        }
     }
 }

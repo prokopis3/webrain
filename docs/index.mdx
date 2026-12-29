@@ -1,6 +1,6 @@
 ---
-title: "Local MCP Browser Server for AI Agents"
-description: "webrain is an open-source Rust MCP server: a local browser your agent keeps — real Chrome, selectable engines, persistent logins, typed JSON, no per-page fees."
+title: "Local MCP Browser Server and Scraping Harness for AI Agents"
+description: "webrain is an open-source Rust MCP browser server and scraping harness: 19 tools, a bundled CLI skill, opt-in exec and raw CDP, real Chrome, persistent logins, typed JSON and no per-page fees."
 sidebarTitle: Home
 mode: custom
 keywords:
@@ -11,6 +11,10 @@ keywords:
   - AI agent browser
   - browser automation CLI
   - web scraping CLI without LLM
+  - scraping harness
+  - agent scraping harness
+  - browser harness
+  - Browser Use alternative
   - open source web scraping
   - Firecrawl alternative
   - Playwright alternative
@@ -26,13 +30,18 @@ structuredData:
     url: https://docs.webrain.sh
     codeRepository: https://github.com/prokopis3/webrain
     license: https://opensource.org/licenses/MIT
-    description: "A local browser your agent can keep — open-source Rust MCP server for browser automation and web scraping."
+    description: "A local browser your agent can keep — open-source Rust MCP browser server and scraping harness for browser automation and web scraping."
     offers:
       "@type": Offer
       price: "0"
       priceCurrency: USD
   - "@type": FAQPage
     mainEntity:
+      - "@type": Question
+        name: "What is the webrain scraping harness?"
+        acceptedAnswer:
+          "@type": Answer
+          text: "webrain includes an opt-in harness layer on top of the 19-tool surface: a bundled webrain-harness CLI skill, one exec schema that runs normal tool steps on one routed session, and gated raw cdp. The default MCP tools and CLI keep working; the local 20-task benchmark is on this page."
       - "@type": Question
         name: "Do I need Node.js?"
         acceptedAnswer:
@@ -42,7 +51,7 @@ structuredData:
         name: "Does webrain solve any CAPTCHA?"
         acceptedAnswer:
           "@type": Answer
-          text: "No. It detects gates and reports challenge; the login/launch flow makes a best-effort native wait and one widget claim; puzzle reading is vision-assisted; 2FA is human-in-the-loop; hard WAF/IP blocks are detect-only. Always verify the destination content."
+          text: "Not guaranteed. It detects gates and reports challenge; the login/launch flow makes a best-effort native wait and one widget claim; puzzle reading is vision-assisted; 2FA is human-in-the-loop; hard WAF/IP blocks are detect-only. Always verify the destination content."
       - "@type": Question
         name: "Which browser should my agent use?"
         acceptedAnswer:
@@ -52,7 +61,7 @@ structuredData:
         name: "Is my data uploaded anywhere?"
         acceptedAnswer:
           "@type": Answer
-          text: "No hosted API sits between the agent and the page. The browser, profiles, cookies and the encrypted vault live on your machine. Model access in chat is your own key (BYOK)."
+          text: "No hosted webrain API sits between the agent and the page. Profiles, cookies, saved state and the encrypted vault live on your machine. Pages still load from the web, and model access in chat uses your own key (BYOK)."
       - "@type": Question
         name: "What tools does the MCP server expose?"
         acceptedAnswer:
@@ -98,7 +107,6 @@ structuredData:
         acceptedAnswer:
           "@type": Answer
           text: "Yes. It exposes 19 intent-based browser tools over MCP — navigate, observe, interact, extract, batch, crawl, serp, pdf, watch and more — running real Chrome or selectable engines locally, with persistent profiles and typed JSON replies. MIT licensed, with no hosted API."
----
 ---
 
 <div className="wr-page">
@@ -178,6 +186,11 @@ structuredData:
         profiles and logins, real Chrome for the hard pages, faster engines for the easy ones, typed
         JSON with zero LLM tokens, and no hosted API or per-page fees.
       </p>
+      <a className="wr-harness-callout" href="#harness">
+        <span className="wr-harness-callout-tag">New · Harness</span>
+        <span>Scraping harness: <b>93.5% fewer tokens</b> with <code>exec</code></span>
+        <span aria-hidden="true">→</span>
+      </a>
       <div className="wr-cta">
         <a className="wr-btn wr-btn-primary" href="/quickstart">
           Start in two minutes
@@ -315,6 +328,39 @@ structuredData:
         <a href="/guides/agent-decision-guide">The agent decision guide →</a>
       </p>
     </div>
+    <div className="wr-harness-rail">
+      <div className="wr-rail-copy">
+        <span className="wr-rail-tag">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 12h4M16 12h4M8 8l3 4-3 4M16 8l-3 4 3 4" /></svg>
+          Scraping harness · CLI-first
+        </span>
+        <h2>Same browser. A fraction of the prompt.</h2>
+        <p>Three ways to drive it: the 19-tool MCP menu, one <code>exec</code> program, or the CLI with the <code>webrain-harness</code> skill. On 20 local fixture tasks, <code>exec</code> used 93.5% fewer mean total tokens than the full tool menu.</p>
+        <a className="wr-rail-link" href="#harness">Explore the harness and benchmark <span aria-hidden="true">→</span></a>
+      </div>
+      <div className="wr-rail-chart" role="img" aria-label="Mean total tokens over 20 local fixture tasks times 3 reps: 19 MCP tools 40,502, exec 2,625, CLI plus webrain-harness skill 6,750. Exec used 93.5 percent fewer mean total tokens than the 19-tool menu.">
+        <div className="wr-rail-chart-head"><span>Mean total tokens</span><span>20 local fixtures × 3 reps</span></div>
+        <div className="wr-rail-metric">
+          <b>93.5%</b>
+          <span>fewer mean total tokens<em>exec vs the 19-tool MCP menu</em></span>
+        </div>
+        <div className="wr-rail-row">
+          <span className="wr-rail-name">19 MCP tools</span>
+          <span className="wr-rail-track"><span className="wr-rail-bar wr-rail-bar-a" /></span>
+          <span className="wr-rail-val">40,502</span>
+        </div>
+        <div className="wr-rail-row wr-rail-row-best">
+          <span className="wr-rail-name"><code>exec</code></span>
+          <span className="wr-rail-track"><span className="wr-rail-bar wr-rail-bar-b" /></span>
+          <span className="wr-rail-val">2,625</span>
+        </div>
+        <div className="wr-rail-row">
+          <span className="wr-rail-name">CLI + skill</span>
+          <span className="wr-rail-track"><span className="wr-rail-bar wr-rail-bar-c" /></span>
+          <span className="wr-rail-val">6,750</span>
+        </div>
+      </div>
+    </div>
   </section>
 
   {/* ── Proof band ───────────────────────────────────────── */}
@@ -338,8 +384,8 @@ structuredData:
       </div>
     </div>
     <p className="wr-proof-note">
-      Numbers come from the repo's measured rig, not estimates — the 50-page runs are dated and the
-      407-product run is undated.
+      Numbers come from the repo's measured rig, not estimates — the 50-page run date was not
+      recorded, and the 407-product run is undated.
       <a href="/benchmarks">Method, commands, dates and caveats →</a>
     </p>
   </section>
@@ -363,7 +409,95 @@ structuredData:
     </div>
   </section>
 
-  {/* ── One real interaction ─────────────────────────────── */}
+  {/* ── Scraping harness ────────────────────────────────── */}
+  <section className="wr-wrap wr-section" id="harness">
+    <div className="wr-sec-head">
+      <span className="wr-kicker">00 — Scraping harness</span>
+      <h2>A scraping harness, not just a tool menu.</h2>
+      <p>The default 19-tool MCP surface stays. An opt-in harness layer for multi-step work adds a bundled CLI-first skill, one <code>exec</code> program schema that runs normal tool steps on one routed session, and a gated raw <code>cdp</code> escape hatch. MCP and the CLI keep working as before.</p>
+    </div>
+    <div className="wr-harness-figure">
+      <div className="wr-harness-anim" role="img" aria-label="Animated webrain scraping harness workflow: install the webrain-harness skill, reuse a JS helper to extract 24 typed rows with zero LLM tokens, run two steps in one exec program on one routed session, then see the measured local benchmark — exec averages 2,625 mean total tokens versus 40,502 for the 19-tool menu, 93.5% fewer."></div>
+      <p className="wr-harness-figcap">Illustrative harness workflow. Token bars use measured local benchmark means (20 fixtures × 3 arms × 3 reps, <code>deepseek-chat</code>, 2026-12-16). <a href="/guides/harness">Harness guide →</a></p>
+    </div>
+    <div className="wr-feats">
+      <div className="wr-feat">
+        <span className="wr-fico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2z" /><path d="M4 7h14" /></svg></span>
+        <h3>Bundled harness skill</h3>
+        <p><code>webrain-harness</code> teaches the CLI-first path: write small helpers under <code>helpers/</code>, compose <code>webrain tool</code> calls, and keep the working helper. Three recipes cover static extraction, JS-rendered pages and authenticated sessions.</p>
+        <code>webrain install skills</code>
+      </div>
+      <div className="wr-feat">
+        <span className="wr-fico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6M14 4l-4 16" /></svg></span>
+        <h3>One <code>exec</code> schema</h3>
+        <p><code>WEBRAIN_MCP_MODE=exec</code> exposes <code>{"{steps:[{op,args}], stop_on_error?}"}</code>. Steps run sequentially through the same dispatcher on one routed session, with per-step results and errors and a 64-step cap. Browserless <code>scrape</code> steps also run offline, without a CDP connection.</p>
+        <code>exec · opt-in</code>
+      </div>
+      <div className="wr-feat">
+        <span className="wr-fico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" /><path d="M9 12h6" /></svg></span>
+        <h3>Raw <code>cdp</code>, gated</h3>
+        <p><code>WEBRAIN_CDP=1</code> adds one raw CDP call on the routed session. It allows only listed domains, denies dangerous methods, redacts cookie and auth-shaped reply values, writes an audit line, and stays hidden and refused until enabled.</p>
+        <code>cdp · opt-in</code>
+      </div>
+    </div>
+    <div className="wr-run wr-harness-run">
+      <div className="wr-code">
+        <div className="wr-code-bar"><span>exec · steps share one session</span><code>WEBRAIN_MCP_MODE=exec</code></div>
+        <pre className="wr-code-body"><span className="wr-cmdw">{"webrain"}</span>{" "}<span className="wr-k">{"tool"}</span>{" "}<span className="wr-k">{"exec"}</span><span className="wr-p">{" '{"}</span><br />{"  "}<span className="wr-k">{"\"steps\""}</span><span className="wr-p">{": ["}</span><br />{"    {"}<span className="wr-k">{"\"op\""}</span><span className="wr-p">{": "}</span><span className="wr-s">{"\"navigate\""}</span><span className="wr-p">{", "}</span><span className="wr-k">{"\"args\""}</span><span className="wr-p">{": {"}</span><span className="wr-k">{"\"url\""}</span><span className="wr-p">{": "}</span><span className="wr-s">{"\"https://example.test/\""}</span><span className="wr-p">{"}},"}</span><br />{"    {"}<span className="wr-k">{"\"op\""}</span><span className="wr-p">{": "}</span><span className="wr-s">{"\"eval\""}</span><span className="wr-p">{", "}</span><span className="wr-k">{"\"args\""}</span><span className="wr-p">{": {"}</span><span className="wr-k">{"\"js\""}</span><span className="wr-p">{": "}</span><span className="wr-s">{"\"@helpers/rows.js\""}</span><span className="wr-p">{"}}"}</span><br />{"  ]"}<br /><span className="wr-p">{"}'"}</span></pre>
+      </div>
+      <div className="wr-code">
+        <div className="wr-code-bar"><span>raw cdp · allowlisted, audited</span><code>WEBRAIN_CDP=1</code></div>
+        <pre className="wr-code-body"><span className="wr-cmdw">{"webrain"}</span>{" "}<span className="wr-k">{"tool"}</span>{" "}<span className="wr-k">{"cdp"}</span><span className="wr-p">{" '{"}</span><br />{"  "}<span className="wr-k">{"\"method\""}</span><span className="wr-p">{": "}</span><span className="wr-s">{"\"Runtime.evaluate\""}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"params\""}</span><span className="wr-p">{": {"}</span><br />{"    "}<span className="wr-k">{"\"expression\""}</span><span className="wr-p">{": "}</span><span className="wr-s">{"\"document.title\""}</span><span className="wr-p">{","}</span><br />{"    "}<span className="wr-k">{"\"returnByValue\""}</span><span className="wr-p">{": "}</span><span className="wr-b">{"true"}</span><br /><span className="wr-p">{"  }"}</span><br /><span className="wr-p">{"}'"}</span></pre>
+      </div>
+    </div>
+    <p className="wr-run-cap">Command shapes from the harness tool docs. Both modes are opt-in and hidden until their flag is set.</p>
+    <div className="wr-stats wr-harness-stats">
+      <div className="wr-stat"><b>93.5%</b><span>fewer mean total tokens · exec vs 19 MCP tools</span></div>
+      <div className="wr-stat"><b>2,625</b><span>mean total tokens · exec (default surface: 40,502)</span></div>
+      <div className="wr-stat"><b>60/60</b><span>tasks solved per arm · 20 local fixtures × 3 reps</span></div>
+      <div className="wr-stat"><b>3.4 s</b><span>mean wall time · exec (default surface: 4.4 s)</span></div>
+    </div>
+    <div className="wr-compare-wrap wr-harness-bench">
+      <table className="wr-compare">
+        <thead>
+          <tr>
+            <th scope="col">Arm</th>
+            <th scope="col">Solved (of 60)</th>
+            <th scope="col">Mean tokens</th>
+            <th scope="col">Mean tool calls</th>
+            <th scope="col">Mean wall</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">a · 19 MCP tools</th>
+            <td>60/60</td>
+            <td>40,502</td>
+            <td>1.9</td>
+            <td>4.4 s</td>
+          </tr>
+          <tr>
+            <th scope="row" className="wr-col-us">b · <code>exec</code></th>
+            <td className="wr-col-us">60/60¹</td>
+            <td className="wr-col-us">2,625</td>
+            <td className="wr-col-us">1.5</td>
+            <td className="wr-col-us">3.4 s</td>
+          </tr>
+          <tr>
+            <th scope="row">c · CLI + <code>webrain-harness</code> skill</th>
+            <td>60/60</td>
+            <td>6,750</td>
+            <td>1.7</td>
+            <td>6.5 s</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p className="wr-proof-note">
+      Local benchmark: 20 fixture tasks × 3 arms × 3 reps on <code>deepseek-chat</code>, 2026-12-16. Arm b first scored 59/60 after a model-side <code>fetch failed</code>; raising benchmark retries from 3 to 5 reran the unchanged arm at 60/60. The 5-task hermetic CI subset was 15/15 per arm (27,673 / 1,900 / 4,808 mean tokens). These are local fixtures, not a live-web accuracy claim. <a href="/guides/harness">Harness guide →</a> · <a href="/guides/harness#benchmark-and-caveats">Method and raw results →</a>
+    </p>
+  </section>
+  {/* ── One real interaction ─────────────────────────────── */}
   <section className="wr-wrap wr-section" id="run">
     <div className="wr-sec-head">
       <span className="wr-kicker">01 — One real interaction</span>
@@ -562,6 +696,7 @@ structuredData:
     <p className="wr-sec-note">If <code>challenge</code> is non-null, stop and report the gate; never extract a challenge page. <a href="/guides/agent-decision-guide">The agent decision guide →</a></p>
   </section>
 
+
   {/* ── Structured search ───────────────────────────────── */}
   <section className="wr-wrap wr-section" id="search">
     <div className="wr-sec-head">
@@ -573,10 +708,10 @@ structuredData:
       <div className="wr-serp-caps">
         <div><code>typed results</code><span>position · title · url · domain · snippet</span></div>
         <div><code>seven engines + auto</code><span>duckduckgo · bing · google · brave · yahoo · baidu · yandex</span></div>
-        <div><code>RRF fusion</code><span>--engines a,b,c runs them together and ranks by agreement</span></div>
-        <div><code>pagination · safe · region</code><span>--page · --safe · --region · --limit 1..=100</span></div>
+        <div><code>RRF fusion</code><span>{"--engines a,b,c runs them together and ranks by agreement"}</span></div>
+        <div><code>pagination · safe · region</code><span>{"--page · --safe · --region · --limit 1..=100"}</span></div>
         <div><code>one tool, two doors</code><span>MCP <code>serp</code> and CLI <code>webrain serp</code></span></div>
-        <div><code>no browser at all</code><span>--http never launches Chrome, even when CDP_URL is set</span></div>
+        <div><code>no browser at all</code><span>{"--http never launches Chrome, even when CDP_URL is set"}</span></div>
       </div>
       <div className="wr-term wr-serp-term">
         <div className="wr-term-bar">
@@ -588,7 +723,7 @@ structuredData:
           <div className="wr-tline"><span className="wr-tprompt">$</span><span className="wr-tcmd"><span className="wr-typed"><span className="wr-cmdw">{"webrain"}</span>{" "}<span className="wr-k">{"serp"}</span>{" "}<span className="wr-s">{"\"rust async runtime\""}</span>{" "}<span className="wr-n">{"--engine"}</span>{" "}<span className="wr-tv">{"bing"}</span>{" "}<span className="wr-n">{"--limit"}</span>{" "}<span className="wr-n">{"3"}</span>{" "}<span className="wr-n">{"--http"}</span></span><span className="wr-caret" aria-hidden="true"></span></span></div>
           <div className="wr-tline wr-tout"><span className="wr-tok">✓</span><span>3 rows · plain HTTP · no browser</span></div>
           <pre className="wr-tjson"><span className="wr-p">{"{"}</span>{" "}<span className="wr-k">{"\"position\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-n">{"1"}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"title\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"…\""}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"url\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"https://…\""}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"domain\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"…\""}</span><span className="wr-p">{","}</span><br />{"  "}<span className="wr-k">{"\"snippet\""}</span><span className="wr-p">{":"}</span>{" "}<span className="wr-s">{"\"…\""}</span>{" "}<span className="wr-p">{"}"}</span></pre>
-          <div className="wr-tnote">Every engine keeps the same row shape. Fuse several with <code>--engines duckduckgo,bing,yahoo</code>.</div>
+          <div className="wr-tnote">Every engine keeps the same row shape. Fuse several with <code>{"--engines duckduckgo,bing,yahoo"}</code>.</div>
         </div>
       </div>
     </div>
@@ -625,13 +760,13 @@ structuredData:
     <div className="wr-local">
       <div>
         <span className="wr-kicker">Local by design</span>
-        <h2>Nothing leaves your machine.</h2>
-        <p className="wr-local-lede">No account, no API key, no page data through a third party. The browser runs where you run it, with the cookies you already have.</p>
+        <h2>Your browser state stays local.</h2>
+        <p className="wr-local-lede">Profiles, cookies, saved auth state and the encrypted vault live on your disk. There is no hosted webrain API between your agent and the page. Pages still load from the web, and a model provider you configure receives what you send to it.</p>
         <div className="wr-checks">
-          <span>Pages, cookies and profiles stay on your disk</span>
+          <span>Profiles, cookies and saved state stay on your disk</span>
           <span>Encrypted vault and TOTP for the logins you own</span>
-          <span>No hosted API between your agent and the page</span>
-          <span>MIT licensed — zero per-page fees</span>
+          <span>No hosted webrain API and no per-page fee</span>
+          <span>MIT licensed; chat uses your own model key</span>
         </div>
       </div>
       <div className="wr-local-art">
@@ -647,7 +782,7 @@ structuredData:
         <span className="wr-kicker">No client needed</span>
         <h3><code>webrain chat</code> drives the browser itself.</h3>
         <p>Point it at your own model key and ask in plain language. The built-in agent picks the tools, shows each call as a card, and can serve the session in a browser.</p>
-        <pre className="wr-code-body">{"{`webrain chat \"compare three listings\"`}"}</pre>
+        <pre className="wr-code-body"><span className="wr-cmdw">{"webrain"}</span>{" "}<span className="wr-k">{"chat"}</span>{" "}<span className="wr-s">{"\"compare three listings\""}</span></pre>
         <a className="wr-panel-link" href="/guides/chat">Chat guide →</a>
       </div>
       <div className="wr-panel">
@@ -670,13 +805,19 @@ structuredData:
     <div className="wr-sec-head">
       <span className="wr-kicker">What shipped</span>
       <h2>The project is alive.</h2>
-      <p>Recent entries from the public changelog.</p>
+      <p>Recent releases, measurements and harness additions.</p>
     </div>
     <div className="wr-news">
+      <a className="wr-news-card" href="/guides/harness">
+        <span className="wr-news-tag">harness</span>
+        <b>Harness path: one exec program, raw CDP, bundled skill</b>
+        <span>Adds an opt-in harness layer without replacing the 19-tool surface: <code>exec</code> programs on one routed session, gated raw <code>cdp</code>, and the <code>webrain-harness</code> CLI skill. On 20 local fixtures × 3 reps: 60/60 solved in every arm; <code>exec</code> averaged 2,625 tokens vs 40,502 for the 19-tool menu.</span>
+        <em>2026-12-16 benchmark</em>
+      </a>
       <a className="wr-news-card" href="/changelog">
         <span className="wr-news-tag">v0.25.0</span>
         <b>Seven engines, one fused SERP reply</b>
-        <span><code>webrain serp --engine all</code> expands to DuckDuckGo, Bing, Google, Brave, Yahoo, Baidu and Yandex — and MCP <code>engine: "all"</code> returns one RRF-fused list.</span>
+        <span><code>{"webrain serp --engine all"}</code> expands to DuckDuckGo, Bing, Google, Brave, Yahoo, Baidu and Yandex — and MCP <code>engine: "all"</code> returns one RRF-fused list.</span>
         <em>23 Dec 2026</em>
       </a>
       <a className="wr-news-card" href="/changelog">
@@ -789,12 +930,16 @@ structuredData:
     </div>
     <div className="wr-faq">
       <div className="wr-faq-card">
+        <h3>What is the webrain scraping harness?</h3>
+        <p>webrain includes an opt-in harness layer on top of the 19-tool surface: a bundled <code>webrain-harness</code> CLI skill, one <code>exec</code> schema that runs normal tool steps on one routed session, and gated raw <code>cdp</code>. The default MCP tools and CLI keep working; the local 20-task benchmark is <a href="#harness">on this page</a>.</p>
+      </div>
+      <div className="wr-faq-card">
         <h3>Do I need Node.js?</h3>
         <p>No. The MCP server and CLI are one static Rust binary. Node 18+ or Bun is only needed for the <code>@ixnk/webrain</code> wrapper — <code>npm install -g @ixnk/webrain</code> or <code>bun add -g @ixnk/webrain</code> (published on npm at 0.25.0); <code>webrain chat</code> uses the Copilot runtime installed with <code>webrain install copilot</code>.</p>
       </div>
       <div className="wr-faq-card">
         <h3>Does webrain solve any CAPTCHA?</h3>
-        <p>No. It detects gates and reports <code>challenge</code>; the login/launch flow makes a best-effort native wait and one widget claim; puzzle reading is vision-assisted; 2FA is human-in-the-loop; hard WAF/IP blocks are detect-only. Always verify the destination content.</p>
+        <p>Not guaranteed. It detects gates and reports <code>challenge</code>; the login/launch flow makes a best-effort native wait and one widget claim; puzzle reading is vision-assisted; 2FA is human-in-the-loop; hard WAF/IP blocks are detect-only. Always verify the destination content.</p>
       </div>
       <div className="wr-faq-card">
         <h3>Which browser should my agent use?</h3>
@@ -802,11 +947,11 @@ structuredData:
       </div>
       <div className="wr-faq-card">
         <h3>Is my data uploaded anywhere?</h3>
-        <p>No hosted API sits between the agent and the page. The browser, profiles, cookies and the encrypted vault live on your machine. Model access in <code>chat</code> is your own key (BYOK).</p>
+        <p>No hosted webrain API sits between the agent and the page. Profiles, cookies, saved state and the encrypted vault live on your machine. Pages still load from the web, and model access in <code>chat</code> uses your own key (BYOK).</p>
       </div>
       <div className="wr-faq-card">
         <h3>What tools does the MCP server expose?</h3>
-        <p>19 intent-based tools with bare names — <code>navigate</code>, <code>observe</code>, <code>interact</code>, <code>extract</code>, <code>batch</code>, <code>crawl</code>, <code>serp</code>, <code>session</code> and more. Run <code>webrain tool</code> to list them and <code>webrain tool &lt;name&gt; --help</code> for arguments and examples.</p>
+        <p>19 intent-based tools with bare names — <code>navigate</code>, <code>observe</code>, <code>interact</code>, <code>extract</code>, <code>batch</code>, <code>crawl</code>, <code>serp</code>, <code>session</code> and more. Run <code>webrain tool</code> to list them and <code>{"webrain tool <name> --help"}</code> for arguments and examples.</p>
       </div>
       <div className="wr-faq-card">
         <h3>Is webrain an open-source Firecrawl alternative?</h3>
@@ -822,7 +967,7 @@ structuredData:
       </div>
       <div className="wr-faq-card">
         <h3>Can I use webrain from the terminal without an LLM?</h3>
-        <p>Yes. <code>webrain read</code>, <code>serp</code>, <code>pdf</code>, <code>spider</code>, <code>diff</code>, <code>watch</code> and <code>webrain tool &lt;name&gt; '&lt;json&gt;'</code> run with no model, no API key and no MCP client. See the <a href="/reference/cli">CLI guide</a>.</p>
+        <p>Yes. <code>webrain read</code>, <code>serp</code>, <code>pdf</code>, <code>spider</code>, <code>diff</code>, <code>watch</code> and <code>{"webrain tool <name> '<json>'"}</code> run with no model, no API key and no MCP client. See the <a href="/reference/cli">CLI guide</a>.</p>
       </div>
       <div className="wr-faq-card">
         <h3>Does webrain run in Docker?</h3>
@@ -834,7 +979,7 @@ structuredData:
       </div>
       <div className="wr-faq-card">
         <h3>Does webrain work with LobeHub?</h3>
-        <p>Yes. LobeHub Desktop connects to <code>webrain mcp</code> over local stdio. LobeHub Cloud needs a Streamable HTTP endpoint it can reach: run <code>webrain mcp --http 9223</code> behind a TLS tunnel or reverse proxy and protect it with a bearer token (<code>WEBRAIN_HTTP_TOKEN</code>). See the <a href="/mcp/lobehub">LobeHub setup guide</a>.</p>
+        <p>Yes. LobeHub Desktop connects to <code>webrain mcp</code> over local stdio. LobeHub Cloud needs a Streamable HTTP endpoint it can reach: run <code>{"webrain mcp --http 9223"}</code> behind a TLS tunnel or reverse proxy and protect it with a bearer token (<code>WEBRAIN_HTTP_TOKEN</code>). See the <a href="/mcp/lobehub">LobeHub setup guide</a>.</p>
       </div>
       <div className="wr-faq-card">
         <h3>Is webrain a browser MCP server?</h3>
@@ -895,9 +1040,9 @@ structuredData:
         <a className="wr-btn wr-btn-ghost" href="/installation">Installation</a>
       </div>
       <div className="wr-band-cmds">
-        <code>webrain install</code>
-        <code>webrain doctor</code>
-        <code>claude mcp add webrain -- webrain mcp</code>
+        <code>{"webrain install"}</code>
+        <code>{"webrain doctor"}</code>
+        <code>{"claude mcp add webrain -- webrain mcp"}</code>
       </div>
     </div>
   </section>
@@ -932,7 +1077,7 @@ structuredData:
     <p className="wr-sec-note">For agents: <a href="/llms.txt">llms.txt</a> · <a href="/index.md">index.md</a> · <a href="/changelog">changelog</a>.</p>
   </section>
 
-  <footer className="wr-wrap wr-foot">
+  <div className="wr-wrap wr-foot">
     <span className="wr-foot-brand">webrain</span>
     <div className="wr-foot-links">
       <a href="/overview">Docs</a>
@@ -942,5 +1087,5 @@ structuredData:
       <a href="https://github.com/prokopis3/webrain">GitHub</a>
     </div>
     <div className="wr-foot-legal">© 2026 webrain · Open source (MIT) · MCP server for browser automation and web scraping</div>
-  </footer>
+  </div>
 </div>

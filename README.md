@@ -33,6 +33,12 @@ https://github.com/user-attachments/assets/dd0caca3-a6b6-4526-9def-1ef1fedd30cd
 <sub>▶ **CAPTCHA-solve video (1:52, muted, plays inline)** — real OBS Studio desktop capture, 2026-12-23, cut 1:28→3:20 (top Brave browser chrome removed): DSH chat on the left, real Chrome on a new profile on the right; MCP `webrain interact drag_path` traces Baidu's draw-the-curve challenge, verified `svcp_stk` redirect to the Baidu SERP. Prefer a file? [MP4 in repo](docs/images/video/captcha-solve.mp4).</sub>
 
 <p align="center">
+  <img src="assets/harness-run.svg?v=2" width="100%" alt="Animated webrain scraping harness workflow: install the webrain-harness skill, reuse a JS helper to extract 24 typed rows with zero LLM tokens, run two steps in one exec program on one routed session, then see the measured local benchmark — exec 2,625 mean total tokens versus 40,502 for the 19-tool menu, 93.5% fewer." />
+</p>
+
+<sub>**Illustrative harness workflow** — the run is illustrative; the token bars use the measured local benchmark (20 fixture tasks × 3 arms × 3 reps, `deepseek-chat`, 2026-12-16). [Harness guide](https://docs.webrain.sh/guides/harness).</sub>
+
+<p align="center">
   <a href="#install">🚀 Install</a> · <a href="#scrape-from-the-terminal--no-llm-required">💻 CLI, no LLM</a> ·
 <a href="#what-you-get">✨ What you get</a> ·
   <a href="#where-it-fits">🧭 Where it fits</a> · <a href="#challenge-and-anti-bot-handling">🛡️ Challenges</a> ·
@@ -190,6 +196,54 @@ Exit codes: `0` ok, `1` the tool reported an error, `2` bad invocation.
 shapes, browserless tools, CDP setup, exit codes and the full command index — is
 [CLI Guide: scrape from the terminal](https://docs.webrain.sh/reference/cli).
 
+<a id="scraping-harness"></a>
+
+## 🕸️ Scraping harness — CLI + skills, fewer tokens
+
+The default 19-tool MCP surface stays. The scraping harness is an opt-in, CLI-first layer for
+multi-step work: write small helpers, run them through `webrain tool`, and keep the working helper
+for the next run.
+
+| Driver | Enable with | What it adds |
+|---|---|---|
+| CLI + `webrain-harness` skill | `webrain install skills` | The bundled skill teaches CLI-first recipes for static, JS-rendered and authenticated pages. |
+| `exec` | `WEBRAIN_MCP_MODE=exec` | One schema, `{steps:[{op,args}], stop_on_error?}`, runs normal tool steps on one routed session. |
+| `cdp` | `WEBRAIN_CDP=1` | One gated raw Chrome DevTools Protocol call, allowlisted and audited. |
+
+How CLI + skills fit together:
+
+1. `webrain install skills` writes the bundled skill; `webrain skills` lists installed skills.
+2. The agent reads it with `guide(topic="skill:webrain-harness")` over MCP, or
+   `webrain tool guide '{"topic":"skill:webrain-harness"}'` from the CLI.
+3. The skill keeps procedures under `helpers/` and drives `webrain tool` or the CLI; verify
+   `challenge` and the returned rows before reporting.
+
+```bash
+webrain install skills
+webrain skills
+webrain tool eval '{"js":"@helpers/rows.js"}'
+WEBRAIN_MCP_MODE=exec webrain tool exec '{"steps":[{"op":"scrape","args":{"url":"https://example.test/"}}]}'
+WEBRAIN_CDP=1 webrain tool cdp '{"method":"Runtime.evaluate","params":{"expression":"document.title","returnByValue":true}}'
+```
+
+The skill is guidance; the executable harness is the existing CLI and `webrain tool` dispatcher.
+`exec` runs normal tool steps sequentially with per-step results and errors and a 64-step cap.
+`cdp` denies dangerous domains, redacts auth-shaped replies and audit-logs each call. Both modes
+are off by default.
+
+Local harness benchmark (20 fixture tasks × 3 arms × 3 reps, `deepseek-chat`, 2026-12-16):
+
+| Arm | Solved | Mean total tokens | Mean tool calls | Mean wall |
+|---|---:|---:|---:|---:|
+| 19 MCP tools | 60/60 | 40,502 | 1.9 | 4.4 s |
+| `exec` | 60/60 | 2,625 | 1.5 | 3.4 s |
+| CLI + `webrain-harness` skill | 60/60 | 6,750 | 1.7 | 6.5 s |
+
+`exec` used 93.5% fewer mean total tokens than the 19-tool menu. The first `exec` pass was 59/60
+after a model-side `fetch failed`; the unchanged arm reran at 60/60 after transport retries were
+raised from 3 to 5. These are local fixtures, not a live-web accuracy claim. Method, safety
+boundaries and raw results: [Scraping harness guide](https://docs.webrain.sh/guides/harness).
+
 <a id="chat"></a>
 
 ## 💬 Built-in agent chat and local UI
@@ -246,6 +300,9 @@ More: [watch videos](https://docs.webrain.sh/guides/watch-videos).
   Lightpanda, or any CDP endpoint. [Sessions & profiles](https://docs.webrain.sh/concepts/sessions).
 - 🖥️ **One surface, two doors.** The same 19 tools are an MCP server for agents and `webrain tool`
   for terminals — plus one-verb CLI shortcuts that need no model at all. [CLI guide](https://docs.webrain.sh/reference/cli).
+- 🕸️ **Scraping harness for multi-step work.** A bundled `webrain-harness` CLI skill, one `exec`
+  schema and gated raw `cdp`; on the local benchmark `exec` cut mean total tokens by 93.5% versus
+  the 19-tool menu. [Harness guide](https://docs.webrain.sh/guides/harness).
 
 <a id="where-it-fits"></a>
 
@@ -364,6 +421,8 @@ Read once at process start or CDP attach — restart the MCP server after changi
 | [Agent decision guide](https://docs.webrain.sh/guides/agent-decision-guide) | [Architecture](https://docs.webrain.sh/concepts/architecture) |
 | [Browserless scraping](https://docs.webrain.sh/guides/browserless-scraping) · [Skills & recipes](skills/webrain/SKILL.md) | [Benchmarks](https://docs.webrain.sh/benchmarks) · [Troubleshooting](https://docs.webrain.sh/troubleshooting) |
 | [llms.txt](https://docs.webrain.sh/llms.txt) — docs index for agents | [Comparisons](https://docs.webrain.sh/comparisons/playwright) |
+
+Harness: [Scraping harness — CLI + skills, exec and raw CDP](https://docs.webrain.sh/guides/harness).
 
 <a id="mcp-clients"></a>
 

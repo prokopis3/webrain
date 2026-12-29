@@ -15,8 +15,8 @@ boundary, not by link kind, so the recipe matters more than any single call.
 
 | Need | Call |
 |---|---|
-| Everything a **single page** exposes | `webrain_assets {max: 2000}` (or `observe {what:"assets"}`) — one JS pass: `links.internal`, `links.external`, `links.other_schemes`, `images` (incl. `background`), `videos`, `documents`, `network`, and `counts` |
-| Only one class | `webrain_assets {only:"links"\|"images"\|"videos"\|"documents"\|"network", max: 2000}` |
+| Everything a **single page** exposes | `observe {what:"assets", max: 2000}` — one JS pass: `links.internal`, `links.external`, `links.other_schemes`, `images` (incl. `background`), `videos`, `documents`, `network`, and `counts` |
+| Only links, images or videos | `observe {what:"assets", only:"links"\|"images"\|"videos", max: 2000}` (documents and network come in the full assets reply; use `network` for requests) |
 | Every URL the page **requested** (XHR/fetch/API/CSS/media), one page | `network {op:"log", url, wait_ms}` then `op:"requests"`; add `type:"XHR"` / `filter` |
 | Every URL the page requested, **many pages** | `batch {op:"network", urls:[…], concurrency, max}` |
 | All link classes, **many pages** | `batch {op:"assets", urls:[…], concurrency, max}` |
@@ -24,7 +24,7 @@ boundary, not by link kind, so the recipe matters more than any single call.
 | Crawl the **internal link graph** | `crawl {mode:"spider", seed_url, same_domain:true, max_depth, max_pages, concurrency}` |
 | Same, static site, **no browser** | add `http_only:true, no_content:true` — pooled HTTP GET + `scraper`, no tab/JS |
 | Seed from the published inventory | add `seed_from_sitemap:true` (works with both spider paths; falls back to the seed URL) |
-| Custom one-off | `webrain_eval` (one page) or `batch {op:"eval"}` (many) |
+| Custom one-off | `eval` (one page) or `batch {op:"eval"}` (many) |
 
 `crawl mode=spider` returns one row per page: `{page:{url,title,content,error,…}, depth, links:[…]}`.
 
@@ -33,7 +33,7 @@ boundary, not by link kind, so the recipe matters more than any single call.
 ### 1. One page — every link class
 
 ```json
-{"name":"webrain_assets","args":{"max":2000}}
+{"name":"observe","args":{"what":"assets","max":2000}}
 ```
 
 Read `counts` first (`internal`, `external`, `images`, `videos`,
@@ -90,15 +90,15 @@ same call with `http_only:false` (browser path) and a smaller
 
 `crawl` follows only the seeds' domain by default
 (`same_domain:true`). To collect **external** links too, use
-`webrain_assets` on the pages: `links.external` is returned explicitly, with
+`observe {what:"assets"}` on the pages: `links.external` is returned explicitly, with
 `counts.external`. For a domain-scale external audit, run the sitemap + batch
 `op:"assets"` recipe and merge `links.external` from every page.
 
 ### 5. Media, CSS backgrounds and documents
 
-`webrain_assets` covers: `<img>` (+lazy/srcset/picture), icons/og/twitter,
+`observe {what:"assets"}` covers: `<img>` (+lazy/srcset/picture), icons/og/twitter,
 CSS `background-image`, `<video>/<audio>`/posters/sources, known embeds, media
-links, file links, plus the `documents` and `network` groups. `webrain_get_images`
+links, file links, plus the `documents` and `network` groups. `observe {what:"images"}`
 is the images-only shortcut. For HLS/DASH or API media, `network` sees the
 URLs that were actually fetched even when they are not in the DOM.
 
@@ -115,7 +115,7 @@ URLs that were actually fetched even when they are not in the DOM.
    the discovery work. If there is no sitemap, say so and use the spider.
 2. **`http_only:true` for static pages.** No tab, no JS, no 300 ms settle.
    Switch to the browser only when the page is a JS app.
-3. **One JS pass for one page.** `webrain_assets` returns every class in one
+3. **One JS pass for one page.** `observe {what:"assets"}` returns every class in one
    evaluate; do not call `eval` once per class.
 4. **Batch, don't loop.** `batch op=assets|network` with
    `concurrency` (4–8 typical) is for N pages; a per-URL loop re-attaches the

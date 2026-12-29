@@ -101,10 +101,12 @@ It answers **progressively**: with no `topic` you get the tool list plus an inde
 Two ways to fill that directory:
 
 ```bash
-webrain install skills                  # the eight bundled skills: webrain, web-research,
-                                        # product-market-research, auth-media-vision,
-                                        # credentials, monitoring, page-tiles,
-                                        # pdf-extraction (+ their references/workflows)
+webrain install skills                  # the bundled skills: webrain, webrain-harness,
+                                        # web-research, product-market-research,
+                                        # auth-media-vision, domain-links, credentials,
+                                        # monitoring, page-tiles, pdf-extraction,
+                                        # + references (incl. obscura-batch, oopif-websocket,
+                                        # proxies) and workflows
 webrain skills add https://example.com/SKILL.md   # any skill, from any URL or file
 webrain skills                          # list what is installed
 ```
@@ -749,3 +751,48 @@ Stop a Chrome launched by `webrain launch` (kills the browser process; the persi
 </Accordion>
 
 </AccordionGroup>
+
+## Opt-in harness tools (ADR-008)
+
+The default surface remains the 19 tools above. These two are off by default and
+are not advertised unless their flag is set.
+
+### `exec` — `WEBRAIN_MCP_MODE=exec`
+
+Replaces the 19-tool menu with one schema: `{steps:[{op,args}], stop_on_error?}`.
+Each step is a normal webrain tool call (the legacy `webrain_` prefix is
+accepted but bare names are the advertised spelling),
+run sequentially through the same dispatcher. The whole program uses the call's
+routed session (`Mcp-Session-Id` or top-level `session_id`); a `session_id`
+inside a step is rejected, as are nested `exec` and session
+open/close/list. `stop_on_error` defaults to `true`; per-step results and errors
+are returned, and oversized results are replaced with a `truncated` marker under
+`WEBRAIN_RESPONSE_BUDGET`. At most 64 steps per call.
+
+```json
+{"steps": [
+  {"op": "navigate", "args": {"url": "https://example.test/"}},
+  {"op": "eval", "args": {"js": "@helpers/rows.js"}}
+]}
+```
+
+### `cdp` — `WEBRAIN_CDP=1`
+
+One raw Chrome DevTools Protocol call: `{method, params}`. Allowed domains are
+`Page`, `DOM`, `Runtime`, `Network`, `Emulation`, `Input`, `Accessibility`,
+`CSS`, `Log`, `Target`, `Fetch`, `Storage`, `Performance`, `Overlay`. `Browser.*`,
+`Target.closeTarget`, `Target.disposeBrowserContext`, `SystemInfo.*`,
+`ServiceWorker.*` and unknown domains are denied. Replies redact cookie/auth
+shaped values, and each call is audit-logged. Treat it as shell-equivalent; it
+is hidden from `list_tools` unless the flag is set, and refused by the dispatcher
+when it is off.
+
+```json
+{"method": "Runtime.evaluate",
+ "params": {"expression": "document.title", "returnByValue": true}}
+```
+
+`cdp` runs on the routed page. From the CLI, pair it with a preceding `navigate`
+in one `exec` program (or call it from an MCP session that has already routed a
+page); a standalone `webrain tool cdp` with no routed page cannot evaluate on a
+page.

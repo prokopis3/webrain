@@ -9,11 +9,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Harness benchmark runner and local results (ADR-008 step 6).**
+  `bench/harness/run.mjs` (Node, no deps) serves 20 local fixture tasks across
+  static extraction, pagination, JS rendering, shadow DOM/iframe and
+  consent/challenge walls, and runs them through three arms: 19 MCP tools,
+  `exec`, and CLI + `webrain-harness`. Raw JSON is in
+  `docs/benchmarks/`. Local 20-task × 3-arm × 3-rep run: **all 60/60 for the
+  19-tool and CLI arms**; `exec` was **59/60** on the first pass (one
+  DeepSeek `fetch failed` before a final answer) and **60/60** after raising
+  the harness transport retries from 3 to 5 (rerun in
+  `docs/benchmarks/harness-local-3rep-arm-b.json`). Mean total tokens: **40 502
+  (19 tools) vs 2 625 (`exec`, −93.5 %) vs 6 750 (CLI + skill,
+  −83.3 %)**; mean tool calls 1.9 / 1.5 / 1.7; mean wall 4.4 / 3.4 / 6.5 s.
+  Hermetic 5-task CI subset × 3 reps: 15/15 each arm, mean tokens 27 673 /
+  1 900 / 4 808. The `exec` schema lists its available ops and an example.
+- **`exec` opt-in mode (`WEBRAIN_MCP_MODE=exec`, ADR-008 step 3).** One
+  tool schema, `{steps:[{op,args}], stop_on_error?}`, runs normal webrain tool
+  calls sequentially through the existing dispatcher on one routed session
+  (top-level `session_id`/`Mcp-Session-Id`; per-step `session_id`, nested exec,
+  and session open/close/list are rejected). Per-step results/errors are kept,
+  `stop_on_error` defaults to true, programs are capped at 64 steps, and oversized
+  step results are replaced with a `truncated` marker under the response budget.
+- **`cdp` opt-in raw CDP escape hatch (`WEBRAIN_CDP=1`, ADR-008 step 4).**
+  `{method, params}` on the routed session; allowlisted domains only (`Page`,
+  `DOM`, `Runtime`, `Network`, `Emulation`, `Input`, `Accessibility`, `CSS`,
+  `Log`, `Target`, `Fetch`, `Storage`, `Performance`, `Overlay`), explicit
+  deny list wins (`Browser.close/crash/restart`, `Target.closeTarget`,
+  `Target.disposeBrowserContext`, `SystemInfo.getProcessInfo`,
+  `ServiceWorker.stopAllWorkers`), cookie/auth-shaped reply fields are redacted,
+  and calls are audit-logged. Hidden and refused unless the flag is set.
+- **Bundled `webrain-harness` skill** (ADR-008 step 2). A CLI-first, code-first
+  companion to the 19-tool surface: write small helpers under `./helpers`, run
+  them with `webrain tool` (`webrain tool eval '{"js":"@helpers/x.js"}'`,
+  `webrain tool batch op=eval`), and loop in the shell instead of loading tool
+  schemas into the prompt. Ships three recipes — static extraction with `scrape`,
+  a JS-rendered page with a saved helper, and an authenticated persistent profile
+  with `webrain launch`/`webrain login`. Install with `webrain install skills`;
+  read via `guide(topic="skill:webrain-harness")`. It also documents the
+  Medium-style Cloudflare workaround: a plain-HTTP read can be blocked, while real
+  headed Chrome on a clean persistent profile with `WEBRAIN_STEALTH_NOISE=0`
+  reads the page via `webrain read --browser`.
 - **LobeHub plugin manifest and root MCP metadata** — committed `lhm.plugin.json` (LobeHub listing `prokopis3-webrain`, version 0.25.0, 19 tools with input schemas), root `.mcp.json` (`webrain mcp` stdio with `WEBRAIN_STEALTH_NOISE=0`) and MCP Registry `server.json` (`io.github.prokopis3/webrain`, npm `@ixnk/webrain@0.25.0`), keeping repository scanners and the published listing in sync.
 - **LobeHub listing auto-published on release, with setup docs** — `.github/workflows/publish-lobehub-market.yml` runs after a successful Release (or manual dispatch), downloads and SHA-256-verifies the Linux binary, refreshes the manifest with `lh market mcp init --refresh --stdio "webrain mcp" --version "$VERSION"`, dry-runs and publishes; requires repository secret `LOBEHUB_CLI_API_KEY`. New `docs/mcp/lobehub.mdx` (MCP Clients nav) documents LobeHub Desktop stdio, Cloud HTTP (`webrain mcp --http 9223`, `WEBRAIN_HTTP_TOKEN`, TLS/Bearer) and maintainer publishing.
 
 ### Changed
 
+- **ClawHub bundle and skill sync:** synced `clawhub/webrain/skills/webrain/` to the current 13-skill tree including `webrain-harness` (25 files), restored the OpenClaw `requires.bins` metadata on the root and harness skills, bumped the bundle manifest to 1.1.0, documented the opt-in `exec`/`cdp` flags and routed-page requirement in the skill/ClawHub docs, replaced stale `webrain_assets`/`webrain_get_images`/`webrain_wait` names with the current tools, corrected the bundled-skill count and env docs, and recorded the measured challenge/login behavior (`challenge:null` + `crippled:true` on sparse forms and in-flight Cloudflare verification; wait for the target marker/Turnstile token; CSRF/Turnstile login via one `exec` program).
+- **Landing harness path and README addition:** kept the existing landing and its animations, art and palette; added the scraping-harness section (bundled `webrain-harness` skill, opt-in `exec` and `cdp`, 20-task local benchmark) and refreshed What shipped with the harness card; fixed code text and footer markup stripped by Mintlify, corrected challenge and local-state wording, added a Harness guide for CLI + skills, `exec` and `cdp`, added the scraping-harness benchmark and guide link to the README without removing existing README sections, and added a self-contained animated harness SVG above the README anchors and in the landing harness section.
 - **Documentation domain migrated to `docs.webrain.sh`** — installation, README, landing, CLI, and changelog links now use the canonical documentation domain; Mintlify SEO metadata, the `docs/docs.json` site URL used for canonical URLs, and the install prompt are aligned, and `docs/robots.txt` defines the crawler policy.
 - **Global npm and Bun installs promoted** — README, installation docs, landing install tabs/first-run and the wrapper README now lead with `npm install -g @ixnk/webrain` / `bun add -g @ixnk/webrain` for the plain `webrain` command; `npx` / `bunx` remain one-off options.
 - **npm package published as `@ixnk/webrain@0.25.0`** — the existing repository `NPM_TOKEN` published the zero-dependency wrapper with npm provenance; `npx @ixnk/webrain@0.25.0 --version` downloads and SHA-256-verifies the release binary and prints `webrain 0.25.0`. README, docs and landing now show the published npx instructions.

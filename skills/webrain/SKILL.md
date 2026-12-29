@@ -5,7 +5,7 @@ license: MIT
 compatibility: Requires the webrain binary on the host plus an MCP-capable client (or the webrain CLI); browser engines are installed by `webrain install` and need network access on first run.
 allowed-tools: Bash Read
 metadata:
-  version: "0.14.0"
+  version: "0.15.0"
   homepage: https://github.com/prokopis3/webrain
   repository: https://github.com/prokopis3/webrain
   author: prokopis3
@@ -50,6 +50,8 @@ Browser/MCP down? Run `webrain doctor` (or read `guide`) once:
 - MCP down → start `webrain mcp --http 9223`.
 - No browser on CDP → `webrain install` then start an engine, or ask the user to
   start obscura (`docker start obscura`) / a real Chrome.
+- Install the bundled skills once with `webrain install skills`; `webrain-harness`
+  is one of them. Read it with `guide(topic="skill:webrain-harness")`.
 
 ## Routing table — load only what your task needs
 
@@ -67,6 +69,7 @@ Browser/MCP down? Run `webrain doctor` (or read `guide`) once:
 | Obscura batch throughput / "20 in parallel" is slow / 30 s navigate timeouts | `references/obscura-batch.md` |
 | Browser proxy rotation / egress lanes / sticky profiles | `references/proxies.md` |
 | Protected / authenticated site end-to-end | `workflows/protected-site.md` |
+| Multi-step, repeatable or site-specific task with a shell | `harness/SKILL.md` — bundled `webrain-harness`, helpers under `./helpers` |
 | What NOT to do (anti-patterns) | `references/anti-patterns.md` |
 
 ## When to use
@@ -108,17 +111,22 @@ Browser/MCP down? Run `webrain doctor` (or read `guide`) once:
 
 ## Challenge rule (summary — full: `references/challenges.md`)
 
-- `challenge: null` → extract.
+- `challenge: null` → extract after verifying the expected target content. A
+  sparse legitimate form (for example a login page) and a verification screen
+  still in flight can both report `challenge:null` + `crippled:true`; wait and
+  re-read on real Chrome rather than calling it blocked or done from the flags.
 - `crippled: true` (block page, no challenge) → real HEADED Chrome + persistent
-  profile (headless is detectable); still blocked on the same IP → clean-IP proxy
-  or report.
+  profile (headless is detectable); verify the WAF block page has no target
+  content, then still blocked on the same IP → clean-IP proxy or report.
 - `challenge` set (`cloudflare_challenge`/`blocked`/`captcha`) → obscura/lightpanda
   CANNOT pass it (the challenge JS crashes). **Native fix:** persistent profile + real Chrome +
   session — `session(op=login, service, profile, url)` (vault + TOTP) or CLI
   `webrain launch <service> <profile> <url>` then `webrain login`. Or re-attach an
   already-authenticated Chrome: `session(op=open, cdp_url="http://127.0.0.1:9222")`.
 - Interactive Turnstile/hCaptcha the native path can't claim → a human acts in the
-  headed browser (2FA/approval gates return `waiting_for_human:true`).
+  headed browser (2FA/approval gates return `waiting_for_human:true`). A
+  persistent real-Chrome profile can also clear automatic Cloudflare/Turnstile
+  verification: wait for the form/marker or the Turnstile token before acting.
 
 ## Extraction matrix (summary — full: `references/extraction.md`)
 
@@ -391,6 +399,8 @@ the old one and the change looks ignored.
 | `WEBRAIN_BROWSERS_DIR` / `WEBRAIN_CHROME` / `WEBRAIN_LIGHTPANDA` / `WEBRAIN_OBSCURA` | Engine discovery; `engine not found` means install it or point the path. |
 | `WEBRAIN_SKILLS_DIR` | Operator skills readable via `guide(topic="skill:<name>")`. |
 | `WEBRAIN_MCP_TOOLS` | Advertise only these tools (`serp,scrape`). The full schema set is ~8k tokens before the prompt, which is over a small tokens-per-minute tier — trimming it is the fix, not a workaround. |
+| `WEBRAIN_MCP_MODE=exec` | Opt-in single-schema mode: advertises only `exec`, a sequential program of normal tool steps on one routed session (no nested exec/session open/close/list, 64-step cap). `webrain tool exec` is gated by the same flag. Default off. |
+| `WEBRAIN_CDP=1` | Opt-in raw CDP escape hatch on the routed session: allowlisted domains, denied Browser/process methods, redacted replies, audit-logged. CLI `webrain tool cdp` needs a routed page — pair it with `navigate` in one `exec` program. Default off. |
 | `WEBRAIN_OBSCURA_PROXY` / `_USER_AGENT` / `_WORKERS` / `_STORAGE_DIR` | Passed to `obscura serve` at launch. CDP cannot set these later — a `cf_clearance` transfer needs `_USER_AGENT` to match the Chrome that minted it. |
 | `WEBRAIN_OBSCURA_ALLOW_PRIVATE_NETWORK=1` | Obscura blocks loopback/RFC1918 by default (SSRF guard); set it to hit a local dev server. |
 | `WEBRAIN_OBSCURA_ARGS` | Extra `obscura serve` flags this build does not model (`--font-dir`, `--quiet`). |
