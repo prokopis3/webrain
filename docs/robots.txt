@@ -1,6 +1,14 @@
 User-agent: *
 Allow: /
 
+# Bing search crawlers. No Crawl-delay: Bing honours it and recommends
+# controlling crawl rate in Bing Webmaster Tools instead.
+User-agent: Bingbot
+Allow: /
+
+User-agent: BingPreview
+Allow: /
+
 # AI search and citation agents are welcome.
 User-agent: OAI-SearchBot
 Allow: /
