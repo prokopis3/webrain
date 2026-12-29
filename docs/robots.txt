@@ -5,7 +5,6 @@
 # xAI/Grok publishes no crawler token or robots policy; only the wildcard applies.
 
 User-agent: *
-Content-Signal: search=yes, ai-input=yes, ai-train=no
 Allow: /
 
 # Search engines (Google AI Overviews, Copilot, Apple, DuckDuckGo, Yandex,
