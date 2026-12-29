@@ -1,0 +1,528 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 620" role="img" aria-labelledby="wr-h-title wr-h-desc">
+  <title id="wr-h-title">The webrain scraping harness workflow: install a skill, reuse a helper, run one exec program, see the token benchmark</title>
+  <desc id="wr-h-desc">An illustrative five-scene loop. Scene one installs the webrain-harness skill. Scene two reuses a JS helper to turn a rendered product page into 24 typed rows with zero LLM tokens in extraction. Scene three runs navigate and eval as one exec program on one routed session. Scene four shows the measured local benchmark: 40,502 mean total tokens for the 19-tool MCP menu, 6,750 for CLI plus skill, and 2,625 for exec, 93.5 percent fewer. The end card summarises the workflow and links docs.webrain.sh/guides/harness.</desc>
+  <defs>
+    <linearGradient id="wr-h-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b111c"/>
+      <stop offset="1" stop-color="#070b12"/>
+    </linearGradient>
+    <linearGradient id="wr-h-card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#101a2b"/>
+      <stop offset="1" stop-color="#0a101a"/>
+    </linearGradient>
+    <linearGradient id="wr-h-lime" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#8fd23e"/>
+      <stop offset="1" stop-color="#c3f76a"/>
+    </linearGradient>
+    <linearGradient id="wr-h-cyan" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#4f7c8f"/>
+      <stop offset="1" stop-color="#7dd3fc"/>
+    </linearGradient>
+    <linearGradient id="wr-h-gray" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#526078"/>
+      <stop offset="1" stop-color="#9aa9c2"/>
+    </linearGradient>
+    <linearGradient id="wr-h-comet" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#f6ffd8" stop-opacity="0"/>
+      <stop offset=".5" stop-color="#f6ffd8" stop-opacity=".9"/>
+      <stop offset="1" stop-color="#f6ffd8" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="wr-h-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#c3f76a" stop-opacity=".16"/>
+      <stop offset="1" stop-color="#c3f76a" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="wr-h-glow-cyan" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#7dd3fc" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#7dd3fc" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="wr-h-grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#7dd3fc" stroke-opacity=".055" stroke-width="1"/>
+    </pattern>
+    <clipPath id="wr-h-clip">
+      <rect width="1200" height="620" rx="24"/>
+    </clipPath>
+
+    <!-- typing masks: one per typed command -->
+    <mask id="wr-h-m1" maskUnits="userSpaceOnUse" x="54" y="152" width="600" height="40">
+      <rect class="wr-h-type wr-h-t1" x="60" y="156" width="580" height="36" fill="#ffffff"/>
+    </mask>
+    <mask id="wr-h-m2" maskUnits="userSpaceOnUse" x="54" y="238" width="500" height="40">
+      <rect class="wr-h-type wr-h-t2" x="60" y="242" width="480" height="36" fill="#ffffff"/>
+    </mask>
+    <mask id="wr-h-m3" maskUnits="userSpaceOnUse" x="596" y="150" width="544" height="40">
+      <rect class="wr-h-type wr-h-t3" x="604" y="154" width="536" height="36" fill="#ffffff"/>
+    </mask>
+    <mask id="wr-h-m4" maskUnits="userSpaceOnUse" x="54" y="152" width="548" height="40">
+      <rect class="wr-h-type wr-h-t4" x="60" y="156" width="540" height="36" fill="#ffffff"/>
+    </mask>
+    <mask id="wr-h-m5" maskUnits="userSpaceOnUse" x="78" y="186" width="524" height="40">
+      <rect class="wr-h-type wr-h-t5" x="84" y="190" width="520" height="36" fill="#ffffff"/>
+    </mask>
+  </defs>
+
+  <style><![CDATA[
+    .wr-h-sans { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .wr-h-mono { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
+
+    /* five scenes, 22s loop */
+    .wr-h-scene { opacity: 0; animation-duration: 22s; animation-iteration-count: infinite; animation-timing-function: linear; animation-fill-mode: both; }
+    .wr-h-s1 { animation-name: wr-h-sc1; }
+    .wr-h-s2 { animation-name: wr-h-sc2; }
+    .wr-h-s3 { animation-name: wr-h-sc3; }
+    .wr-h-s4 { animation-name: wr-h-sc4; }
+    .wr-h-s5 { opacity: 1; animation-name: wr-h-sc5; }
+
+    /* typed command masks */
+    .wr-h-type { transform-box: fill-box; transform-origin: left center; animation-duration: 22s; animation-iteration-count: infinite; animation-timing-function: steps(30, end); animation-fill-mode: both; }
+    .wr-h-t1 { animation-name: wr-h-type1; }
+    .wr-h-t2 { animation-name: wr-h-type2; }
+    .wr-h-t3 { animation-name: wr-h-type3; }
+    .wr-h-t4 { animation-name: wr-h-type4; }
+    .wr-h-t5 { animation-name: wr-h-type5; }
+
+    /* pop-in cards, chips and ticks */
+    .wr-h-pop { transform-box: fill-box; transform-origin: center; animation-duration: 22s; animation-iteration-count: infinite; animation-fill-mode: both; animation-timing-function: cubic-bezier(.2,.8,.2,1); }
+    .wr-h-cardpop { animation-name: wr-h-cardpop; }
+    .wr-h-p1 { animation-name: wr-h-p1; }
+    .wr-h-sum { animation-name: wr-h-sum; }
+    .wr-h-h1 { animation-name: wr-h-h1; }
+    .wr-h-h2 { animation-name: wr-h-h2; }
+    .wr-h-tick1 { animation-name: wr-h-tick1; }
+    .wr-h-tick2 { animation-name: wr-h-tick2; }
+    .wr-h-out3 { animation-name: wr-h-out3; }
+    .wr-h-e-card { animation-name: wr-h-e-card; }
+
+    /* staged fades and rises */
+    .wr-h-rise { animation-duration: 22s; animation-iteration-count: infinite; animation-fill-mode: both; animation-timing-function: ease; }
+    .wr-h-r1 { animation-name: wr-h-r1; }
+    .wr-h-r2 { animation-name: wr-h-r2; }
+    .wr-h-b1 { animation-name: wr-h-b1; }
+    .wr-h-b2 { animation-name: wr-h-b2; }
+    .wr-h-b3 { animation-name: wr-h-b3; }
+    .wr-h-j1 { animation-name: wr-h-j1; }
+    .wr-h-j2 { animation-name: wr-h-j2; }
+    .wr-h-j3 { animation-name: wr-h-j3; }
+    .wr-h-j4 { animation-name: wr-h-j4; }
+    .wr-h-o3 { animation-name: wr-h-o3; }
+    .wr-h-e-title { animation-name: wr-h-e-title; }
+    .wr-h-e-sub { animation-name: wr-h-e-sub; }
+    .wr-h-e-c1 { animation-name: wr-h-e-c1; }
+    .wr-h-e-c2 { animation-name: wr-h-e-c2; }
+    .wr-h-e-c3 { animation-name: wr-h-e-c3; }
+    .wr-h-e-link { animation-name: wr-h-e-link; }
+
+    /* benchmark bars and metric */
+    .wr-h-bar { transform-box: fill-box; transform-origin: left center; animation-duration: 22s; animation-iteration-count: infinite; animation-fill-mode: both; animation-timing-function: cubic-bezier(.2,.8,.2,1); }
+    .wr-h-bar1 { animation-name: wr-h-bar1; }
+    .wr-h-bar2 { animation-name: wr-h-bar2; }
+    .wr-h-bar3 { animation-name: wr-h-bar3; }
+    .wr-h-metric { transform-box: fill-box; transform-origin: left center; animation-duration: 22s; animation-iteration-count: infinite; animation-fill-mode: both; animation-timing-function: ease; animation-name: wr-h-metric4; }
+
+    /* exec flow */
+    .wr-h-dotmove { opacity: 0; animation-duration: 22s; animation-iteration-count: infinite; animation-fill-mode: both; animation-timing-function: ease-in-out; }
+    .wr-h-d1 { animation-name: wr-h-d1; }
+    .wr-h-d2 { animation-name: wr-h-d2; }
+    .wr-h-sessionglow { animation-duration: 22s; animation-iteration-count: infinite; animation-fill-mode: both; animation-timing-function: ease; animation-name: wr-h-sessionglow; }
+
+    /* page scan and row highlights */
+    .wr-h-pagescan { opacity: 0; animation-duration: 22s; animation-iteration-count: infinite; animation-fill-mode: both; animation-timing-function: linear; animation-name: wr-h-pscan; }
+    .wr-h-rowhl { opacity: 0; animation-duration: 22s; animation-iteration-count: infinite; animation-fill-mode: both; animation-timing-function: ease; }
+    .wr-h-rh1 { animation-name: wr-h-rh1; }
+    .wr-h-rh2 { animation-name: wr-h-rh2; }
+    .wr-h-rh3 { animation-name: wr-h-rh3; }
+    .wr-h-rh4 { animation-name: wr-h-rh4; }
+
+    /* ambient decoration */
+    .wr-h-comet { animation: wr-h-comet 4.2s linear infinite; }
+    .wr-h-pulse { animation: wr-h-pulse 2.8s ease-in-out infinite; }
+    .wr-h-hl2 { animation: wr-h-hl 3.2s ease-in-out infinite; }
+
+    @keyframes wr-h-sc1 { 0%, 13.8% { opacity: 1; } 14.6%, 100% { opacity: 0; } }
+    @keyframes wr-h-sc2 { 0%, 14.6% { opacity: 0; } 15.6%, 36.6% { opacity: 1; } 37.6%, 100% { opacity: 0; } }
+    @keyframes wr-h-sc3 { 0%, 37.6% { opacity: 0; } 38.6%, 60.4% { opacity: 1; } 61.4%, 100% { opacity: 0; } }
+    @keyframes wr-h-sc4 { 0%, 61.4% { opacity: 0; } 62.4%, 80.8% { opacity: 1; } 81.8%, 100% { opacity: 0; } }
+    @keyframes wr-h-sc5 { 0%, 81.8% { opacity: 0; } 82.8%, 96.6% { opacity: 1; } 100% { opacity: 0; } }
+
+    @keyframes wr-h-type1 { 0%, 1.2% { transform: scaleX(0); } 6.2%, 100% { transform: scaleX(1); } }
+    @keyframes wr-h-type2 { 0%, 8.0% { transform: scaleX(0); } 11.6%, 100% { transform: scaleX(1); } }
+    @keyframes wr-h-type3 { 0%, 18.2% { transform: scaleX(0); } 24.8%, 100% { transform: scaleX(1); } }
+    @keyframes wr-h-type4 { 0%, 40.8% { transform: scaleX(0); } 44.0%, 100% { transform: scaleX(1); } }
+    @keyframes wr-h-type5 { 0%, 44.2% { transform: scaleX(0); } 50.4%, 100% { transform: scaleX(1); } }
+
+    @keyframes wr-h-cardpop { 0%, 0.8% { opacity: 0; transform: translateY(12px) scale(.97); } 3.8%, 100% { opacity: 1; transform: translateY(0) scale(1); } }
+    @keyframes wr-h-r1 { 0%, 6.4% { opacity: 0; transform: translateY(4px); } 8.0%, 100% { opacity: 1; transform: translateY(0); } }
+    @keyframes wr-h-r2 { 0%, 11.8% { opacity: 0; transform: translateY(4px); } 13.2%, 100% { opacity: 1; transform: translateY(0); } }
+    @keyframes wr-h-b1 { 0%, 4.0% { opacity: 0; transform: translateY(6px); } 5.6%, 100% { opacity: 1; transform: translateY(0); } }
+    @keyframes wr-h-b2 { 0%, 5.4% { opacity: 0; transform: translateY(6px); } 7.0%, 100% { opacity: 1; transform: translateY(0); } }
+    @keyframes wr-h-b3 { 0%, 6.8% { opacity: 0; transform: translateY(6px); } 8.4%, 100% { opacity: 1; transform: translateY(0); } }
+    @keyframes wr-h-p1 { 0%, 11.6% { opacity: 0; transform: translateY(4px) scale(.92); } 13.2%, 100% { opacity: 1; transform: translateY(0) scale(1); } }
+
+    @keyframes wr-h-pscan { 0%, 17.2% { opacity: 0; transform: translateY(0); } 18.2% { opacity: 1; transform: translateY(0); } 25.2% { opacity: 1; transform: translateY(150px); } 26.2%, 100% { opacity: 0; transform: translateY(150px); } }
+    @keyframes wr-h-rh1 { 0%, 20.0% { opacity: 0; } 21.0%, 23.2% { opacity: .12; } 24.2%, 100% { opacity: 0; } }
+    @keyframes wr-h-rh2 { 0%, 21.4% { opacity: 0; } 22.4%, 24.6% { opacity: .12; } 25.6%, 100% { opacity: 0; } }
+    @keyframes wr-h-rh3 { 0%, 22.8% { opacity: 0; } 23.8%, 26.0% { opacity: .12; } 27.0%, 100% { opacity: 0; } }
+    @keyframes wr-h-rh4 { 0%, 24.2% { opacity: 0; } 25.2%, 27.4% { opacity: .12; } 28.4%, 100% { opacity: 0; } }
+    @keyframes wr-h-j1 { 0%, 25.6% { opacity: 0; transform: translateY(4px); } 27.2%, 100% { opacity: 1; transform: translateY(0); } }
+    @keyframes wr-h-j2 { 0%, 27.2% { opacity: 0; transform: translateY(4px); } 28.8%, 100% { opacity: 1; transform: translateY(0); } }
+    @keyframes wr-h-j3 { 0%, 28.8% { opacity: 0; transform: translateY(4px); } 30.4%, 100% { opacity: 1; transform: translateY(0); } }
+    @keyframes wr-h-j4 { 0%, 30.4% { opacity: 0; transform: translateY(4px); } 32.0%, 100% { opacity: 1; transform: translateY(0); } }
+    @keyframes wr-h-sum { 0%, 32.2% { opacity: 0; transform: translateY(4px) scale(.97); } 34.0%, 100% { opacity: 1; transform: translateY(0) scale(1); } }
+
+    @keyframes wr-h-o3 { 0%, 50.8% { opacity: 0; transform: translateY(4px); } 52.6%, 100% { opacity: 1; transform: translateY(0); } }
+    @keyframes wr-h-h1 { 0%, 41.8% { opacity: 0; transform: translateY(4px) scale(.92); } 43.4%, 100% { opacity: 1; transform: translateY(0) scale(1); } }
+    @keyframes wr-h-h2 { 0%, 43.2% { opacity: 0; transform: translateY(4px) scale(.92); } 44.8%, 100% { opacity: 1; transform: translateY(0) scale(1); } }
+    @keyframes wr-h-tick1 { 0%, 45.8% { opacity: 0; transform: scale(.4); } 47.2%, 100% { opacity: 1; transform: scale(1); } }
+    @keyframes wr-h-tick2 { 0%, 46.4% { opacity: 0; transform: scale(.4); } 47.8%, 100% { opacity: 1; transform: scale(1); } }
+    @keyframes wr-h-d1 { 0%, 45.6% { transform: translate(0, 0); opacity: 0; } 46.2% { transform: translate(0, 0); opacity: 1; } 48.2% { transform: translate(0, 56px); opacity: 1; } 49.4% { transform: translate(85px, 96px); opacity: 1; } 50.0%, 100% { transform: translate(85px, 96px); opacity: 0; } }
+    @keyframes wr-h-d2 { 0%, 46.0% { transform: translate(0, 0); opacity: 0; } 46.6% { transform: translate(0, 0); opacity: 1; } 48.6% { transform: translate(0, 56px); opacity: 1; } 49.8% { transform: translate(-85px, 96px); opacity: 1; } 50.4%, 100% { transform: translate(-85px, 96px); opacity: 0; } }
+    @keyframes wr-h-sessionglow { 0%, 48.8% { stroke-opacity: .25; } 50.4%, 58% { stroke-opacity: .8; } 62%, 100% { stroke-opacity: .25; } }
+    @keyframes wr-h-out3 { 0%, 51.6% { opacity: 0; transform: translateY(4px) scale(.94); } 53.4%, 100% { opacity: 1; transform: translateY(0) scale(1); } }
+
+    @keyframes wr-h-metric4 { 0%, 64.4% { opacity: .2; transform: scale(.92); } 68.2%, 100% { opacity: 1; transform: scale(1); } }
+    @keyframes wr-h-bar1 { 0%, 65.8% { transform: scaleX(0); } 71.0%, 100% { transform: scaleX(1); } }
+    @keyframes wr-h-bar2 { 0%, 66.8% { transform: scaleX(0); } 72.0%, 100% { transform: scaleX(1); } }
+    @keyframes wr-h-bar3 { 0%, 67.8% { transform: scaleX(0); } 73.0%, 100% { transform: scaleX(1); } }
+
+    @keyframes wr-h-e-title { 0%, 83.8% { opacity: 0; transform: translateY(10px); } 86.6%, 100% { opacity: 1; transform: translateY(0); } }
+    @keyframes wr-h-e-sub { 0%, 84.6% { opacity: 0; transform: translateY(8px); } 87.4%, 100% { opacity: 1; transform: translateY(0); } }
+    @keyframes wr-h-e-c1 { 0%, 85.2% { opacity: 0; transform: translateY(8px); } 87.8%, 100% { opacity: 1; transform: translateY(0); } }
+    @keyframes wr-h-e-c2 { 0%, 86.0% { opacity: 0; transform: translateY(8px); } 88.6%, 100% { opacity: 1; transform: translateY(0); } }
+    @keyframes wr-h-e-c3 { 0%, 86.8% { opacity: 0; transform: translateY(8px); } 89.4%, 100% { opacity: 1; transform: translateY(0); } }
+    @keyframes wr-h-e-link { 0%, 88.6% { opacity: 0; transform: translateY(6px); } 91.0%, 100% { opacity: 1; transform: translateY(0); } }
+    @keyframes wr-h-e-card { 0%, 87.4% { opacity: 0; transform: translateY(6px) scale(.96); } 90.6%, 100% { opacity: 1; transform: translateY(0) scale(1); } }
+
+    @keyframes wr-h-comet { from { transform: translateX(0); } to { transform: translateX(1440px); } }
+    @keyframes wr-h-pulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+    @keyframes wr-h-hl { 0%, 100% { fill-opacity: .05; stroke-opacity: .18; } 50% { fill-opacity: .11; stroke-opacity: .42; } }
+
+    @media (prefers-reduced-motion: reduce) {
+      .wr-h-scene, .wr-h-type, .wr-h-pop, .wr-h-rise, .wr-h-bar, .wr-h-metric, .wr-h-dotmove, .wr-h-rowhl, .wr-h-pagescan, .wr-h-comet, .wr-h-pulse, .wr-h-hl2, .wr-h-sessionglow { animation: none !important; }
+      .wr-h-comet, .wr-h-pagescan, .wr-h-rowhl, .wr-h-dotmove { opacity: 0 !important; }
+      .wr-h-pulse { opacity: 1 !important; }
+    }
+  ]]></style>
+
+  <g clip-path="url(#wr-h-clip)">
+    <rect width="1200" height="620" fill="url(#wr-h-bg)"/>
+    <rect width="1200" height="620" fill="url(#wr-h-grid)"/>
+    <circle cx="1020" cy="-30" r="430" fill="url(#wr-h-glow)"/>
+    <circle cx="70" cy="620" r="360" fill="url(#wr-h-glow-cyan)"/>
+
+    <!-- window chrome -->
+    <rect width="1200" height="4" fill="url(#wr-h-lime)"/>
+    <rect class="wr-h-comet" x="-240" y="0" width="240" height="4" fill="url(#wr-h-comet)"/>
+    <rect y="4" width="1200" height="58" fill="#0b121d"/>
+    <line x1="0" y1="62" x2="1200" y2="62" stroke="#1e2a3d"/>
+    <circle cx="34" cy="33" r="6" fill="#8a4a3f"/>
+    <circle cx="56" cy="33" r="6" fill="#8a7037"/>
+    <circle cx="78" cy="33" r="6" fill="#52703d"/>
+    <text x="104" y="39" class="wr-h-sans" font-size="16" font-weight="600" fill="#e6edf3">webrain harness <tspan fill="#8b98ad" font-weight="400">· CLI + skills</tspan></text>
+    <rect x="1000" y="20" width="170" height="26" rx="13" fill="#c3f76a" fill-opacity=".08" stroke="#c3f76a" stroke-opacity=".32"/>
+    <text x="1085" y="37" class="wr-h-mono" font-size="10.5" letter-spacing="1.4" text-anchor="middle" fill="#c3f76a">ILLUSTRATIVE RUN</text>
+
+    <!-- ══ SCENE 1 · install the skill ══ -->
+    <g class="wr-h-scene wr-h-s1">
+      <rect x="40" y="96" width="640" height="424" rx="16" fill="url(#wr-h-card)" stroke="#1e2a3d"/>
+      <circle class="wr-h-pulse" cx="68" cy="121" r="4" fill="#c3f76a"/>
+      <text x="82" y="126" class="wr-h-mono" font-size="11.5" letter-spacing="1.4" fill="#8b98ad">STEP 01 · INSTALL THE SKILL</text>
+      <line x1="60" y1="140" x2="660" y2="140" stroke="#1e2a3d"/>
+
+      <g mask="url(#wr-h-m1)">
+        <text x="60" y="182" class="wr-h-mono" font-size="17" fill="#e6edf3"><tspan fill="#c3f76a">$</tspan> <tspan fill="#c3f76a" font-weight="600">webrain</tspan> install skills</text>
+      </g>
+      <g class="wr-h-rise wr-h-r1">
+        <text x="60" y="218" class="wr-h-mono" font-size="15.5" fill="#8b98ad"><tspan fill="#c3f76a">✓</tspan> webrain-harness installed</text>
+      </g>
+      <g mask="url(#wr-h-m2)">
+        <text x="60" y="268" class="wr-h-mono" font-size="17" fill="#e6edf3"><tspan fill="#c3f76a">$</tspan> <tspan fill="#c3f76a" font-weight="600">webrain</tspan> skills</text>
+      </g>
+      <g class="wr-h-rise wr-h-r2">
+        <text x="60" y="304" class="wr-h-mono" font-size="15.5" fill="#8b98ad"><tspan fill="#c3f76a">✓</tspan> webrain-harness · CLI-first recipes</text>
+      </g>
+
+      <line x1="60" y1="330" x2="660" y2="330" stroke="#1e2a3d"/>
+      <text x="60" y="354" class="wr-h-mono" font-size="11" letter-spacing="1.4" fill="#6f7d94">WHAT THE SKILL TEACHES</text>
+
+      <g class="wr-h-rise wr-h-b1">
+        <circle cx="67" cy="378" r="3" fill="#c3f76a"/>
+        <text x="82" y="383" class="wr-h-mono" font-size="14" fill="#c8d2e1">static pages <tspan fill="#8b98ad">· read / scrape</tspan></text>
+      </g>
+      <g class="wr-h-rise wr-h-b2">
+        <circle cx="67" cy="413" r="3" fill="#c3f76a"/>
+        <text x="82" y="418" class="wr-h-mono" font-size="14" fill="#c8d2e1">JS-rendered pages <tspan fill="#8b98ad">· navigate → eval</tspan></text>
+      </g>
+      <g class="wr-h-rise wr-h-b3">
+        <circle cx="67" cy="448" r="3" fill="#c3f76a"/>
+        <text x="82" y="453" class="wr-h-mono" font-size="14" fill="#c8d2e1">authenticated recipes <tspan fill="#8b98ad">· persistent profile + session</tspan></text>
+      </g>
+      <text x="60" y="494" class="wr-h-mono" font-size="12.5" fill="#6f7d94">Installed as files. No schema menu in context.</text>
+
+      <g class="wr-h-pop wr-h-cardpop">
+        <rect x="704" y="96" width="456" height="424" rx="16" fill="url(#wr-h-card)" stroke="#c3f76a" stroke-opacity=".28"/>
+        <circle cx="932" cy="300" r="200" fill="url(#wr-h-glow)" opacity=".5"/>
+        <rect x="732" y="120" width="124" height="26" rx="13" fill="#c3f76a" fill-opacity=".08" stroke="#c3f76a" stroke-opacity=".3"/>
+        <text x="794" y="137" class="wr-h-mono" font-size="11" letter-spacing="1.4" text-anchor="middle" fill="#c3f76a">SKILL</text>
+        <text x="732" y="188" class="wr-h-sans" font-size="30" font-weight="700" fill="#e6edf3">webrain-harness</text>
+        <text x="732" y="216" class="wr-h-sans" font-size="15" fill="#8b98ad">CLI-first scraping recipes for agents</text>
+        <line x1="732" y1="238" x2="1132" y2="238" stroke="#1e2a3d"/>
+
+        <rect x="732" y="258" width="64" height="64" rx="16" fill="#0d1727" stroke="#2a3a55"/>
+        <text x="764" y="300" class="wr-h-mono" font-size="24" font-weight="700" text-anchor="middle" fill="#c3f76a">&gt;_</text>
+        <text x="816" y="284" class="wr-h-sans" font-size="17" font-weight="600" fill="#e6edf3">Write once, keep it</text>
+        <text x="816" y="308" class="wr-h-sans" font-size="14" fill="#8b98ad">A helper you can rerun</text>
+
+        <text x="732" y="366" class="wr-h-sans" font-size="14" fill="#c8d2e1">Tells the agent when to reach for the CLI,</text>
+        <text x="732" y="388" class="wr-h-sans" font-size="14" fill="#c8d2e1">how to navigate and eval, and how to</text>
+        <text x="732" y="410" class="wr-h-sans" font-size="14" fill="#c8d2e1">keep the working helper for next time.</text>
+      </g>
+      <g class="wr-h-pop wr-h-p1">
+        <rect x="732" y="450" width="272" height="34" rx="17" fill="#c3f76a" fill-opacity=".09" stroke="#c3f76a" stroke-opacity=".34"/>
+        <text x="868" y="472" class="wr-h-mono" font-size="12.5" text-anchor="middle" fill="#c3f76a">✓ installed · webrain-harness</text>
+      </g>
+    </g>
+
+    <!-- ══ SCENE 2 · reuse one helper ══ -->
+    <g class="wr-h-scene wr-h-s2">
+      <rect x="40" y="96" width="520" height="424" rx="16" fill="url(#wr-h-card)" stroke="#1e2a3d"/>
+      <circle cx="62" cy="121" r="4.5" fill="#8a4a3f"/>
+      <circle cx="80" cy="121" r="4.5" fill="#8a7037"/>
+      <circle cx="98" cy="121" r="4.5" fill="#52703d"/>
+      <rect x="120" y="108" width="360" height="26" rx="13" fill="#0d1626" stroke="#223047"/>
+      <text x="136" y="125" class="wr-h-mono" font-size="12" fill="#8b98ad">example.com/products</text>
+      <line x1="40" y1="146" x2="560" y2="146" stroke="#1e2a3d"/>
+
+      <text x="64" y="180" class="wr-h-sans" font-size="20" font-weight="600" fill="#e6edf3">Products</text>
+      <text x="64" y="202" class="wr-h-mono" font-size="11.5" fill="#6f7d94">24 items · rendered page</text>
+
+      <rect x="64" y="218" width="472" height="40" rx="8" fill="#0d1626" stroke="#1e2a3d"/>
+      <rect x="74" y="226" width="24" height="24" rx="6" fill="#162132"/>
+      <text x="110" y="243" class="wr-h-sans" font-size="14.5" fill="#c8d2e1">Trail Runner 3</text>
+      <text x="524" y="243" class="wr-h-mono" font-size="13.5" text-anchor="end" fill="#a7e8a0">$129</text>
+
+      <rect x="64" y="268" width="472" height="40" rx="8" fill="#0d1626" stroke="#1e2a3d"/>
+      <rect x="74" y="276" width="24" height="24" rx="6" fill="#162132"/>
+      <text x="110" y="293" class="wr-h-sans" font-size="14.5" fill="#c8d2e1">Rain Shell</text>
+      <text x="524" y="293" class="wr-h-mono" font-size="13.5" text-anchor="end" fill="#a7e8a0">$89</text>
+
+      <rect x="64" y="318" width="472" height="40" rx="8" fill="#0d1626" stroke="#1e2a3d"/>
+      <rect x="74" y="326" width="24" height="24" rx="6" fill="#162132"/>
+      <text x="110" y="343" class="wr-h-sans" font-size="14.5" fill="#c8d2e1">Merino Socks</text>
+      <text x="524" y="343" class="wr-h-mono" font-size="13.5" text-anchor="end" fill="#a7e8a0">$18</text>
+
+      <rect x="64" y="368" width="472" height="40" rx="8" fill="#0d1626" stroke="#1e2a3d"/>
+      <rect x="74" y="376" width="24" height="24" rx="6" fill="#162132"/>
+      <text x="110" y="393" class="wr-h-sans" font-size="14.5" fill="#c8d2e1">Daypack 18L</text>
+      <text x="524" y="393" class="wr-h-mono" font-size="13.5" text-anchor="end" fill="#a7e8a0">$74</text>
+
+      <rect class="wr-h-rowhl wr-h-rh1" x="64" y="218" width="472" height="40" rx="8" fill="#c3f76a"/>
+      <rect class="wr-h-rowhl wr-h-rh2" x="64" y="268" width="472" height="40" rx="8" fill="#c3f76a"/>
+      <rect class="wr-h-rowhl wr-h-rh3" x="64" y="318" width="472" height="40" rx="8" fill="#c3f76a"/>
+      <rect class="wr-h-rowhl wr-h-rh4" x="64" y="368" width="472" height="40" rx="8" fill="#c3f76a"/>
+      <rect class="wr-h-pagescan" x="64" y="218" width="472" height="40" rx="8" fill="#c3f76a" fill-opacity=".09" stroke="#c3f76a" stroke-opacity=".3"/>
+      <text x="64" y="452" class="wr-h-mono" font-size="12" fill="#6f7d94">Selectors live in @helpers/rows.js — rerun any time.</text>
+
+      <rect x="584" y="96" width="576" height="424" rx="16" fill="url(#wr-h-card)" stroke="#1e2a3d"/>
+      <circle class="wr-h-pulse" cx="612" cy="121" r="4" fill="#c3f76a"/>
+      <text x="626" y="126" class="wr-h-mono" font-size="11.5" letter-spacing="1.4" fill="#8b98ad">STEP 02 · REUSE ONE HELPER</text>
+      <line x1="604" y1="140" x2="1140" y2="140" stroke="#1e2a3d"/>
+
+      <g mask="url(#wr-h-m3)">
+        <text x="604" y="178" class="wr-h-mono" font-size="15.5" fill="#e6edf3"><tspan fill="#c3f76a">$</tspan> <tspan fill="#c3f76a" font-weight="600">webrain</tspan> <tspan fill="#7dd3fc">tool eval</tspan> <tspan fill="#a7e8a0">'{"js":"@helpers/rows.js"}'</tspan></text>
+      </g>
+
+      <rect x="604" y="196" width="536" height="172" rx="10" fill="#08101b" stroke="#1a2740"/>
+      <g class="wr-h-rise wr-h-j1">
+        <text x="618" y="224" class="wr-h-mono" font-size="13.5" fill="#8b98ad">{"<tspan fill="#7dd3fc">title</tspan>":"<tspan fill="#a7e8a0">Trail Runner 3</tspan>","<tspan fill="#7dd3fc">price</tspan>":<tspan fill="#f6c76b">129</tspan>,"<tspan fill="#7dd3fc">url</tspan>":"<tspan fill="#a7e8a0">/p/1</tspan>"}</text>
+      </g>
+      <g class="wr-h-rise wr-h-j2">
+        <text x="618" y="252" class="wr-h-mono" font-size="13.5" fill="#8b98ad">{"<tspan fill="#7dd3fc">title</tspan>":"<tspan fill="#a7e8a0">Rain Shell</tspan>","<tspan fill="#7dd3fc">price</tspan>":<tspan fill="#f6c76b">89</tspan>,"<tspan fill="#7dd3fc">url</tspan>":"<tspan fill="#a7e8a0">/p/2</tspan>"}</text>
+      </g>
+      <g class="wr-h-rise wr-h-j3">
+        <text x="618" y="280" class="wr-h-mono" font-size="13.5" fill="#8b98ad">{"<tspan fill="#7dd3fc">title</tspan>":"<tspan fill="#a7e8a0">Merino Socks</tspan>","<tspan fill="#7dd3fc">price</tspan>":<tspan fill="#f6c76b">18</tspan>,"<tspan fill="#7dd3fc">url</tspan>":"<tspan fill="#a7e8a0">/p/3</tspan>"}</text>
+      </g>
+      <g class="wr-h-rise wr-h-j4">
+        <text x="618" y="308" class="wr-h-mono" font-size="13.5" fill="#8b98ad">{"<tspan fill="#7dd3fc">title</tspan>":"<tspan fill="#a7e8a0">Daypack 18L</tspan>","<tspan fill="#7dd3fc">price</tspan>":<tspan fill="#f6c76b">74</tspan>,"<tspan fill="#7dd3fc">url</tspan>":"<tspan fill="#a7e8a0">/p/4</tspan>"}</text>
+      </g>
+
+      <g class="wr-h-pop wr-h-sum">
+        <text x="604" y="410" class="wr-h-sans" font-size="16" fill="#e6edf3"><tspan fill="#c3f76a">✓</tspan> 24 rows · typed JSON</text>
+        <rect x="944" y="386" width="196" height="32" rx="16" fill="#c3f76a" fill-opacity=".09" stroke="#c3f76a" stroke-opacity=".34"/>
+        <text x="1042" y="406" class="wr-h-mono" font-size="12.5" text-anchor="middle" fill="#c3f76a">0 LLM tokens</text>
+      </g>
+      <text x="604" y="486" class="wr-h-mono" font-size="12.5" fill="#6f7d94">The helper is a normal JS file; the agent keeps it.</text>
+    </g>
+
+    <!-- ══ SCENE 3 · one exec program ══ -->
+    <g class="wr-h-scene wr-h-s3">
+      <rect x="40" y="96" width="596" height="424" rx="16" fill="url(#wr-h-card)" stroke="#1e2a3d"/>
+      <circle class="wr-h-pulse" cx="68" cy="121" r="4" fill="#c3f76a"/>
+      <text x="82" y="126" class="wr-h-mono" font-size="11.5" letter-spacing="1.4" fill="#8b98ad">STEP 03 · ONE EXEC PROGRAM</text>
+      <line x1="60" y1="140" x2="616" y2="140" stroke="#1e2a3d"/>
+
+      <g mask="url(#wr-h-m4)">
+        <text x="60" y="182" class="wr-h-mono" font-size="15.5" fill="#e6edf3"><tspan fill="#c3f76a">$</tspan> <tspan fill="#7dd3fc">WEBRAIN_MCP_MODE=exec</tspan> <tspan fill="#c3f76a" font-weight="600">webrain</tspan> <tspan fill="#7dd3fc">tool exec</tspan> <tspan fill="#f6c76b">'{</tspan></text>
+      </g>
+      <g mask="url(#wr-h-m5)">
+        <text x="84" y="216" class="wr-h-mono" font-size="15" fill="#a7e8a0">"steps":[{"op":"navigate",…},{"op":"eval",…}]}'</text>
+      </g>
+      <g class="wr-h-rise wr-h-o3">
+        <text x="60" y="256" class="wr-h-mono" font-size="15" fill="#8b98ad"><tspan fill="#c3f76a">✓</tspan> 2 steps · 1 routed session · 24 rows</text>
+      </g>
+
+      <rect x="60" y="286" width="556" height="132" rx="12" fill="#08101b" stroke="#1a2740"/>
+      <text x="76" y="310" class="wr-h-mono" font-size="11" letter-spacing="1.2" fill="#6f7d94">PROGRAM</text>
+
+      <rect x="76" y="326" width="170" height="44" rx="9" fill="#0e1a2c" stroke="#7dd3fc" stroke-opacity=".35"/>
+      <text x="90" y="342" class="wr-h-mono" font-size="10.5" fill="#7dd3fc">STEP 01</text>
+      <text x="90" y="359" class="wr-h-mono" font-size="14" fill="#e6edf3">navigate</text>
+      <text x="256" y="354" class="wr-h-mono" font-size="16" fill="#6f7d94">→</text>
+      <rect x="268" y="326" width="150" height="44" rx="9" fill="#0e1a2c" stroke="#7dd3fc" stroke-opacity=".35"/>
+      <text x="282" y="342" class="wr-h-mono" font-size="10.5" fill="#7dd3fc">STEP 02</text>
+      <text x="282" y="359" class="wr-h-mono" font-size="14" fill="#e6edf3">eval</text>
+      <text x="428" y="354" class="wr-h-mono" font-size="16" fill="#6f7d94">→</text>
+      <rect x="444" y="326" width="156" height="44" rx="9" fill="#c3f76a" fill-opacity=".07" stroke="#c3f76a" stroke-opacity=".32"/>
+      <text x="458" y="342" class="wr-h-mono" font-size="10.5" fill="#c3f76a">RETURNS</text>
+      <text x="458" y="359" class="wr-h-mono" font-size="14" fill="#e6edf3">typed rows</text>
+      <text x="76" y="400" class="wr-h-mono" font-size="12" fill="#6f7d94">one schema · one browser session · sequential steps</text>
+
+      <text x="60" y="448" class="wr-h-mono" font-size="12.5" fill="#6f7d94">One request carries both steps.</text>
+      <text x="60" y="470" class="wr-h-mono" font-size="12" fill="#6f7d94">The default 19-tool menu stays unchanged.</text>
+
+      <rect x="660" y="96" width="500" height="424" rx="16" fill="url(#wr-h-card)" stroke="#1e2a3d"/>
+      <circle class="wr-h-pulse" cx="688" cy="121" r="4" fill="#c3f76a"/>
+      <text x="702" y="126" class="wr-h-mono" font-size="11.5" letter-spacing="1.4" fill="#8b98ad">SAME SESSION, BOTH STEPS</text>
+      <line x1="680" y1="140" x2="1140" y2="140" stroke="#1e2a3d"/>
+
+      <rect x="688" y="150" width="96" height="26" rx="13" fill="#7dd3fc" fill-opacity=".08" stroke="#7dd3fc" stroke-opacity=".3"/>
+      <text x="736" y="167" class="wr-h-mono" font-size="11" text-anchor="middle" fill="#7dd3fc">1 schema</text>
+      <rect x="796" y="150" width="96" height="26" rx="13" fill="#c3f76a" fill-opacity=".08" stroke="#c3f76a" stroke-opacity=".3"/>
+      <text x="844" y="167" class="wr-h-mono" font-size="11" text-anchor="middle" fill="#c3f76a">1 call</text>
+
+      <path d="M 795 244 L 795 296 L 880 340" fill="none" stroke="#7dd3fc" stroke-opacity=".32" stroke-width="1.6"/>
+      <path d="M 1025 244 L 1025 296 L 940 340" fill="none" stroke="#7dd3fc" stroke-opacity=".32" stroke-width="1.6"/>
+
+      <g class="wr-h-pop wr-h-h1">
+        <rect x="700" y="190" width="190" height="54" rx="12" fill="#0d1727" stroke="#2a3a55"/>
+        <text x="714" y="210" class="wr-h-mono" font-size="10.5" fill="#8b98ad">STEP 01</text>
+        <text x="714" y="232" class="wr-h-mono" font-size="15.5" fill="#7dd3fc">navigate</text>
+      </g>
+      <text x="864" y="228" class="wr-h-pop wr-h-tick1 wr-h-mono" font-size="15" fill="#c3f76a">✓</text>
+      <g class="wr-h-pop wr-h-h2">
+        <rect x="930" y="190" width="190" height="54" rx="12" fill="#0d1727" stroke="#2a3a55"/>
+        <text x="944" y="210" class="wr-h-mono" font-size="10.5" fill="#8b98ad">STEP 02</text>
+        <text x="944" y="232" class="wr-h-mono" font-size="15.5" fill="#7dd3fc">eval</text>
+      </g>
+      <text x="1094" y="228" class="wr-h-pop wr-h-tick2 wr-h-mono" font-size="15" fill="#c3f76a">✓</text>
+
+      <circle class="wr-h-dotmove wr-h-d1" cx="795" cy="244" r="4" fill="#c3f76a"/>
+      <circle class="wr-h-dotmove wr-h-d2" cx="1025" cy="244" r="4" fill="#c3f76a"/>
+
+      <rect class="wr-h-sessionglow" x="700" y="340" width="420" height="70" rx="35" fill="#0c1624" stroke="#c3f76a" stroke-width="1.4" stroke-opacity=".35"/>
+      <circle class="wr-h-pulse" cx="732" cy="369" r="5" fill="#c3f76a"/>
+      <text x="750" y="368" class="wr-h-sans" font-size="17" font-weight="600" fill="#e6edf3">one routed session</text>
+      <text x="750" y="390" class="wr-h-mono" font-size="11.5" fill="#8b98ad">same browser · same cookies · same tab</text>
+
+      <line x1="970" y1="412" x2="970" y2="442" stroke="#c3f76a" stroke-opacity=".35"/>
+      <path d="M 963 440 L 977 440 L 970 450 Z" fill="#c3f76a" fill-opacity=".6"/>
+
+      <g class="wr-h-pop wr-h-out3">
+        <rect x="820" y="452" width="300" height="44" rx="12" fill="#c3f76a" fill-opacity=".08" stroke="#c3f76a" stroke-opacity=".32"/>
+        <text x="970" y="479" class="wr-h-mono" font-size="14" text-anchor="middle" fill="#e6edf3"><tspan fill="#c3f76a">✓</tspan> 24 typed rows</text>
+      </g>
+    </g>
+
+    <!-- ══ SCENE 4 · measured token benchmark ══ -->
+    <g class="wr-h-scene wr-h-s4">
+      <rect x="40" y="96" width="1120" height="424" rx="16" fill="url(#wr-h-card)" stroke="#1e2a3d"/>
+
+      <g class="wr-h-metric">
+        <text x="80" y="146" class="wr-h-mono" font-size="11.5" letter-spacing="1.6" fill="#8b98ad">LOCAL BENCHMARK · MEAN TOTAL TOKENS</text>
+        <text x="76" y="266" class="wr-h-sans" font-size="112" font-weight="700" letter-spacing="-4" fill="#c3f76a">93.5%</text>
+        <text x="80" y="310" class="wr-h-sans" font-size="25" font-weight="500" fill="#e6edf3">fewer mean total tokens</text>
+        <text x="80" y="340" class="wr-h-mono" font-size="14.5" fill="#8b98ad">exec vs the 19-tool MCP menu</text>
+        <line x1="80" y1="372" x2="470" y2="372" stroke="#1e2a3d"/>
+        <text x="80" y="402" class="wr-h-sans" font-size="15" fill="#c8d2e1"><tspan fill="#c3f76a">✓</tspan> 60/60 tasks solved in every arm</text>
+        <text x="80" y="474" class="wr-h-mono" font-size="12.5" fill="#6f7d94">20 fixture tasks × 3 arms × 3 reps</text>
+        <text x="80" y="496" class="wr-h-mono" font-size="12.5" fill="#6f7d94">deepseek-chat · 2026-12-16 · local fixtures</text>
+      </g>
+
+      <text x="580" y="168" class="wr-h-sans" font-size="17" fill="#e6edf3">19 MCP tools</text>
+      <text x="1130" y="168" class="wr-h-mono" font-size="16" text-anchor="end" fill="#e6edf3">40,502</text>
+      <rect x="580" y="182" width="550" height="14" rx="7" fill="#162132"/>
+      <rect class="wr-h-bar wr-h-bar1" x="580" y="182" width="550" height="14" rx="7" fill="url(#wr-h-gray)"/>
+
+      <rect class="wr-h-hl2" x="560" y="224" width="590" height="92" rx="12" fill="#c3f76a" fill-opacity=".05" stroke="#c3f76a" stroke-opacity=".18"/>
+      <text x="580" y="258" class="wr-h-sans" font-size="17" font-weight="600" fill="#c3f76a">exec</text>
+      <text x="1130" y="258" class="wr-h-mono" font-size="16" font-weight="600" text-anchor="end" fill="#c3f76a">2,625</text>
+      <rect x="580" y="272" width="550" height="14" rx="7" fill="#162132"/>
+      <rect class="wr-h-bar wr-h-bar2" x="580" y="272" width="36" height="14" rx="7" fill="url(#wr-h-lime)"/>
+
+      <text x="580" y="352" class="wr-h-sans" font-size="17" fill="#e6edf3">CLI + skill</text>
+      <text x="1130" y="352" class="wr-h-mono" font-size="16" text-anchor="end" fill="#e6edf3">6,750</text>
+      <rect x="580" y="366" width="550" height="14" rx="7" fill="#162132"/>
+      <rect class="wr-h-bar wr-h-bar3" x="580" y="366" width="92" height="14" rx="7" fill="url(#wr-h-cyan)"/>
+
+      <line x1="580" y1="410" x2="1130" y2="410" stroke="#1e2a3d"/>
+      <text x="580" y="440" class="wr-h-mono" font-size="12.5" fill="#6f7d94">Bars: mean total tokens across the 20 fixtures.</text>
+      <text x="580" y="466" class="wr-h-mono" font-size="12.5" fill="#8b98ad">Local fixtures; not a live-web accuracy claim.</text>
+    </g>
+
+    <!-- ══ SCENE 5 · end card (static and reduced-motion fallback) ══ -->
+    <g class="wr-h-scene wr-h-s5">
+      <rect x="40" y="96" width="1120" height="424" rx="16" fill="url(#wr-h-card)" stroke="#1e2a3d"/>
+      <circle cx="980" cy="300" r="300" fill="url(#wr-h-glow)" opacity=".35"/>
+
+      <g class="wr-h-rise wr-h-e-title">
+        <text x="80" y="150" class="wr-h-mono" font-size="12.5" letter-spacing="2.2" fill="#c3f76a">SCRAPING HARNESS</text>
+        <text x="78" y="224" class="wr-h-sans" font-size="50" font-weight="700" letter-spacing="-1.2" fill="#e6edf3">Write the helper once.</text>
+        <text x="78" y="284" class="wr-h-sans" font-size="50" font-weight="700" letter-spacing="-1.2" fill="#c3f76a">Keep the run.</text>
+      </g>
+      <g class="wr-h-rise wr-h-e-sub">
+        <text x="80" y="330" class="wr-h-sans" font-size="17" fill="#8b98ad">CLI + skills, one exec program, raw CDP when you need it.</text>
+      </g>
+
+      <g class="wr-h-rise wr-h-e-c1">
+        <rect x="80" y="370" width="190" height="68" rx="12" fill="#0d1727" stroke="#2a3a55"/>
+        <text x="96" y="395" class="wr-h-mono" font-size="10.5" fill="#c3f76a">01</text>
+        <text x="96" y="420" class="wr-h-sans" font-size="15.5" font-weight="600" fill="#e6edf3">CLI + skill</text>
+      </g>
+      <g class="wr-h-rise wr-h-e-c2">
+        <rect x="282" y="370" width="190" height="68" rx="12" fill="#0d1727" stroke="#2a3a55"/>
+        <text x="298" y="395" class="wr-h-mono" font-size="10.5" fill="#c3f76a">02</text>
+        <text x="298" y="420" class="wr-h-sans" font-size="15.5" font-weight="600" fill="#e6edf3">exec</text>
+      </g>
+      <g class="wr-h-rise wr-h-e-c3">
+        <rect x="484" y="370" width="190" height="68" rx="12" fill="#0d1727" stroke="#2a3a55"/>
+        <text x="500" y="395" class="wr-h-mono" font-size="10.5" fill="#c3f76a">03</text>
+        <text x="500" y="420" class="wr-h-sans" font-size="15.5" font-weight="600" fill="#e6edf3">raw CDP</text>
+      </g>
+      <g class="wr-h-rise wr-h-e-link">
+        <text x="80" y="484" class="wr-h-mono" font-size="14" fill="#7dd3fc">docs.webrain.sh/guides/harness →</text>
+      </g>
+
+      <g class="wr-h-pop wr-h-e-card">
+        <rect x="740" y="132" width="384" height="352" rx="20" fill="#0b1422" stroke="#2a3a55"/>
+        <text x="772" y="168" class="wr-h-mono" font-size="11" letter-spacing="1.2" fill="#8b98ad">LOCAL BENCHMARK · 3 REPS</text>
+        <text x="768" y="254" class="wr-h-sans" font-size="68" font-weight="700" letter-spacing="-2" fill="#c3f76a">93.5%</text>
+        <text x="772" y="288" class="wr-h-sans" font-size="18" font-weight="500" fill="#e6edf3">fewer mean total tokens</text>
+        <line x1="772" y1="310" x2="1092" y2="310" stroke="#1e2a3d"/>
+        <text x="772" y="340" class="wr-h-mono" font-size="13.5" fill="#c3f76a">exec</text>
+        <text x="1092" y="340" class="wr-h-mono" font-size="13.5" text-anchor="end" fill="#c3f76a">2,625</text>
+        <rect x="772" y="348" width="320" height="10" rx="5" fill="#162132"/>
+        <rect x="772" y="348" width="20" height="10" rx="5" fill="url(#wr-h-lime)"/>
+        <text x="772" y="382" class="wr-h-mono" font-size="13" fill="#c8d2e1">19 MCP tools</text>
+        <text x="1092" y="382" class="wr-h-mono" font-size="13" text-anchor="end" fill="#c8d2e1">40,502</text>
+        <rect x="772" y="390" width="320" height="10" rx="5" fill="#162132"/>
+        <rect x="772" y="390" width="320" height="10" rx="5" fill="url(#wr-h-gray)"/>
+        <text x="772" y="430" class="wr-h-mono" font-size="11.5" fill="#6f7d94">20 fixtures × 3 arms × 3 reps</text>
+        <text x="772" y="450" class="wr-h-mono" font-size="11.5" fill="#6f7d94">deepseek-chat · 2026-12-16</text>
+        <text x="772" y="474" class="wr-h-mono" font-size="11.5" fill="#7dd3fc">Try: webrain install skills</text>
+      </g>
+    </g>
+
+    <!-- footer note -->
+    <line x1="28" y1="548" x2="1172" y2="548" stroke="#1e2a3d"/>
+    <text x="28" y="572" class="wr-h-sans" font-size="14" fill="#8b98ad">Illustrative harness workflow. Token bars use measured local benchmark means.</text>
+    <text x="28" y="594" class="wr-h-mono" font-size="12.5" fill="#6f7d94">20 fixture tasks × 3 arms × 3 reps · deepseek-chat · 2026-12-16 · docs.webrain.sh/guides/harness</text>
+  </g>
+</svg>

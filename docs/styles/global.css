@@ -851,3 +851,400 @@
 .wr-page .wr-run-log pre { font-size: 8.1px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 12px; }
 .wr-page .wr-run-log-head { padding: 7px 12px; font-size: 8px; }
 .wr-page .wr-run-split .wr-term-body { font-size: 9.7px; padding: 11px 12px 14px; min-height: 352px; }
+
+/* ── scraping harness section (PR #191) and 4-card shipped grid ── */
+.wr-page .wr-harness-run {
+  margin-top: 18px;
+}
+.wr-page .wr-harness-stats {
+  margin-top: 22px;
+}
+.wr-page .wr-harness-bench {
+  margin-top: 18px;
+}
+.wr-page .wr-news {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.wr-page #harness .wr-feat,
+.wr-page #harness .wr-stat,
+.wr-page #harness .wr-compare-wrap {
+  background-color: rgba(7, 12, 20, 0.8);
+  backdrop-filter: blur(4px);
+}
+
+/* hero harness hook + live cost visual */
+.wr-page .wr-harness-callout {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+  padding: 6px 10px 6px 6px;
+  border: 1px solid rgba(195, 247, 106, 0.28);
+  border-radius: 999px;
+  background: rgba(7, 12, 20, 0.62);
+  color: #e7edf9;
+  font-size: 12.5px;
+  line-height: 1.4;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+.wr-page .wr-harness-callout:hover {
+  border-color: rgba(195, 247, 106, 0.55);
+  background: rgba(10, 18, 28, 0.85);
+}
+.wr-page .wr-harness-callout-tag {
+  padding: 2px 8px;
+  border: 1px solid rgba(195, 247, 106, 0.22);
+  border-radius: 999px;
+  background: rgba(195, 247, 106, 0.1);
+  color: var(--wr-lime);
+  font-family: var(--wr-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.wr-page .wr-harness-callout b {
+  color: #eaffb0;
+  font-weight: 600;
+}
+.wr-page .wr-harness-callout code {
+  background: rgba(195, 247, 106, 0.1);
+  border-color: rgba(195, 247, 106, 0.2);
+  color: #eaffb0;
+}
+.wr-page .wr-harness-callout > span:last-child {
+  color: var(--wr-lime);
+}
+
+.wr-page .wr-harness-rail {
+  grid-column: 1 / -1;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: clamp(20px, 3vw, 40px);
+  align-items: center;
+  padding: clamp(18px, 2.4vw, 26px);
+  border: 1px solid rgba(195, 247, 106, 0.22);
+  border-radius: 16px;
+  background: linear-gradient(120deg, rgba(195, 247, 106, 0.08), rgba(7, 12, 20, 0.86) 42%, rgba(125, 211, 252, 0.07));
+  box-shadow: 0 30px 70px -45px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  overflow: hidden;
+}
+.wr-page .wr-harness-rail::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+  background-size: 36px 36px;
+  opacity: 0.5;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 45%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 45%, transparent);
+}
+.wr-page .wr-harness-rail > * {
+  position: relative;
+  z-index: 1;
+}
+.wr-page .wr-rail-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 9px;
+  border: 1px solid rgba(195, 247, 106, 0.24);
+  border-radius: 999px;
+  background: rgba(195, 247, 106, 0.08);
+  color: var(--wr-lime);
+  font-family: var(--wr-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+.wr-page .wr-rail-tag svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.wr-page .wr-rail-copy h2 {
+  margin-top: 12px;
+  font-size: clamp(1.25rem, 2vw, 1.7rem);
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  font-weight: 600;
+  color: #f3f6fc;
+}
+.wr-page .wr-rail-copy p {
+  margin-top: 9px;
+  max-width: 46ch;
+  font-size: 13px;
+  line-height: 1.62;
+  color: var(--wr-muted);
+}
+.wr-page .wr-rail-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  color: var(--wr-lime);
+  font-size: 12.5px;
+  font-weight: 560;
+}
+.wr-page .wr-rail-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.wr-page .wr-rail-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  background: rgba(5, 9, 15, 0.62);
+  backdrop-filter: blur(6px);
+}
+.wr-page .wr-rail-metric {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 2px 0 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.wr-page .wr-rail-metric b {
+  font-size: clamp(44px, 9vw, 64px);
+  line-height: 0.92;
+  font-weight: 700;
+  letter-spacing: -0.05em;
+  color: var(--wr-lime);
+  text-shadow: 0 0 34px rgba(195, 247, 106, 0.18);
+  font-variant-numeric: tabular-nums;
+}
+.wr-page .wr-rail-metric span {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 14px;
+  line-height: 1.2;
+  font-weight: 500;
+  color: #eef2fb;
+}
+.wr-page .wr-rail-metric em {
+  font-style: normal;
+  font-family: var(--wr-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--wr-dim);
+}
+.wr-page .wr-rail-chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  padding-bottom: 2px;
+  font-family: var(--wr-mono);
+  font-size: 9px;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--wr-dim);
+}
+.wr-page .wr-rail-row {
+  display: grid;
+  grid-template-columns: 100px minmax(0, 1fr) 86px;
+  gap: 12px;
+  align-items: center;
+}
+.wr-page .wr-rail-name {
+  color: #dfe6f3;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.wr-page .wr-rail-name code {
+  background: rgba(195, 247, 106, 0.1);
+  border-color: rgba(195, 247, 106, 0.2);
+  color: #eaffb0;
+  font-size: 12px;
+}
+.wr-page .wr-rail-track {
+  display: block;
+  height: 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+.wr-page .wr-rail-bar {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  transform-origin: left center;
+  animation: wr-rail-bar-in 1.15s cubic-bezier(0.2, 0.75, 0.2, 1) both;
+  will-change: transform;
+}
+.wr-page .wr-rail-bar-a {
+  width: 100%;
+  background: linear-gradient(90deg, #66758f, #aab7cf);
+  animation-delay: 0.08s;
+}
+.wr-page .wr-rail-bar-b {
+  width: 6.5%;
+  min-width: 24px;
+  background: linear-gradient(90deg, #8fd23e, #c3f76a);
+  box-shadow: 0 0 18px rgba(195, 247, 106, 0.35);
+  animation: wr-rail-bar-in 1.15s cubic-bezier(0.2, 0.75, 0.2, 1) 0.3s both, wr-rail-pulse 3.4s ease-in-out 1.2s infinite;
+}
+.wr-page .wr-rail-bar-c {
+  width: 16.7%;
+  background: linear-gradient(90deg, #4f7c8f, #7dd3fc);
+  animation-delay: 0.5s;
+}
+.wr-page .wr-rail-val {
+  text-align: right;
+  font-family: var(--wr-mono);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  color: #e9eefb;
+  font-variant-numeric: tabular-nums;
+}
+.wr-page .wr-rail-row-best .wr-rail-name,
+.wr-page .wr-rail-row-best .wr-rail-val {
+  color: var(--wr-lime);
+  font-weight: 600;
+}
+.wr-page .wr-rail-row-best .wr-rail-val {
+  font-size: 22px;
+  font-weight: 700;
+}
+@keyframes wr-rail-bar-in {
+  from {
+    transform: scaleX(0);
+    opacity: 0.25;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+@keyframes wr-rail-pulse {
+  0%, 100% {
+    box-shadow: 0 0 10px rgba(195, 247, 106, 0.2);
+  }
+  50% {
+    box-shadow: 0 0 22px rgba(195, 247, 106, 0.5);
+  }
+}
+@media (max-width: 900px) {
+  .wr-page .wr-harness-rail {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+}
+@media (min-width: 1025px) {
+  .wr-page .wr-harness-callout {
+    flex-wrap: nowrap;
+    width: fit-content;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    white-space: nowrap;
+  }
+  .wr-page .wr-harness-callout:hover {
+    background: transparent;
+    border-color: transparent;
+  }
+  .wr-page .wr-harness-callout-tag {
+    padding: 4px 10px;
+  }
+}
+@media (max-width: 640px) {
+  .wr-page .wr-harness-callout {
+    border-radius: 12px;
+    padding: 8px 10px;
+  }
+  .wr-page .wr-rail-row {
+    grid-template-columns: 84px minmax(0, 1fr) 72px;
+    gap: 8px;
+  }
+  .wr-page .wr-rail-name {
+    font-size: 12px;
+  }
+  .wr-page .wr-rail-val {
+    font-size: 16px;
+  }
+  .wr-page .wr-rail-row-best .wr-rail-val {
+    font-size: 18px;
+  }
+  .wr-page .wr-rail-metric span {
+    font-size: 13px;
+  }
+  .wr-page .wr-rail-metric em {
+    font-size: 9px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wr-page .wr-rail-bar {
+    animation: none;
+  }
+}
+
+/* ── shared code-window surface, matching the hero recorded run ── */
+.wr-page .wr-code,
+.wr-page .wr-proof-term {
+  background: linear-gradient(180deg, #0c111c 0%, #070b12 100%);
+  border-color: var(--wr-border);
+  border-radius: 16px;
+  box-shadow: 0 40px 90px -40px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+.wr-page .wr-code-body {
+  background: transparent;
+  color: #c9d1d9;
+}
+.wr-page .wr-panel pre.wr-code-body {
+  background: linear-gradient(180deg, #0c111c 0%, #070b12 100%);
+  border: 1px solid var(--wr-border);
+  border-radius: 12px;
+  color: #c9d1d9;
+}
+.wr-page .wr-step-code {
+  background: linear-gradient(180deg, #0c111c 0%, #070b12 100%);
+  border-color: var(--wr-border);
+  border-radius: 10px;
+  color: #c9d1d9;
+}
+@media (max-width: 860px) {
+  .wr-page .wr-news {
+    grid-template-columns: 1fr;
+  }
+  .wr-page .wr-harness-run {
+    grid-template-columns: 1fr;
+  }
+}
+.wr-page .wr-harness-figure {
+  margin: 26px 0 22px;
+  border: 1px solid var(--wr-border);
+  border-radius: 16px;
+  overflow: hidden;
+  background: #070b12;
+}
+.wr-page .wr-harness-anim {
+  width: 100%;
+  aspect-ratio: 1200 / 620;
+  background: #070b12 url("/images/landing/harness-run.svg?v=2") center / 100% 100% no-repeat;
+}
+.wr-page .wr-harness-figcap {
+  margin: 0;
+  padding: 11px 16px 12px;
+  border-top: 1px solid var(--wr-border);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--wr-dim);
+}
+.wr-page .wr-harness-figcap a {
+  color: var(--wr-lime);
+}
+.wr-page .wr-harness-figcap a:hover {
+  text-decoration: underline;
+}

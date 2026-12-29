@@ -66,6 +66,7 @@
           {
             "group": "Guides",
             "pages": [
+              "guides/harness",
               "guides/structured-extraction",
               "guides/scrape-at-scale",
               "guides/browserless-scraping",
