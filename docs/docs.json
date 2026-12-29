@@ -151,5 +151,8 @@
       "twitter:image:height": "630",
       "twitter:image:alt": "webrain — a local browser your agent can keep"
     }
+  },
+  "styling": {
+    "latex": false
   }
 }
