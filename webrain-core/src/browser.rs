@@ -711,12 +711,6 @@ pub trait BrowserBackend: Send + Sync {
         None
     }
 
-    /// Type into the FOCUSED element with real per-key Input.dispatchKeyEvent
-    /// (no evaluate; the target field must already be focused/clicked).
-    async fn type_focused(&self, _text: &str, _delay_ms: u64) -> anyhow::Result<()> {
-        anyhow::bail!("type_focused not supported by this backend")
-    }
-
     /// Prefetch / discovery-only navigation: visit `url` and return its outbound
     /// links, skipping full content extraction. Fast path for site-mapping
     /// (crawl4ai `prefetch=True`). Default impl falls back to navigate+evaluate.

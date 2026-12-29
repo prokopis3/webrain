@@ -19,7 +19,7 @@
 
 use std::path::{Path, PathBuf};
 
-use sha2::{Digest, Sha256};
+use webrain_core::httpcache::sha256_hex;
 
 // `build.rs` writes this: `[(name, sha256 hex, bytes); 4]` — the digests of the
 // four files this build's `assets/` held.
@@ -32,12 +32,6 @@ pub struct Ui {
     pub css: String,
     pub js: String,
     pub markdown: String,
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let mut h = Sha256::new();
-    h.update(bytes);
-    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// CRLF → LF. The digest and the served bytes are taken over the normalized text,

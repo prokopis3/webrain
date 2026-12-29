@@ -20,6 +20,8 @@ use base64::Engine;
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
 
+use crate::login::jstr;
+
 /// AES-GCM ciphertext + nonce (base64 in JSON — the only thing stored at rest).
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Enc {
@@ -378,10 +380,6 @@ fn base32_decode(s: &str) -> anyhow::Result<Vec<u8>> {
 
 // ── CDP injection helpers (selector-based; reused by webrain_login) ──────
 
-fn jstr(s: &str) -> String {
-    serde_json::to_string(s).unwrap_or_else(|_| "\"\"".to_string())
-}
-
 const FILL_JS: &str = r#"(() => {
   const el = document.querySelector(SEL);
   if (!el) return {ok:false, reason:'no-sel'};
@@ -393,16 +391,6 @@ const FILL_JS: &str = r#"(() => {
   return {ok:true};
 })()"#;
 
-const CLICK_JS: &str = r#"(() => { const el = document.querySelector(SEL); if(!el) return {ok:false}; el.click(); return {ok:true}; })()"#;
-
-const OTP_JS: &str = r#"(() => {
-  const el = (SEL && document.querySelector(SEL)) ||
-    document.querySelector('input[autocomplete="one-time-code"]') ||
-    document.querySelector('input[inputmode="numeric"]');
-  if (!el || el.getClientRects().length === 0) return {found:false};
-  return {found:true};
-})()"#;
-
 pub fn fill_js(sel: &str, val: &str) -> String {
     // Two-phase sentinel replacement: the selector value could contain the
     // literal "VAL" (or the value contain "SEL"), corrupting the other's JSON
@@ -412,19 +400,6 @@ pub fn fill_js(sel: &str, val: &str) -> String {
         .replace("VAL", "\u{2}")
         .replace("\u{1}", &jstr(sel))
         .replace("\u{2}", &jstr(val))
-}
-
-pub fn click_js(sel: &str) -> String {
-    CLICK_JS.replace("SEL", &jstr(sel))
-}
-
-pub fn otp_detect_js(sel: &str) -> String {
-    let s = if sel.is_empty() {
-        "null".to_string()
-    } else {
-        jstr(sel)
-    };
-    OTP_JS.replace("SEL", &s)
 }
 
 #[cfg(test)]

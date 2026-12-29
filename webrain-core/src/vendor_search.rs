@@ -13,7 +13,6 @@
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use url::Url;
 
 /// Search-capable endpoints can be slow (they run several queries and read
 /// pages); this is per request, not per turn.
@@ -189,14 +188,6 @@ fn gemini_answer(v: &Value) -> String {
                 .collect::<Vec<_>>()
                 .join("\n")
         })
-        .unwrap_or_default()
-}
-
-/// Host of a base url, for the log line and for tests.
-pub fn host_of(url: &str) -> String {
-    Url::parse(url)
-        .ok()
-        .and_then(|u| u.host_str().map(str::to_string))
         .unwrap_or_default()
 }
 
