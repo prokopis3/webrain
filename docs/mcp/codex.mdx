@@ -1,0 +1,112 @@
+---
+title: "Codex MCP Server Setup: CLI & config.toml Guide"
+description: "Connect webrain to OpenAI Codex — add the local MCP server with codex mcp add or config.toml, verify the tools and run browser/scraping workflows."
+sidebarTitle: "Codex"
+keywords: ["Codex MCP server","OpenAI Codex MCP","codex mcp add","config.toml mcp_servers","Codex browser tools"]
+---
+
+Connect webrain to **OpenAI Codex** as a local MCP server. Codex CLI and the IDE
+extension read the same MCP configuration, so one setup gives Codex webrain's 19
+bare-named browser and scraping tools. webrain runs locally; its MCP tools need
+no API key or hosted account.
+
+## Before you start
+
+```bash
+webrain --version
+webrain install     # once: Chrome for Testing for JS pages and logins
+webrain doctor      # exit 0 = healthy, 2 = broken
+```
+
+Static pages work with `scrape` and no browser; JS-rendered pages and logins
+need the engine from `webrain install`. Other install paths:
+[Installation](/installation).
+
+## Add with the CLI
+
+```bash
+codex mcp add webrain -- webrain mcp
+codex mcp list
+```
+
+`codex mcp add` registers the server in Codex's config; `codex mcp list` shows
+the configured servers. Inside the Codex TUI, `/mcp` shows active servers. If
+Codex cannot find `webrain`, use the absolute binary path in the config below.
+
+## Configure `config.toml`
+
+Codex stores MCP servers in `~/.codex/config.toml`. A project can scope them in
+`.codex/config.toml` (trusted projects only). Codex uses TOML tables, not the
+JSON `mcpServers` shape:
+
+```toml
+[mcp_servers.webrain]
+command = "webrain"
+args = ["mcp"]
+```
+
+To reuse a Chrome you already have open, add its debugging endpoint:
+
+```toml
+[mcp_servers.webrain.env]
+CDP_URL = "http://127.0.0.1:9222"
+```
+
+If `webrain` is not on the PATH Codex sees, set `command` to its absolute path,
+for example `/Users/you/.local/bin/webrain` on macOS/Linux or
+`C:/Users/you/AppData/Local/Programs/webrain/webrain.exe` on Windows. See the
+[OpenAI Codex MCP documentation](https://developers.openai.com/codex/mcp) for
+the full `config.toml` reference.
+
+## Verify the connection
+
+Ask Codex to call `guide`:
+
+> Call the webrain `guide` tool and tell me which tool you would use to scrape a product page.
+
+A reply listing the tools and browser decision rules confirms the server is
+attached. Approve the first tool call if Codex asks; some configurations prompt
+per tool or per session.
+
+## Example workflows
+
+- **Static page, no browser.** "Use webrain `scrape` on https://example.com and
+  return the headings as JSON." Plain HTTP, no engine; add `base_selector` and
+  `fields` for rows, or use `autoschema` to discover a schema.
+- **JavaScript-rendered page.** "Open this pricing page, wait for the table to
+  render, and extract every row as JSON." Codex calls `navigate`, checks
+  `observe` (`what=state` or `a11y`), then `extract` — `mode=autoschema` to
+  discover selectors, then `mode=schema` to pull rows.
+- **Logged-in session.** "Log in with my vault profile and keep one session."
+  `session` `op=open` creates a named session to pass as `session_id`; `session`
+  `op=login` injects vault credentials in-process. A 2FA or approval gate returns
+  `waiting_for_human: true`, so finish in the headed browser. Create the vault
+  entry with `webrain vault set`, or start Chrome with
+  `webrain launch <service> <profile>` to keep a profile between runs.
+
+Read `challenge` on every `navigate`. A non-null value (`cloudflare_challenge`,
+`blocked`, `captcha`) means the page is gated and must not be extracted;
+passing an interactive challenge needs real Chrome with a persistent profile and
+session. See [Challenges](/concepts/challenges) and
+[Auth & Login](/guides/auth-and-login).
+
+## Troubleshooting
+
+- **Server missing** — check `codex mcp list`, validate the TOML, and confirm a
+  project-scoped `.codex/config.toml` is in a trusted project; then restart
+  Codex.
+- **`webrain` not found** — set an absolute `command` path in
+  `[mcp_servers.webrain]`; a GUI-launched IDE may not see your shell PATH.
+- **Browser tool fails** — run `webrain doctor`; a missing engine or busy CDP
+  port is the usual cause.
+- **A call waits** — approve the tool prompt in Codex. Server logs go to stderr,
+  never into the MCP stream.
+
+More: [Troubleshooting](/troubleshooting).
+
+## Related
+
+- [MCP Server](/mcp/server) — transports and generic config
+- [Agent Decision Guide](/guides/agent-decision-guide) — which tool for which task
+- [Tools Reference](/reference/tools) — all 19 tools and selectors
+- [Browserless Scraping](/guides/browserless-scraping) — fast HTTP without an engine

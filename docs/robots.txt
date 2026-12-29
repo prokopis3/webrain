@@ -1,6 +1,95 @@
+# webrain docs crawler policy: search, AI answers and citations are welcome;
+# model training is opted out. No Crawl-delay (Bing honours it; use Crawl
+# Control in Bing Webmaster Tools). Agent index at /llms.txt.
+# Brave Search has no separate crawler token and follows Googlebot access.
+# xAI/Grok publishes no crawler token or robots policy; only the wildcard applies.
+
 User-agent: *
+Content-Signal: search=yes, ai-input=yes, ai-train=no
 Allow: /
 
+# Search engines (Google AI Overviews, Copilot, Apple, DuckDuckGo, Yandex,
+# Baidu, Naver, Petal Search, Seznam, Mojeek)
+User-agent: Googlebot
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
+User-agent: BingPreview
+Allow: /
+
+User-agent: Applebot
+Allow: /
+
+User-agent: DuckDuckBot
+Allow: /
+
+User-agent: YandexBot
+Allow: /
+
+User-agent: Baiduspider
+Allow: /
+
+User-agent: Yeti
+Allow: /
+
+User-agent: PetalBot
+Allow: /
+
+User-agent: SeznamBot
+Allow: /
+
+User-agent: MojeekBot
+Allow: /
+
+# AI search, answer engines and user-triggered citation fetchers
+User-agent: DuckAssistBot
+Allow: /
+
+User-agent: Google-CloudVertexBot
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: Claude-SearchBot
+Allow: /
+
+User-agent: Claude-User
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Perplexity-User
+Allow: /
+
+User-agent: MistralAI-Index
+Allow: /
+
+User-agent: MistralAI-User
+Allow: /
+
+User-agent: Meta-ExternalFetcher
+Allow: /
+
+User-agent: Kimi-SearchBot
+Allow: /
+
+User-agent: Kimi-User
+Allow: /
+
+User-agent: Amzn-SearchBot
+Allow: /
+
+User-agent: Amzn-User
+Allow: /
+
+# Model-training and dataset crawlers are opted out.
 User-agent: GPTBot
 Disallow: /
 
@@ -8,6 +97,27 @@ User-agent: ClaudeBot
 Disallow: /
 
 User-agent: Google-Extended
+Disallow: /
+
+User-agent: Applebot-Extended
+Disallow: /
+
+User-agent: MistralAI-Training
+Disallow: /
+
+User-agent: Meta-ExternalAgent
+Disallow: /
+
+User-agent: CCBot
+Disallow: /
+
+User-agent: Bytespider
+Disallow: /
+
+User-agent: KimiBot
+Disallow: /
+
+User-agent: Amazonbot
 Disallow: /
 
 Sitemap: https://docs.webrain.sh/sitemap.xml

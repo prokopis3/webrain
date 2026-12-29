@@ -1,10 +1,21 @@
 ---
-title: Cursor
+title: "Cursor MCP Server Setup: Browser & Scraping Tools"
 description: "Connect webrain to Cursor — add a project .mcp.json or use Cursor Settings, then drive all 19 browser/scraping tools from the agent."
+sidebarTitle: "Cursor"
 keywords: ["Cursor MCP server","webrain Cursor","Cursor .mcp.json","Cursor browser tools","MCP scraping in Cursor"]
 ---
 
-Cursor supports MCP servers via a project `.mcp.json`.
+Cursor supports MCP servers via a project `.mcp.json`. Register webrain there and Cursor's agent can drive a real local browser, scrape static pages and return typed JSON without leaving the editor. The server runs locally; the 19 MCP tools need no API key or hosted account.
+
+## Before you start
+
+```bash
+webrain --version
+webrain install     # once: browser engine for JS pages and logins
+webrain doctor      # exit 0 = healthy, 2 = broken
+```
+
+`scrape`, `search`, HTTP `serp` engines and `batch` `read` work without a browser; interactive pages need Chrome or another engine. Other install paths: [Installation](/installation).
 
 ## Setup
 
@@ -18,15 +29,52 @@ Create `.mcp.json` at your project root:
 }
 ```
 
-Cursor picks it up automatically; enable **webrain** in Settings → MCP. Restart
-if the tools don't appear.
+Cursor picks it up automatically; enable **webrain** in Settings → MCP. Restart if the tools don't appear.
 
-## Example
+To reuse a Chrome you already have open, point the server at its debugging port:
 
-> Use webrain to open https://example.com, wait for results, and extract the
-> table into JSON.
+```json
+{
+  "mcpServers": {
+    "webrain": {
+      "command": "webrain",
+      "args": ["mcp"],
+      "env": { "CDP_URL": "http://127.0.0.1:9222" }
+    }
+  }
+}
+```
+
+## Verify
+
+In Cursor's agent chat, ask:
+
+> Call the webrain `guide` tool and tell me which tool you would use to scrape a product page.
+
+A guide reply lists the tools and browser decision rules. Cursor may ask you to approve the call the first time.
+
+## Workflows
+
+**Static page, no browser.** "Use webrain `scrape` on https://example.com and return the headings as JSON." `scrape` fetches over plain HTTP, so it is fast and needs no engine; add `base_selector` + `fields` for structured rows, or use `autoschema` to discover a schema first.
+
+**JS-rendered page.** "Open the pricing page with webrain, wait for the table, and extract every row as JSON." The agent calls `navigate`, checks `observe` (`what=state` or `a11y`), then `extract` — `mode=autoschema` to discover selectors, `mode=schema` to pull rows.
+
+**Multi-step task.** "Keep one browser session for this, log in, and page through the results." `session` `op=open` creates a named session; pass its `session_id` on later calls. `session` `op=login` reads the local vault and injects credentials in-process; a 2FA gate returns `waiting_for_human: true`, so finish in the headed browser. A persistent Chrome started with `webrain launch <service> <profile>` keeps its profile between runs.
+
+Always check `challenge` on `navigate`. A non-null value (`cloudflare_challenge`, `blocked`, `captcha`) means a gate was reported, not passed; do not extract that page. Passing an interactive challenge needs real Chrome with a persistent profile and session. See [Challenges](/concepts/challenges) and [Auth & Login](/guides/auth-and-login).
+
+## Troubleshooting
+
+- **`webrain` not found** — Cursor is a GUI app and may not see the PATH your terminal uses. Put the absolute binary path in `"command"` (`/Users/you/.local/bin/webrain`, or on Windows `C:\\Users\\you\\AppData\\Local\\Programs\\webrain\\webrain.exe` with doubled backslashes in JSON), then reload the window.
+- **Tools not listed** — confirm `.mcp.json` is at the workspace root, enable webrain in Settings → MCP, and reload.
+- **A browser call fails** — run `webrain doctor`; a missing engine or busy CDP port is the usual cause.
+- **A tool call waits** — approve the tool in Cursor. Server logs go to stderr, never into the MCP stream.
+
+More: [Troubleshooting](/troubleshooting).
 
 ## Related
 
-- [MCP Server](/mcp/server)
+- [MCP Server](/mcp/server) — transports and generic config
 - [Agent Decision Guide](/guides/agent-decision-guide)
+- [Tools Reference](/reference/tools)
+- [Auth & Login](/guides/auth-and-login)

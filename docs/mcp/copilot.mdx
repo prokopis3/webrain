@@ -1,11 +1,21 @@
 ---
-title: "GitHub Copilot (VS Code)"
+title: "GitHub Copilot MCP Server Setup in VS Code"
 description: Connect webrain to GitHub Copilot in VS Code — add the MCP server to .vscode/mcp.json and drive browser automation from Copilot Chat.
 sidebarTitle: "GitHub Copilot"
 keywords: ["GitHub Copilot MCP","VS Code MCP server","Copilot Chat browser automation","mcp.json webrain","Copilot browser tools"]
 ---
 
-VS Code's Copilot Chat supports MCP servers declared in `.vscode/mcp.json`.
+VS Code's Copilot Chat supports MCP servers declared in `.vscode/mcp.json`. With webrain registered, Copilot Chat can scrape static pages, drive a local Chrome through JavaScript-heavy flows, and return structured JSON. webrain is a local MCP server exposing 19 bare-named tools; they need no API key or hosted account.
+
+## Prerequisites
+
+```bash
+webrain --version
+webrain install     # once: Chrome for Testing and the local engine
+webrain doctor      # exit 0 = healthy, 2 = broken
+```
+
+Browserless tools (`scrape`, `search`, HTTP `serp` engines, `crawl` sitemap/`http_only`, `pdf` extract, `watch`, `stats`, `guide`) work without an engine; `navigate`, `observe`, `interact` and interactive logins need one. Other install paths: [Installation](/installation).
 
 ## Setup
 
@@ -23,12 +33,47 @@ Create `.vscode/mcp.json` in your workspace:
 }
 ```
 
-Reload the window, then in Copilot Chat pick the **webrain** tool set (the
-tool icon / "@" menu). Verify with a prompt like:
+Note the top-level key is `servers` (not `mcpServers`), and `"type": "stdio"` is required. To reuse an open Chrome, add its debugging endpoint to the server entry:
+
+```json
+{
+  "servers": {
+    "webrain": {
+      "type": "stdio",
+      "command": "webrain",
+      "args": ["mcp"],
+      "env": { "CDP_URL": "http://127.0.0.1:9222" }
+    }
+  }
+}
+```
+
+Reload the window, then in Copilot Chat pick the **webrain** tool set (the tool icon / "@" menu). Verify with a prompt like:
 
 > Call guide to pick a browser, then scrape the headlines from URL X.
 
+Copilot may ask you to approve a tool call the first time; allow webrain for the workspace or session.
+
+## Workflows
+
+- **Static page, no browser.** "Use webrain `scrape` on https://example.com and return the main text." Plain HTTP, no engine. For rows, pass `base_selector` and `fields`, or use `autoschema` to discover a schema first.
+- **JavaScript-rendered page.** "Open this product page in webrain, wait for the reviews to render, and extract them as JSON." Expect `navigate` → `observe` (`what=state` or `a11y`) → `extract` (`mode=schema`; discover selectors with `mode=autoschema`).
+- **Logged-in session.** "Open a webrain session, log in with my vault profile, and collect my orders." `session` `op=open` creates a named session (pass its `session_id` on later calls), and `session` `op=login` injects vault credentials in-process. A 2FA or approval gate returns `waiting_for_human: true`; finish it in the headed browser. For a profile that persists across runs, start Chrome with `webrain launch <service> <profile>` and point `CDP_URL` at it.
+
+Read `challenge` after every `navigate`. A non-null value (`cloudflare_challenge`, `blocked`, `captcha`) means the page is gated and must not be extracted; passing an interactive challenge needs real Chrome with a persistent profile and session. More: [Challenges](/concepts/challenges), [Auth & Login](/guides/auth-and-login).
+
+## Troubleshooting
+
+- **Server fails to start / `webrain` not found** — VS Code may not see a PATH entry added after it launched. Use the absolute path in `"command"` (`/Users/you/.local/bin/webrain`, or on Windows `C:\\Users\\you\\AppData\\Local\\Programs\\webrain\\webrain.exe` with doubled backslashes in JSON), then reload the window or restart VS Code.
+- **Tool set missing** — confirm the file is `.vscode/mcp.json` at the workspace root, uses `servers` + `"type": "stdio"`, then reload.
+- **Browser tool errors** — run `webrain doctor`; check for a missing engine or busy CDP port.
+- **A call seems stuck** — approve the tool prompt in Copilot Chat. Server logs go to stderr; never redirect stderr into the MCP stream.
+
+More: [Troubleshooting](/troubleshooting).
+
 ## Related
 
-- [MCP Server](/mcp/server)
+- [MCP Server](/mcp/server) — transports and generic config
 - [Agent Decision Guide](/guides/agent-decision-guide)
+- [Tools Reference](/reference/tools)
+- [Auth & Login](/guides/auth-and-login) · [Troubleshooting](/troubleshooting)
