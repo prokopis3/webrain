@@ -47,6 +47,14 @@ This generic tool flow (proven live) solves ANY challenge — there is no
 monolithic solver tool. Each step is a plain webrain tool; an LLM agent drives
 the loop, and the token is the only ground truth.
 
+**Harness / CLI note:** for repeatable CLI + helper runs, see
+`harness/SKILL.md`. `exec` runs its steps sequentially on one routed session
+(`WEBRAIN_MCP_MODE=exec`), so keep a parallel tile-click burst as separate
+`interact` calls, not inside one program. Plain `webrain tool` calls work
+without either flag; `cdp` (`WEBRAIN_CDP=1`) is an allowlisted raw escape hatch
+on a routed page and adds no solver capability. The token remains the only
+proof.
+
 ## Step 0 — Ground truth token (check FIRST and after every step)
 `webrain_eval`:
 ```js
@@ -321,12 +329,9 @@ For the slider variant you need no screenshot at all: the offsets come from the
 canvases (`webrain_eval`). Use this capture only when the puzzle must be read by
 vision or by a human.
 
-> Build skew: `action=drag_path`, `action=hold` and `action=frame_box` exist in
-> the local `main` source but NOT in the shipped 0.23.0 binary (verified by
-> string-scanning the exe: 0 occurrences each; `drag`, `click_coords`, `hover`
-> are present). On 0.23.0, `action=drag_path` fails with a misleading
-> `Unknown tool: interact`. Use `action=drag` for straight slider work,
-> or build from source for path-trace / press-and-hold.
+> Current builds expose `action=drag_path`, `action=hold` and `action=frame_box`
+> (the draw-the-curve pass below). Use `action=drag` for straight slider work;
+> `drag_path` is the one-stroke action for the curve variant.
 
 ### CURVE / DRAW-THE-LINE ("draw the curve", path-trace)
 

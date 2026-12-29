@@ -139,10 +139,12 @@ loops or conditionals. The embedded JS runtime remains deferred.
 
 ## Opt-in `cdp`: gated raw escape hatch
 
-`WEBRAIN_CDP=1` adds one raw CDP call on the routed session:
+`WEBRAIN_CDP=1` adds one raw CDP call on the routed session. `cdp` needs a page
+already routed on that session; from the CLI, pair it with `navigate` in one
+`exec` program (or call it from an MCP session after `navigate`):
 
 ```bash
-WEBRAIN_CDP=1 webrain tool cdp '{"method":"Runtime.evaluate","params":{"expression":"document.title","returnByValue":true}}'
+WEBRAIN_MCP_MODE=exec WEBRAIN_CDP=1 webrain tool exec '{"steps":[{"op":"navigate","args":{"url":"https://example.com/"}},{"op":"cdp","args":{"method":"Runtime.evaluate","params":{"expression":"document.title","returnByValue":true}}}]}'
 ```
 
 Allowed domains are `Page`, `DOM`, `Runtime`, `Network`, `Emulation`, `Input`,

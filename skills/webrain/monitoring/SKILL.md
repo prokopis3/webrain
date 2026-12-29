@@ -116,10 +116,10 @@ Treat a series whose `url` you did not verify as no data at all.
 
 | Gap | Evidence | Workaround |
 |---|---|---|
-| **`watch` is video-only** (`url` = video or local path) | tool schema; no generic page watch | poll with `webrain_eval` (step 1) |
-| **`webrain_eval` has a ~30 s CDP timeout** | a loop over 30 s returns an error, not partial data | cap at 25 s, return early, repeat |
+| **`watch` is video-only** (`url` = video or local path) | tool schema; no generic page watch | poll with `eval` (step 1) |
+| **`eval` has a ~30 s CDP timeout** | a loop over 30 s returns an error, not partial data | cap at 25 s, return early, repeat |
 | **Eval may answer on the wrong target** | arXiv tab answered after navigating to CMC | assert `location.href` in the JS (step 4) |
-| **`webrain_wait` has no change predicate** | only `ms` / `selector` / `text` | sample in JS, or the planned `until:"text_changed"` below |
+| **`interact {action:"wait"}` has no change predicate** | only `ms` / `selector` / `text` | sample in JS, or the planned `until:"text_changed"` below |
 | **No history between calls** | no store, no scheduler | the agent's own series / a JSONL append from cron |
 | **`batch` can report success with zero work** | `status:"ok"` with `ok:0` and `Target.createTarget: Failed to open a new tab` | check `ok`/`errors`, not just `status` |
 

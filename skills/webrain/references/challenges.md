@@ -19,10 +19,13 @@ detect it, understand it, apply only what the runtime supports, verify.
   The **pale/white cap must be `points[0]`** — the same points ordered from the
   other end register ("Verifying…") and are rejected. Success is the redirect
   carrying `svcp_stk`, never the button text.
-- `crippled: true` — HARD BLOCK page ("Attention Required!" / "you have been
-  blocked"). NOT a solvable challenge: a WAF rule (usually IP/ASN) refused the
-  request. Signs: `crippled:true` + `challenge:null` + only Cloudflare footer
-  elements (`#cf-footer-ip-reveal`, `#brand_link`). See §5b.
+- `crippled: true` — often a hard block, but not proof by itself. A sparse
+  legitimate page (e.g. a login form) and an in-flight Cloudflare/Turnstile
+  verification screen can both report `crippled:true` + `challenge:null`.
+  Hard-block signs: the WAF page ("Attention Required!" / "you have been
+  blocked") with only Cloudflare footer elements (`#cf-footer-ip-reveal`,
+  `#brand_link`) and NO expected target content. Verify target content first;
+  if a verification screen is still running, wait and re-read on real Chrome.
 
 ## 3. State
 The challenge is part of the browser's page state. Profile + session + cookies
@@ -41,6 +44,11 @@ The challenge is part of the browser's page state. Profile + session + cookies
   browser.
 - No Python sidecar. Interactive Turnstile/hCaptcha the native path can't claim
   need a human in the headed browser.
+- `exec` and `cdp` (both opt-in) sequence or expose existing tools; neither is a
+  challenge bypass. `exec` runs its steps sequentially on one routed session, so
+  a parallel tile-click burst belongs in separate `interact` calls, not inside
+  one program. `cdp` (`WEBRAIN_CDP=1`) is allowlisted, audited and needs a routed
+  page (from the CLI, pair it with `navigate` in one `exec` program).
 - **Cross-origin OOPIF widgets:** hCaptcha / Turnstile / Stripe frames are separate
   CDP targets, not children of the page's frame tree. Try
   `eval_in_frame {url_contains, js, pick:"largest"}` first — current builds

@@ -101,10 +101,12 @@ It answers **progressively**: with no `topic` you get the tool list plus an inde
 Two ways to fill that directory:
 
 ```bash
-webrain install skills                  # the eight bundled skills: webrain, web-research,
-                                        # product-market-research, auth-media-vision,
-                                        # credentials, monitoring, page-tiles,
-                                        # pdf-extraction (+ their references/workflows)
+webrain install skills                  # the bundled skills: webrain, webrain-harness,
+                                        # web-research, product-market-research,
+                                        # auth-media-vision, domain-links, credentials,
+                                        # monitoring, page-tiles, pdf-extraction,
+                                        # + references (incl. obscura-batch, oopif-websocket,
+                                        # proxies) and workflows
 webrain skills add https://example.com/SKILL.md   # any skill, from any URL or file
 webrain skills                          # list what is installed
 ```
@@ -789,3 +791,8 @@ when it is off.
 {"method": "Runtime.evaluate",
  "params": {"expression": "document.title", "returnByValue": true}}
 ```
+
+`cdp` runs on the routed page. From the CLI, pair it with a preceding `navigate`
+in one `exec` program (or call it from an MCP session that has already routed a
+page); a standalone `webrain tool cdp` with no routed page cannot evaluate on a
+page.
