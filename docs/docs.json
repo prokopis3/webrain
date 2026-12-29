@@ -149,10 +149,8 @@
       "twitter:image": "https://docs.webrain.sh/images/landing/og-cover.png",
       "twitter:image:width": "1200",
       "twitter:image:height": "630",
-      "twitter:image:alt": "webrain — a local browser your agent can keep"
+      "twitter:image:alt": "webrain — a local browser your agent can keep",
+      "msvalidate.01": "13e046641d9e4cbc8c64d84ffe95a218"
     }
-  },
-  "styling": {
-    "latex": false
   }
 }
