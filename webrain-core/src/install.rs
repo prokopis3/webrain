@@ -13,6 +13,8 @@ use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
+use crate::httpcache::sha256_hex;
+
 const CFG_JSON_URL: &str = "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json";
 const LLAMA_RELEASES_API: &str = "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest";
 /// Legacy flat install (single-model layout, `vision/*.gguf`).
@@ -673,13 +675,6 @@ fn prune_copilot_except(root: &Path, keep: &str) {
             let _ = std::fs::remove_dir_all(e.path());
         }
     }
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    let mut h = Sha256::new();
-    h.update(bytes);
-    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// lightpanda asset suffix, e.g. "x86_64-linux". lightpanda ships NO Windows

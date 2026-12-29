@@ -4,8 +4,9 @@
 //! Sizes are 1K and 10K records. A regression here is invisible in wall-clock
 //! batch numbers, which a single slow page can hide.
 
-use criterion::{BenchmarkId, Criterion, Throughput, black_box, criterion_group, criterion_main};
+use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use serde_json::json;
+use std::hint::black_box;
 use webrain_core::engines::{autoschema_candidates, bm25_filter, extract_fields};
 
 /// A listing page shaped like the ones autoschema is meant to discover.

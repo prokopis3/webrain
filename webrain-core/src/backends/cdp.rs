@@ -3744,44 +3744,6 @@ impl CdpBackend {
 }
 
 impl CdpBackend {
-    /// obscura's `LP.getMarkdown`: the engine serialises the live DOM to
-    /// Markdown itself — one round-trip, no JS selector play, and it is the
-    /// same renderer obscura uses for `obscura fetch --dump markdown`.
-    ///
-    /// `LP` is obscura-specific, not core CDP, so Chrome and lightpanda answer
-    /// `-32601` ("wasn't found"). That is not an error for a caller: it returns
-    /// `Ok(None)` so the tool can fall back to webrain's own extractors, and a
-    /// genuine transport failure still surfaces as `Err`.
-    pub async fn get_markdown(&self) -> anyhow::Result<Option<String>> {
-        self.ensure_page_attached().await?;
-        match self.send_cmd("LP.getMarkdown", json!({})).await {
-            Ok(v) => {
-                let md = v
-                    .get("markdown")
-                    .and_then(|m| m.as_str())
-                    // tolerate a bare-string result, which is what obscura's own
-                    // CLI path returns when the domain replies without an object
-                    .or_else(|| v.as_str())
-                    .map(str::to_string);
-                Ok(md.filter(|s| !s.trim().is_empty()))
-            }
-            Err(e) => {
-                let msg = e.to_string();
-                let lower = msg.to_lowercase();
-                if msg.contains("-32601")
-                    || lower.contains("wasn't found")
-                    || lower.contains("method not found")
-                {
-                    Ok(None)
-                } else {
-                    Err(e)
-                }
-            }
-        }
-    }
-}
-
-impl CdpBackend {
     /// Page-space box of the iframe whose `src` contains `url_contains`.
     /// `selector` (from `observe what=a11y`) goes through `resolve_css_node`,
     /// so closed-shadow iframes resolve the same way as click/upload.
@@ -5080,40 +5042,6 @@ impl BrowserBackend for CdpBackend {
                     .and_then(|u| u.as_str())
                     .map(|s| s.to_string())
             })
-    }
-
-    /// TRUSTED (no page JS): real per-key Input.dispatchKeyEvent into the
-    /// FOCUSED element (the caller clicks the field first). Google's controlled
-    /// input accepts trusted keys; a whole-string insertText/paste is flagged.
-    async fn type_focused(&self, text: &str, delay_ms: u64) -> anyhow::Result<()> {
-        self.ensure_page_attached().await?;
-        for c in text.chars() {
-            let key = c.to_string();
-            let code = char_key_code(c);
-            let vk = char_vk(c);
-            let mut down = json!({
-                "type": "keyDown", "key": key, "text": key, "unmodifiedText": key
-            });
-            let mut up = json!({ "type": "keyUp", "key": key });
-            if !code.is_empty() {
-                down["code"] = json!(code);
-                up["code"] = json!(code);
-            }
-            if vk > 0 {
-                down["windowsVirtualKeyCode"] = json!(vk);
-                down["nativeVirtualKeyCode"] = json!(vk);
-                up["windowsVirtualKeyCode"] = json!(vk);
-            }
-            if self.send_cmd("Input.dispatchKeyEvent", down).await.is_err()
-                || self.send_cmd("Input.dispatchKeyEvent", up).await.is_err()
-            {
-                return Err(anyhow::anyhow!(
-                    "type_focused: Input.dispatchKeyEvent unsupported"
-                ));
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
-        }
-        Ok(())
     }
 }
 

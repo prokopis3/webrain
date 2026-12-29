@@ -10,7 +10,7 @@ use crate::browser::BrowserBackend;
 use crate::vault;
 use serde_json::{Value, json};
 
-fn jstr(s: &str) -> String {
+pub(crate) fn jstr(s: &str) -> String {
     serde_json::to_string(s).unwrap_or_else(|_| "\"\"".to_string())
 }
 
