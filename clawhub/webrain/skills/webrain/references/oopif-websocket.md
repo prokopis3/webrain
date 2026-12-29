@@ -5,7 +5,7 @@ description: Cross-origin OOPIF CAPTCHA widgets — the manual WebSocket path an
 
 # Cross-origin OOPIFs — when `eval_in_frame` returns `null`
 
-> **Current builds:** `webrain_eval_in_frame {url_contains, js, pick:"largest"}`
+> **Current builds:** `eval_in_frame {url_contains, js, pick:"largest"}`
 > already attaches to the OOPIF target for you (`Target.getTargets` +
 > flattened `Target.attachToTarget`; `largest` selects the challenge frame over
 > its checkbox). This page is the manual path for older builds, for driving
@@ -14,7 +14,7 @@ description: Cross-origin OOPIF CAPTCHA widgets — the manual WebSocket path an
 
 ## Symptom
 
-- The iframe's `src` matches, but `webrain_eval_in_frame` returns `null`.
+- The iframe's `src` matches, but `eval_in_frame` returns `null`.
 - A trusted click on the widget's page coordinates does nothing.
 - The page's own DOM shows the widget, but the tool cannot see inside it.
 
@@ -120,8 +120,8 @@ The same connection can call `Page.captureScreenshot`, `Runtime.evaluate`,
 | Space | Origin | Used by |
 |---|---|---|
 | **iframe-local** | iframe's own viewport | `Input.*` sent on the iframe target; DOM rects returned by that target |
-| **page viewport** | main page viewport | `webrain_interact click_coords`, `webrain_eval getBoundingClientRect` |
-| **document** | full-page scroll origin | `webrain_observe full_page:true` screenshots |
+| **page viewport** | main page viewport | `interact click_coords`, `webrain_eval getBoundingClientRect` |
+| **document** | full-page scroll origin | `observe full_page:true` screenshots |
 
 Rules that prevent the failure mode:
 
@@ -130,7 +130,7 @@ Rules that prevent the failure mode:
   widget (a live case changed `scrollY` 307 → 90 and the "dead" button was the
   password field).
 2. `getBoundingClientRect()` is **viewport-relative**; do not add `scrollY` when
-  passing it to `webrain_interact click_coords`.
+  passing it to `interact click_coords`.
 3. A `full_page:true` screenshot is **document-space**; subtract `scrollY` to
   compare it with viewport clicks.
 4. To click from the main page, add the **current** iframe rect origin:
@@ -143,7 +143,7 @@ Rules that prevent the failure mode:
 ## Fallbacks
 
 - If `/json/list` has no iframe target, the frame is **same-process**: use
-  `webrain_eval_in_frame` normally.
+  `eval_in_frame` normally.
 - If the iframe target exists but the DOM is empty, wait for its load
   (`document.readyState`) and retry once; then report a widget that cannot be
   driven.

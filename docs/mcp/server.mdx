@@ -1,9 +1,9 @@
 ---
-title: MCP Server
+title: "MCP Server Setup: stdio, HTTP & Client Config"
 description: Run webrain as a Model Context Protocol server — stdio or HTTP transport, JSON-RPC on stdout, and the exact configuration for any MCP client.
+sidebarTitle: "MCP Server"
+keywords: ["MCP server","Model Context Protocol server","webrain MCP","stdio MCP","HTTP MCP server"]
 ---
-
-# MCP Server
 
 webrain is a **Model Context Protocol (MCP) server**. Start it and any
 MCP-capable client (Claude, Claude Code, Cursor, GitHub Copilot, Codex, …)
@@ -76,17 +76,19 @@ Point `CDP_URL` at a running engine to reuse an already-open browser:
 
 ## Verify it's live
 
-Ask the LLM to call `webrain_guide` — it returns the browser / challenge /
+Ask the LLM to call `guide` — it returns the browser / challenge /
 extraction decision guide. Then try:
 
 > Scrape all product titles + prices from URL X
 
-The model calls `webrain_navigate` → `webrain_extract` (mode=autoschema) →
-`webrain_extract` (mode=schema).
+The model calls `navigate` → `extract` (mode=autoschema) →
+`extract` (mode=schema).
 
 ## Client guides
 
 - [Claude](/mcp/claude) · [Cursor](/mcp/cursor) · [GitHub Copilot](/mcp/copilot) ·
-  [DeepSeek Harness](/mcp/deepseek-harness) — installable `dsh-webrain` bundle
+  [Codex](/mcp/codex) — `config.toml` and `codex mcp add` ·
+  [DeepSeek Harness](/mcp/deepseek-harness) — installable `dsh-webrain` bundle ·
+  [LobeHub](/mcp/lobehub) — Desktop stdio and Cloud HTTPS connector
 - [Tools Reference](/reference/tools) — the 19 tools
 - [Agent Decision Guide](/guides/agent-decision-guide) — which tool for which task

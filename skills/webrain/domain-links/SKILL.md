@@ -15,18 +15,18 @@ boundary, not by link kind, so the recipe matters more than any single call.
 
 | Need | Call |
 |---|---|
-| Everything a **single page** exposes | `webrain_assets {max: 2000}` (or `webrain_observe {what:"assets"}`) — one JS pass: `links.internal`, `links.external`, `links.other_schemes`, `images` (incl. `background`), `videos`, `documents`, `network`, and `counts` |
+| Everything a **single page** exposes | `webrain_assets {max: 2000}` (or `observe {what:"assets"}`) — one JS pass: `links.internal`, `links.external`, `links.other_schemes`, `images` (incl. `background`), `videos`, `documents`, `network`, and `counts` |
 | Only one class | `webrain_assets {only:"links"\|"images"\|"videos"\|"documents"\|"network", max: 2000}` |
-| Every URL the page **requested** (XHR/fetch/API/CSS/media), one page | `webrain_network {op:"log", url, wait_ms}` then `op:"requests"`; add `type:"XHR"` / `filter` |
-| Every URL the page requested, **many pages** | `webrain_batch {op:"network", urls:[…], concurrency, max}` |
-| All link classes, **many pages** | `webrain_batch {op:"assets", urls:[…], concurrency, max}` |
-| Every URL the site **publishes** | `webrain_crawl {mode:"sitemap", url:"https://site"}` — pure HTTP, robots → sitemap index → leaves |
-| Crawl the **internal link graph** | `webrain_crawl {mode:"spider", seed_url, same_domain:true, max_depth, max_pages, concurrency}` |
+| Every URL the page **requested** (XHR/fetch/API/CSS/media), one page | `network {op:"log", url, wait_ms}` then `op:"requests"`; add `type:"XHR"` / `filter` |
+| Every URL the page requested, **many pages** | `batch {op:"network", urls:[…], concurrency, max}` |
+| All link classes, **many pages** | `batch {op:"assets", urls:[…], concurrency, max}` |
+| Every URL the site **publishes** | `crawl {mode:"sitemap", url:"https://site"}` — pure HTTP, robots → sitemap index → leaves |
+| Crawl the **internal link graph** | `crawl {mode:"spider", seed_url, same_domain:true, max_depth, max_pages, concurrency}` |
 | Same, static site, **no browser** | add `http_only:true, no_content:true` — pooled HTTP GET + `scraper`, no tab/JS |
 | Seed from the published inventory | add `seed_from_sitemap:true` (works with both spider paths; falls back to the seed URL) |
-| Custom one-off | `webrain_eval` (one page) or `webrain_batch {op:"eval"}` (many) |
+| Custom one-off | `webrain_eval` (one page) or `batch {op:"eval"}` (many) |
 
-`webrain_crawl mode=spider` returns one row per page: `{page:{url,title,content,error,…}, depth, links:[…]}`.
+`crawl mode=spider` returns one row per page: `{page:{url,title,content,error,…}, depth, links:[…]}`.
 
 ## Recipes
 
@@ -44,19 +44,19 @@ transfer size and duration. Background images are in `images` with
 `kind:"background"`.
 
 To collect the real network layer instead (API endpoints, lazy-loaded assets),
-use `webrain_network {op:"log", url, wait_ms:3000}` **on the same page**, then
+use `network {op:"log", url, wait_ms:3000}` **on the same page**, then
 `op:"requests"` (it returns status/type/bytes; `op:"request"` fetches one body).
 
 ### 2. Whole domain, sitemap exists (fastest, no browser)
 
 ```json
-{"name":"webrain_crawl","args":{"mode":"sitemap","url":"https://site"}}
+{"name":"crawl","args":{"mode":"sitemap","url":"https://site"}}
 ```
 
 Then, in batches:
 
 ```json
-{"name":"webrain_batch","args":{
+{"name":"batch","args":{
   "op":"assets","urls":["https://site/a","https://site/b"],
   "concurrency":6,"max":300}}
 ```
@@ -69,7 +69,7 @@ runs one tab per URL only for the pages you actually need.
 ### 3. Whole domain, no sitemap
 
 ```json
-{"name":"webrain_crawl","args":{
+{"name":"crawl","args":{
   "mode":"spider","seed_url":"https://site",
   "same_domain":true,"max_depth":3,"max_pages":500,
   "http_only":true,"no_content":true,"seed_from_sitemap":true,
@@ -88,7 +88,7 @@ same call with `http_only:false` (browser path) and a smaller
 
 ### 4. External links and mixed internal/external
 
-`webrain_crawl` follows only the seeds' domain by default
+`crawl` follows only the seeds' domain by default
 (`same_domain:true`). To collect **external** links too, use
 `webrain_assets` on the pages: `links.external` is returned explicitly, with
 `counts.external`. For a domain-scale external audit, run the sitemap + batch
@@ -99,14 +99,14 @@ same call with `http_only:false` (browser path) and a smaller
 `webrain_assets` covers: `<img>` (+lazy/srcset/picture), icons/og/twitter,
 CSS `background-image`, `<video>/<audio>`/posters/sources, known embeds, media
 links, file links, plus the `documents` and `network` groups. `webrain_get_images`
-is the images-only shortcut. For HLS/DASH or API media, `webrain_network` sees the
+is the images-only shortcut. For HLS/DASH or API media, `network` sees the
 URLs that were actually fetched even when they are not in the DOM.
 
 ### 6. Sitemap-only / link-health
 
-- `webrain_crawl {mode:"sitemap", url}` → all published URLs.
-- `webrain_crawl {mode:"validate", urls:[…]}` → alive/dead probe, no browser.
-- `webrain_crawl {mode:"scan", url, max_scrolls}` → infinite-scroll pages, when
+- `crawl {mode:"sitemap", url}` → all published URLs.
+- `crawl {mode:"validate", urls:[…]}` → alive/dead probe, no browser.
+- `crawl {mode:"scan", url, max_scrolls}` → infinite-scroll pages, when
   the links only appear after scrolling.
 
 ## Speed rules
@@ -117,7 +117,7 @@ URLs that were actually fetched even when they are not in the DOM.
    Switch to the browser only when the page is a JS app.
 3. **One JS pass for one page.** `webrain_assets` returns every class in one
    evaluate; do not call `eval` once per class.
-4. **Batch, don't loop.** `webrain_batch op=assets|network` with
+4. **Batch, don't loop.** `batch op=assets|network` with
    `concurrency` (4–8 typical) is for N pages; a per-URL loop re-attaches the
    browser for every page.
 5. **Cap deliberately.** `max` truncates arrays; `counts` stays true. For a
@@ -139,7 +139,7 @@ URLs that were actually fetched even when they are not in the DOM.
 - `network`/Resource Timing only sees what the page actually requested;
   DOM/CSS links that were never fetched appear in `assets` but not `network`.
   Conversely, `assets` cannot see API endpoints that only exist in a fetch
-  response — use `network`/`webrain_network` for those.
+  response — use `network`/`network` for those.
 - Sitemap/spider URLs are candidates, not proof of content: validate before
   counting a link as live (`mode:"validate"` or a small batch fetch).
 - Keep the two outputs separate when reporting: **internal**, **external**,

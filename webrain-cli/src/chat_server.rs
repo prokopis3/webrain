@@ -1656,9 +1656,12 @@ fn permission_card(id: &str, req: &Value, managed: bool) -> Value {
         "id": id,
         "kind": kind,
         "server": req["serverName"].as_str().unwrap_or_default(),
-        // `webrain-webrain_pdf` → `pdf`: the doubling is the MCP server key plus
-        // the tool name, and it means nothing to a reader.
-        "tool": tool.strip_prefix("webrain-webrain_").unwrap_or(tool),
+        // `webrain-pdf` (bare tool name) or the legacy `webrain-webrain_pdf` →
+        // `pdf`: the server key is noise in a row that is already webrain's.
+        "tool": tool
+            .strip_prefix("webrain-webrain_")
+            .or_else(|| tool.strip_prefix("webrain-"))
+            .unwrap_or(tool),
         "title": req["toolTitle"].as_str().unwrap_or(tool),
         "args": req["args"].clone(),
         "read_only": req["readOnly"].as_bool().unwrap_or(false),
@@ -6224,6 +6227,13 @@ mod tests {
         assert_eq!(card["kind"], "tool");
         assert_eq!(card["tool"], "navigate");
         assert_eq!(card["args"]["url"], "https://example.com");
+        // The advertised tool name is bare, so the wire name is `webrain-<tool>`.
+        let bare = json!({
+            "kind": "tool",
+            "serverName": "webrain",
+            "toolName": "webrain-navigate",
+        });
+        assert_eq!(permission_card("p3b", &bare, false)["tool"], "navigate");
         // No name at all must not produce a card claiming to be something.
         assert_eq!(permission_card("p4", &json!({}), false)["tool"], "tool");
     }

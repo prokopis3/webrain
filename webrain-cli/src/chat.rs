@@ -17,6 +17,7 @@ use webrain_core::byok::{ChatFlags, ChatProvider, chat_env_keys, resolve_from};
 /// `Clone` is what lets `--serve` rebuild a session when the page switches
 /// provider: the new session must be configured exactly like the first one.
 #[derive(Debug, Default, Clone)]
+#[cfg_attr(not(feature = "chat"), allow(dead_code))]
 pub struct Args {
     pub prompt: Option<String>,
     pub provider: Option<String>,

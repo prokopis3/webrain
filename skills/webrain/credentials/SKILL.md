@@ -35,7 +35,7 @@ User sets the secret in the terminal (never in chat):
 $env:WEBRAIN_USER = "..."                        # typed by user
 $env:WEBRAIN_PASS = Read-Host "password"         # typed by user
 ```
-Then `webrain login <service> <profile>` (or `webrain_session(op=login)`) reads
+Then `webrain login <service> <profile>` (or `session(op=login)`) reads
 them by name — never inline the values, never echo them.
 
 ### Channel C — local vault (fully automatic, preferred for repeat logins)
@@ -43,8 +43,8 @@ One-time enroll, then the LLM logs in with zero user typing:
 ```bash
 webrain vault set <service> <profile> --username <user>   # hidden prompt, once
 ```
-- `webrain_session(op="profiles")` → returns ids/usernames only — never secrets.
-- `webrain_session(op="login", service=…, profile=…, url=…)`
+- `session(op="profiles")` → returns ids/usernames only — never secrets.
+- `session(op="login", service=…, profile=…, url=…)`
   → the server decrypts in-process and fills the browser via CDP (selector overrides
   optional); the reply is status-only. The value never leaves the server process.
 - Storage: `~/.config/webrain/vault.json` (AES-256-GCM) + `vault.key` (0600).

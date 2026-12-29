@@ -1,0 +1,33 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.prokopis3/webrain",
+  "title": "WebRain",
+  "description": "Real-browser automation, crawling, structured extraction and Cloudflare/CAPTCHA handling.",
+  "version": "0.25.0",
+  "websiteUrl": "https://webrain.sh",
+  "repository": {
+    "url": "https://github.com/prokopis3/webrain",
+    "source": "github",
+    "id": "1323244403"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@ixnk/webrain",
+      "version": "0.25.0",
+      "runtimeHint": "npx",
+      "transport": { "type": "stdio" },
+      "packageArguments": [
+        { "type": "positional", "value": "mcp" }
+      ],
+      "environmentVariables": [
+        {
+          "name": "WEBRAIN_STEALTH_NOISE",
+          "description": "Stealth noise level; 0 disables the added noise.",
+          "default": "0",
+          "isRequired": false
+        }
+      ]
+    }
+  ]
+}

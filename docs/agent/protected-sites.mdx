@@ -1,9 +1,8 @@
 ---
 title: Protected Websites
-description: How webrain handles Cloudflare, Turnstile, CAPTCHA, and authenticated sites — persistent profile + real Chrome + session, native login, and verification rules (no Python sidecar).
+description: "How webrain handles Cloudflare, Turnstile, CAPTCHA and authenticated sites — real Chrome, persistent profile, session, native login (no Python sidecar)."
+keywords: ["Cloudflare challenge handling","Turnstile automation","persistent browser profiles","authenticated web scraping","real Chrome MCP"]
 ---
-
-# Protected Websites
 
 A protected website is a page state, not a dead end. Webrain's model for gated
 or authenticated sites is:
@@ -20,9 +19,10 @@ persistent profile → real Chrome → persistent session → navigate
 2. **Read `challenge` on every navigate** (`null` | `cloudflare_challenge` |
    `blocked` | `captcha`). A challenge page is not successful navigation — never
    extract it as target content.
-3. **Use the native path first**: `webrain_session(op=login, service, profile, url)`
-   (vault + TOTP) or `webrain launch` + `webrain login`. It auto-waits challenges
-   and claims Turnstile/reCAPTCHA/hCaptcha widgets; a 2FA/approval gate returns
+3. **Use the native path first**: `session(op=login, service, profile, url)`
+   (vault + TOTP) or `webrain launch` + `webrain login`. It best-effort waits out a
+   Cloudflare interstitial and makes one native claim attempt on a
+   Turnstile/reCAPTCHA/hCaptcha widget; a 2FA/approval gate returns
    `waiting_for_human:true` and the human acts in the headed browser.
 4. **Re-attach, don't restart**: an already-authenticated Chrome is reused by
    pointing `CDP_URL` at its port.

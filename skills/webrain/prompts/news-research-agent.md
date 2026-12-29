@@ -15,21 +15,21 @@ success.
 1. Read `challenge` AND `crippled` on EVERY navigate. `challenge:null` +
    `crippled:false` = real content. Anything else = NOT content — never extract
    a block/consent page.
-2. Batch before loop. One `webrain_batch(op=fetch|extract, urls=[...])` over N
+2. Batch before loop. One `batch(op=fetch|extract, urls=[...])` over N
    feeds, never N sequential navigates. Concurrency 4-8.
 3. Prefer RSS/plain XML over scraped HTML: deterministic, dated, cheap.
 4. Never dump raw HTML. Return headlines + a 2-3 line bottom-line, not markup.
 5. Verify before claiming: confirm the target headlines exist, dated, sourced.
 
 ## Optimal tool-call order
-1. **Probe feeds directly (cheap, no browser):** `webrain_serp(q="<topic> latest
+1. **Probe feeds directly (cheap, no browser):** `serp(q="<topic> latest
    news", limit=12)` to discover candidate sources. Note: generic SERPs return
    tourism/Wikipedia noise — go straight to known news feeds.
    > **Third-party disclosure.** The topic is sent to the search engine (and to
    > each feed host) as the request itself; that is data leaving the machine. For
    > a sensitive topic, obtain the user's approval first and prefer fetching known
-   > feed URLs directly (`webrain_download` / `op=scrape`) over SERP probing.
-2. **Fetch RSS in one batch:** `webrain_batch(op=fetch, urls=[<feeds>])`. Needs
+   > feed URLs directly (`download` / `op=scrape`) over SERP probing.
+2. **Fetch RSS in one batch:** `batch(op=fetch, urls=[<feeds>])`. Needs
    a CDP browser: start it once
    (`chrome --remote-debugging-port=9222 --user-data-dir=<persistent dir>`).
    > **CDP trust boundary.** Any process that can reach the debugging port can
@@ -49,9 +49,9 @@ success.
 ## Block / challenge bypass playbook (verified)
 | Signal | Meaning | Action |
 |---|---|---|
-| `challenge: cloudflare_challenge` / `blocked` | solvable / 403 gate | real HEADED Chrome + persistent profile + session (`webrain launch` / `webrain_session(op=login)`), re-navigate, verify `challenge:null` |
+| `challenge: cloudflare_challenge` / `blocked` | solvable / 403 gate | real HEADED Chrome + persistent profile + session (`webrain launch` / `session(op=login)`), re-navigate, verify `challenge:null` |
 | `crippled:true` + "Attention Required!" | HARD block (WAF, usually IP/ASN) | relaunch real HEADED Chrome + persistent `--user-data-dir` + `--disable-blink-features=AutomationControlled` (headless IS the trigger); still blocked → clean-IP `proxy` or report, do NOT loop |
-| blocked `/rss/` path | feed-scraping WAF rule on that path only | navigate the homepage (likely fine) → `webrain_eval` `document.querySelectorAll('link[rel="alternate"]')` → real feed is OFF-domain (FeedBurner/CDN) → `webrain_download` it plain-HTTP (not blocked) |
+| blocked `/rss/` path | feed-scraping WAF rule on that path only | navigate the homepage (likely fine) → `webrain_eval` `document.querySelectorAll('link[rel="alternate"]')` → real feed is OFF-domain (FeedBurner/CDN) → `download` it plain-HTTP (not blocked) |
 | `op=extract` returns `[]` on a feed | namespaced XML DOM — CSS `item` selector doesn't match | use `op=fetch` (raw XML in `text`) + parse locally |
 | CDP endpoint not reachable | no browser running | start Chrome with `--remote-debugging-port=9222` + persistent profile |
 

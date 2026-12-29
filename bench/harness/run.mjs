@@ -293,7 +293,7 @@ async function runAgent({ task, arm, armState, workspace }) {
         ? armState.tools
         : [{ type: 'function', function: {
             name: 'run_shell',
-            description: 'Run a PowerShell command in the task workspace. Use the webrain CLI, e.g. webrain tool webrain_scrape \'{"url":"..."}\'.',
+            description: 'Run a PowerShell command in the task workspace. Use the webrain CLI, e.g. webrain tool scrape \'{"url":"..."}\'.',
             parameters: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] },
           } }];
       const out = await deepseek(messages, tools);

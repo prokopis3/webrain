@@ -15,11 +15,11 @@ it is **bytes in the tool result**: a 660 KB PNG page becomes ~10 MB of base64 a
 
 | Ask | Do this |
 |---|---|
-| "summarise this page / article / thread" | `webrain_extract` or `observe{what:"fit"}`. Text is ~2 KB; tiles are ~10 MB. |
+| "summarise this page / article / thread" | `extract` or `observe{what:"fit"}`. Text is ~2 KB; tiles are ~10 MB. |
 | "what does the chart / table / figure show" | tiles |
 | "the extract is empty / garbled / interleaved" | tiles (image-only page, or two columns spliced) |
-| CAPTCHA / grid geometry | `webrain_vision{op:"ask", tiles:[...]}` (rects, not files) |
-| PDF page | `webrain_pdf{op:"render", dir:…}` — PNG paths, no base64. See the pdf-extraction skill. Text first: a 9-page paper is 48 KB of markdown in ~5 s, while vision costs ~16 s **per page** and returns ~half the text. Tiles earn their keep only on the pages the text layer returns empty (measured: page 7 gave 0 chars, vision read 2133). For a paper whose figures are embedded rasters, `op:"images", dir:…` at native size beats any page render. |
+| CAPTCHA / grid geometry | `vision{op:"ask", tiles:[...]}` (rects, not files) |
+| PDF page | `pdf{op:"render", dir:…}` — PNG paths, no base64. See the pdf-extraction skill. Text first: a 9-page paper is 48 KB of markdown in ~5 s, while vision costs ~16 s **per page** and returns ~half the text. Tiles earn their keep only on the pages the text layer returns empty (measured: page 7 gave 0 chars, vision read 2133). For a paper whose figures are embedded rasters, `op:"images", dir:…` at native size beats any page render. |
 
 `news.ycombinator.com` and `arxiv.org/abs/...` are **text** pages. Tiling them wastes
 a VLM pass to re-read text that `observe{what:"fit"}` already returns.
@@ -27,15 +27,15 @@ a VLM pass to re-read text that `observe{what:"fit"}` already returns.
 ## The recipe
 
 ```
-1. webrain_navigate {url}
+1. navigate {url}
    -> check `challenge` is null first; a block page is not content.
 
-2. webrain_observe {what:"pixel", tile_width:900, tile_height:1200,
+2. observe {what:"pixel", tile_width:900, tile_height:1200,
                     max_tiles:8, tiles_dir:"output/tiles/<name>",
                     format:"webp"}
    -> {count, tiles:[{index,x,y,width,height,path}]}   # NO base64 in the reply
 
-3. webrain_vision {op:"ask", images:["output/tiles/<name>/tile_000.png", ...],
+3. vision {op:"ask", images:["output/tiles/<name>/tile_000.png", ...],
                    prompt:"..."}
    -> {answer}                                        # one llama call, all tiles
 ```
@@ -54,7 +54,7 @@ the element that holds the answer and the model parses only that.
   800x800 cut table columns and chart axes in half.
 - `max_tiles` caps the run. 900x1200 covers ~2400 px of page per 2 tiles; a long
   article needs 4-6, a dashboard 2-3.
-- Need the geometry before deciding? One `webrain_observe{what:"page_info"}` gives
+- Need the geometry before deciding? One `observe{what:"page_info"}` gives
   scroll/viewport size — do not `eval` for it.
 
 ## Prompt shape
@@ -67,7 +67,7 @@ the element that holds the answer and the model parses only that.
 ## Traps
 
 - **`op:"ask"` reads files too.** `images:[paths]` is resolved from disk before any
-  browser branch, so a PDF or a saved tile needs no tab: `webrain_pdf{op:"render",
+  browser branch, so a PDF or a saved tile needs no tab: `pdf{op:"render",
   dir:"out/pg"}` → `{op:"ask", images:["out/pg/p003.png"]}`. Navigating to a
   `file://` PNG is the old workaround and is no longer needed. Point at the PDF itself
   only never — the viewer's pixels are what fooled the model into inventing a

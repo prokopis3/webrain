@@ -5,7 +5,7 @@ same model:
 
 - **a — 19 MCP tools**: the classic `webrain mcp` surface (`tools/list` schemas
   passed to the model).
-- **b — `webrain_exec`**: `WEBRAIN_MCP_MODE=exec`, one schema whose steps run
+- **b — `exec`**: `WEBRAIN_MCP_MODE=exec`, one schema whose steps run
   normal webrain tool calls on one routed session.
 - **c — CLI + `webrain-harness` skill**: one `run_shell` tool, the bundled skill
   in the system prompt, and `webrain` CLI commands.
@@ -59,14 +59,14 @@ stops both MCP servers itself and never writes the API key to disk.
 | Arm | Solved | Mean total tokens | Mean tool calls | Mean wall |
 |---|---:|---:|---:|---:|
 | a — 19 MCP tools | 60/60 | 40 502 | 1.9 | 4.4 s |
-| b — `webrain_exec` | 60/60¹ | 2 625 | 1.5 | 3.4 s |
+| b — `exec` | 60/60¹ | 2 625 | 1.5 | 3.4 s |
 | c — CLI + skill | 60/60 | 6 750 | 1.7 | 6.5 s |
 
 ¹ The original arm-B run was 59/60: one DeepSeek `fetch failed` before a final
 answer, not a task failure. Raising the benchmark's transport retries from 3 to
 5 (`BENCH_ATTEMPTS`) and rerunning the unchanged arm gave **60/60**, including
 the previously failed `paged-three` rep 2 (`docs/benchmarks/harness-local-3rep-arm-b.json`).
-The first run before the `webrain_exec` schema listed its ops had the model
+The first run before the `exec` schema listed its ops had the model
 guessing `extract` without a mode and looping; that schema guidance was the only
 product change between runs.
 

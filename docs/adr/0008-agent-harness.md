@@ -1,18 +1,27 @@
 # ADR-008: an agent-harness path for the 19-tool surface
 
-- **Status:** Accepted (2026-12-16). Steps 1–4 are implemented on draft PR #191
-  (not merged); step 5 is deferred; step 6's local benchmark is recorded in
-  `docs/benchmarks/` (see [Step 6 local run](#step-6-local-run-2026-12-16)).
-- **Revision:** 2026-12-16 — accepted and implementation started (steps 1–4);
-  local step-6 benchmark run recorded; 2026-12-11 — the four open questions are
-  resolved in [Resolved questions](#resolved-questions-2026-12-11); step 5 is
-  deferred.
+- **Status:** Accepted (2026-12-16). PR #191 is open (not merged): steps 1–4 are
+  implemented; step 6's local benchmark is recorded in `docs/benchmarks/` (see
+  [Step 6 local run](#step-6-local-run-2026-12-16)); step 5 is deferred. Step 1's
+  prompt drift was fixed upstream by main's bare-name surface (#199), so this PR
+  no longer edits `chat_session.rs`.
+- **Revision:** 2026-12-29 — merged main's bare-name MCP surface into the PR;
+  `exec`/`cdp` now advertise bare names and keep `webrain_*` as legacy aliases;
+  dropped the obsolete chat prompt patch; benchmark re-checked in the docs;
+  2026-12-16 — accepted and implementation started (steps 1–4); local step-6
+  benchmark run recorded; 2026-12-11 — the four open questions are resolved in
+  [Resolved questions](#resolved-questions-2026-12-11); step 5 is deferred.
 - **Project:** webrain
 - **Date:** 2026-12-11
 - **Related:** ADR-002 (intent tool surface and central dispatch), ADR-003
   (Copilot SDK + BYOK chat), `webrain-mcp/src/tools.rs` (`list_tools`,
   `map_surface`, `call_tool`), `webrain-cli/src/chat_session.rs` (`system_prompt`,
   tool allowlist), `skills/webrain/SKILL.md`
+
+> **Naming note (2026-12-29):** this ADR uses the historical `webrain_*` tool
+> names (`webrain_exec`, `webrain_cdp`, `webrain_navigate`, …). The current server
+> advertises bare names (`exec`, `cdp`, `navigate`, …) and accepts `webrain_*`
+> as legacy aliases; operator docs and the skill use the bare spelling.
 
 ## Context
 

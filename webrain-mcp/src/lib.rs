@@ -33,8 +33,9 @@ pub fn tool_names() -> Vec<String> {
 /// The MCP dispatcher, for a caller that is not a transport: `webrain tool`
 /// reuses it so the CLI surface cannot drift from the MCP one.
 pub use tools::{
-    browserless_tool, call_tool, crawl_without_browser, fetch_http_from_args, serp_from_args,
-    watch_from_args,
+    batch_http_from_args, browserless_tool, call_tool, crawl_without_browser, fetch_http_from_args,
+    is_known_tool, missing_required, normalize_name, search_from_args, serp_from_args,
+    tool_examples, tool_help, watch_from_args,
 };
 
 /// `(name, hint)` per tool, for a menu that has to fit on one row. The hint is
@@ -69,6 +70,11 @@ use std::sync::Arc;
 use webrain_core::backends::cdp::CdpBackend;
 use webrain_core::browser::BrowserBackend;
 
+/// Serialize SERP browser launch across HTTP sessions in this process: two
+/// agents cold-starting at once must attach the second connection to the first
+/// Chrome instead of racing two launches onto the same profile/port.
+static SERP_LAUNCH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Compact error envelope for no-browser tool short-circuits.
 /// Current-origin localStorage dump (agent-browser --state borrow).
 const SAVE_LS_JS: &str = r#"(() => { const o = {}; for (let i=0;i<localStorage.length;i++){ const k=localStorage.key(i); o[k]=localStorage.getItem(k); } return o; })()"#;
@@ -88,6 +94,18 @@ fn tool_error(id: Option<Value>, msg: &str) -> Value {
         "jsonrpc": "2.0",
         "id": id,
         "result": {"content": [{"type": "text", "text": text}], "isError": true}
+    })
+}
+
+fn tool_result(id: Option<Value>, result: Value) -> Value {
+    let is_err = result.get("status").and_then(|v| v.as_str()) == Some("error");
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "result": {
+            "content": [{"type": "text", "text": serde_json::to_string(&result).unwrap_or_else(|_| "{}".into())}],
+            "isError": is_err
+        }
     })
 }
 
@@ -145,7 +163,8 @@ const STATEFUL_TOOLS: &[&str] = &[
 fn is_stateful(tool: &str) -> bool {
     // The family check is the fail-closed half: a session executor added to
     // `family_of` is guarded the day it ships, even if nobody spells it here.
-    STATEFUL_TOOLS.contains(&tool) || tools::family_of(tool) == Some("session")
+    let tool = tools::normalize_name(tool);
+    STATEFUL_TOOLS.contains(&tool.as_str()) || tools::family_of(&tool) == Some("session")
 }
 
 /// Length-independent byte comparison. A plain `==` on a secret short-circuits at
@@ -308,8 +327,14 @@ async fn handle_tools_call(
     let id = msg.get("id").cloned();
     let params = msg.get("params").cloned().unwrap_or_default();
     // Kept separately: the guard below must see the umbrella the caller
-    // spelled (`webrain_session`), not only what it folded into.
+    // spelled (`session`), not only what it folded into.
+    //
+    // `list_tools()` advertises bare names (`navigate`, `batch`, …); the
+    // internal executors spell them `webrain_navigate`. Normalise once so every
+    // check below sees one spelling, and the old prefixed name still works.
     let requested = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
+    let requested = tools::normalize_name(requested);
+    let requested = requested.as_str();
     let mut arguments = params.get("arguments").cloned().unwrap_or(json!({}));
     // Fold the consolidated intent-based surface (webrain_observe{what},
     // webrain_interact{action}, webrain_session{op}, …) into the legacy
@@ -524,46 +549,16 @@ async fn handle_tools_call(
     }
     // ponytail: webrain_search uses ureq (no browser), so skip CDP connect too.
     if tool_name == "webrain_search" {
-        let q = arguments.get("q").and_then(|v| v.as_str()).unwrap_or("");
-        if q.is_empty() {
-            return json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":r#"{"status":"error","message":"q required"}"#}],"isError":true}});
+        let result = crate::tools::search_from_args(&arguments).await;
+        return tool_result(id, result);
+    }
+    // `webrain_batch` op=scrape|read is pure HTTP and has no need for a CDP
+    // connection; serve it before the browser attach. Browser ops still fall
+    // through to the normal attached-batch path below.
+    if tool_name == "webrain_batch" {
+        if let Some(result) = crate::tools::batch_http_from_args(&arguments).await {
+            return tool_result(id, result);
         }
-        let engine = arguments
-            .get("engine")
-            .and_then(|v| v.as_str())
-            .unwrap_or("duckduckgo");
-        // Percent-encode the query — space→+ lets &/#/% inject params or
-        // truncate the query ("C++" became ambiguous "C+++").
-        let encoded: String = url::form_urlencoded::byte_serialize(q.as_bytes()).collect();
-        let url = match engine {
-            "bing" => format!("https://www.bing.com/search?q={encoded}"),
-            "brave" => format!("https://search.brave.com/search?q={encoded}"),
-            "google" => format!("https://www.google.com/search?q={encoded}"),
-            _ => format!("https://html.duckduckgo.com/html/?q={encoded}"),
-        };
-        let engine = engine.to_string();
-        // Explicit `proxy` wins and never rotates; otherwise the
-        // WEBRAIN_PROXIES pool -- the same rule serp follows. A launched
-        // browser's exit is separate: that one is baked into
-        // `--proxy-server` at launch and covers every browser-path tool.
-        let proxy = arguments
-            .get("proxy")
-            .and_then(|v| v.as_str())
-            .map(String::from)
-            .or_else(webrain_core::proxy::next_proxy);
-        let result = tokio::task::spawn_blocking(move || {
-                    match webrain_core::engines::http_fetch_proxied(&url, proxy.as_deref()) {
-                        Ok(v) => {
-                            json!({"status":"ok","engine":engine,"url":url,"text":v.get("text").cloned().unwrap_or_default()})
-                        }
-                        Err(e) => json!({"status":"error","message":e.to_string()}),
-                    }
-                })
-                .await
-                .unwrap_or_else(|e| {
-                    json!({"status":"error","message":format!("search task failed: {e}")})
-                });
-        return json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":serde_json::to_string(&result).unwrap_or_default()}],"isError":result.get("status").and_then(|v|v.as_str())==Some("error")}});
     }
     // ponytail: serp HTTP engines (duckduckgo/bing/auto) use ureq — no
     // browser, so skip CDP connect too. `google`/`brave` are JS-gated →
@@ -576,7 +571,9 @@ async fn handle_tools_call(
         let engine = arguments
             .get("engine")
             .and_then(|v| v.as_str())
-            .unwrap_or("duckduckgo");
+            .unwrap_or("duckduckgo")
+            .trim()
+            .to_ascii_lowercase();
         // Only google|brave REQUIRE a browser (JS-gated → they parse to
         // zero without one). bing CAN drive one for deeper paging, but the
         // browserless path is the DEFAULT: measured 2026-10-10, `limit=50`
@@ -592,20 +589,23 @@ async fn handle_tools_call(
         // keyed API needs no CDP engine).
         // `engines: [...]` (the parallel set) needs the same launch decision:
         // google in the list is as browser-bound as `engine: "google"`.
-        let set_engines: Vec<String> = arguments
+        let raw_set_engines: Vec<String> = arguments
             .get("engines")
             .and_then(|v| v.as_array())
             .map(|a| {
                 a.iter()
                     .filter_map(|x| x.as_str().map(|s| s.trim().to_ascii_lowercase()))
-                    .collect()
+                    .collect::<Vec<String>>()
             })
             .unwrap_or_default();
-        let needs_browser = engine == "google"
-            || (engine == "brave" && !webrain_core::serp::brave_api_ready())
-            || (engine == "bing" && wants_browser)
-            || set_engines.iter().any(|e| e == "google")
-            || (set_engines.iter().any(|e| e == "brave") && !webrain_core::serp::brave_api_ready());
+        let set_engines = webrain_core::serp::normalize_engine_set(&raw_set_engines);
+        let set_empty = set_engines.is_empty();
+        let needs_browser = (set_empty
+            && (engine == "google"
+                || engine == "all"
+                || (engine == "brave" && !webrain_core::serp::brave_api_ready())
+                || (engine == "bing" && wants_browser)))
+            || webrain_core::serp::engine_set_needs_browser(&set_engines);
         if !needs_browser {
             // `auto` also runs HTTP-only, but when a backend is already
             // attached it joins google/brave into the merge (the core's
@@ -625,7 +625,7 @@ async fn handle_tools_call(
             // browser retry below never fired). Force `fallback: false` for THIS
             // attempt only; the browser retry re-reads the caller's own arguments.
             let mut first_args = arguments.clone();
-            if matches!(engine, "yandex" | "baidu") {
+            if matches!(engine.as_str(), "yandex" | "baidu") {
                 if let Some(o) = first_args.as_object_mut() {
                     o.insert("fallback".into(), serde_json::json!(false));
                 }
@@ -662,7 +662,9 @@ async fn handle_tools_call(
                             .any(|s| s.starts_with("yandex") || s.starts_with("baidu"))
                     })
                     .unwrap_or(false);
-            if !((matches!(engine, "yandex" | "baidu") && (is_err || empty)) || walled_in_set) {
+            if !((matches!(engine.as_str(), "yandex" | "baidu") && (is_err || empty))
+                || walled_in_set)
+            {
                 return json!({
                     "jsonrpc": "2.0", "id": id,
                     "result": {
@@ -682,7 +684,11 @@ async fn handle_tools_call(
         // finished. Attach-only, like the CLI: with a browser already up brave
         // renders; with none, the HTTP fallback chain answers instead of
         // leaving a browser behind.
-        if backend.is_none() && engine == "brave" && !webrain_core::serp::brave_api_ready() {
+        if backend.is_none()
+            && set_empty
+            && engine == "brave"
+            && !webrain_core::serp::brave_api_ready()
+        {
             let result = crate::tools::serp_from_args(&arguments, None).await;
             let is_err = result.get("status").and_then(|v| v.as_str()) == Some("error");
             return json!({
@@ -701,38 +707,65 @@ async fn handle_tools_call(
         // attach to CDP_URL/9222 if one is up, else guest-launch Chrome
         // (warm session kept alive between calls).
         if backend.is_none() {
-            let res = if let Some(url) = cdp_url {
-                CdpBackend::connect_with_url(url).await
-            } else {
-                CdpBackend::connect_default().await
-            };
+            let _launch_guard = SERP_LAUNCH_LOCK.lock().await;
+            let env_url = std::env::var("CDP_URL")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            let target_url = cdp_url
+                .map(str::to_string)
+                .or_else(|| env_url.clone())
+                .unwrap_or_else(|| "http://127.0.0.1:9222".to_string());
+            let res = CdpBackend::connect_with_url(&target_url).await;
             match res {
                 Ok(b) => *backend = Some(b),
-                Err(_) => {
+                Err(connect_err) => {
                     // Guest-launch on the port the CALLER's endpoint is on.
                     // Hardcoding 9222 made every routed session that points
                     // anywhere else die with "port 9222 already has a CDP
                     // endpoint" — a Chrome the caller never asked for,
                     // squatting a port they never named.
-                    let port = match cdp_url.map(parse_loopback_port) {
-                        Some(Some(p)) => p,
-                        Some(None) => {
+                    let explicit = cdp_url.is_some() || env_url.is_some();
+                    let port = match parse_loopback_port(&target_url) {
+                        Some(p) => p,
+                        None => {
                             return tool_error(
                                 id,
                                 &format!(
-                                    "cannot connect to {}; not guest-launching for a non-loopback endpoint",
-                                    cdp_url.unwrap_or_default()
+                                    "cannot connect to {target_url}; not auto-launching Chrome for a non-loopback endpoint"
                                 ),
                             );
                         }
-                        None => 9222,
                     };
-                    let base = match engine {
-                        "google" => "google",
-                        "bing" => "bing",
-                        "yandex" => "yandex",
-                        "baidu" => "baidu",
-                        _ => "brave",
+                    let port = if !explicit
+                        && port == 9222
+                        && std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
+                    {
+                        webrain_core::launch::pick_free_port(9230)
+                    } else {
+                        port
+                    };
+                    if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
+                        return tool_error(
+                            id,
+                            &format!(
+                                "cannot connect to {target_url}: {connect_err}; port {port} is already in use"
+                            ),
+                        );
+                    }
+                    let base = if engine == "google"
+                        || engine == "all"
+                        || set_engines.iter().any(|e| e == "google")
+                    {
+                        "google"
+                    } else if engine == "bing" {
+                        "bing"
+                    } else if engine == "yandex" {
+                        "yandex"
+                    } else if engine == "baidu" {
+                        "baidu"
+                    } else {
+                        "brave"
                     };
                     // Chrome hands a second launch off to whichever
                     // instance already owns the user-data-dir and exits 0,
@@ -749,7 +782,7 @@ async fn handle_tools_call(
                         .get("proxy")
                         .and_then(|v| v.as_str())
                         .map(String::from);
-                    match webrain_core::launch::launch_chrome_guest(
+                    match webrain_core::launch::launch_chrome(
                         "serp",
                         &prof,
                         port,
@@ -771,9 +804,7 @@ async fn handle_tools_call(
                                 Err(e) => {
                                     return tool_error(
                                         id,
-                                        &format!(
-                                            "guest-launched browser at {url} but attach failed: {e}"
-                                        ),
+                                        &format!("launched Chrome at {url} but attach failed: {e}"),
                                     );
                                 }
                             }
@@ -784,7 +815,7 @@ async fn handle_tools_call(
                         // hard-error (serp_from_args with None is never
                         // reached from the needs_browser branch otherwise).
                         // google/brave NEED a browser, so they error out.
-                        Err(e) if matches!(engine, "bing" | "yandex" | "baidu") => {
+                        Err(e) if matches!(engine.as_str(), "bing" | "yandex" | "baidu") => {
                             tracing::debug!(
                                 "no Chrome for bing browser path ({e}); running pure HTTP"
                             );
@@ -803,7 +834,7 @@ async fn handle_tools_call(
                             return tool_error(
                                 id,
                                 &format!(
-                                    "cannot connect to a browser and guest-launch failed: {e}. Set CDP_URL or start Chrome with --remote-debugging-port=9222."
+                                    "cannot connect to a browser and Chrome launch failed: {e}. Set CDP_URL or start Chrome with --remote-debugging-port=9222."
                                 ),
                             );
                         }
@@ -1343,10 +1374,7 @@ async fn handle_tools_call(
 /// serp guest-launch must then not fire at all rather than start a Chrome the
 /// caller's endpoint will never use.
 fn parse_loopback_port(u: &str) -> Option<u16> {
-    if !(u.contains("127.0.0.1:") || u.contains("localhost:")) {
-        return None;
-    }
-    u.rsplit(':').next()?.trim_end_matches('/').parse().ok()
+    webrain_core::launch::loopback_cdp_port(u)
 }
 
 #[test]
@@ -1420,6 +1448,8 @@ fn vault_cdp_target(arguments: &Value, port: u16) -> String {
 /// "Unknown tool" while the MCP transport had a full executor. Returns the tool
 /// result, never a JSON-RPC envelope.
 pub async fn state_tool(tool_name: &str, arguments: &Value) -> Value {
+    let tool_name = tools::normalize_name(tool_name);
+    let tool_name = tool_name.as_str();
     let service = arguments
         .get("service")
         .and_then(|v| v.as_str())
@@ -2310,24 +2340,28 @@ async fn handle_http_conn(
             let id = msg.get("id").cloned();
             let t0 = std::time::Instant::now();
             let (tool_name, args) = if method == "tools/call" {
-                let mut name = msg
+                let name = msg
                     .pointer("/params/name")
                     .and_then(|v| v.as_str())
                     .unwrap_or("");
+                // The advertised name is bare (`navigate`); the executors are
+                // spelled `webrain_navigate`. Normalise so the fold table and
+                // the session-mgmt match below see one spelling.
+                let mut name = tools::normalize_name(name);
                 let mut a = msg
                     .pointer("/params/arguments")
                     .cloned()
                     .unwrap_or(Value::Null);
                 // Fold the consolidated surface so session-mgmt detection below
-                // (webrain_session{op:open_session} → webrain_open_session, …)
+                // (session{op:open_session} → webrain_open_session, …)
                 // and the fall-through to handle_rpc both see the executor name.
-                if let Some((n, fa)) = tools::map_surface(name, &a) {
-                    name = n;
+                if let Some((n, fa)) = tools::map_surface(&name, &a) {
+                    name = n.to_string();
                     a = fa;
                 }
                 (name, a)
             } else {
-                ("", Value::Null)
+                (String::new(), Value::Null)
             };
 
             // Tool-level session routing: an optional `session_id` in the call's
@@ -2337,7 +2371,7 @@ async fn handle_http_conn(
             // header session's default (Chrome). Management tools operate on
             // HttpState directly and stay on the header session.
             let is_session_mgmt = matches!(
-                tool_name,
+                tool_name.as_str(),
                 "webrain_open_session" | "webrain_close_session" | "webrain_list_sessions"
             );
             let route_key = if is_initialize {
@@ -2388,7 +2422,7 @@ async fn handle_http_conn(
             let mut backend = session.backend.lock().await;
 
             let resp = match method {
-                "tools/call" => match tool_name {
+                "tools/call" => match tool_name.as_str() {
                     // Shared-instance guard, repeated here deliberately. These three
                     // are answered in THIS layer and never reach handle_rpc, so the
                     // guard there does not cover them: `webrain_session(op=list)`

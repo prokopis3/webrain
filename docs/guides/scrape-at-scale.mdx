@@ -1,15 +1,14 @@
 ---
 title: Scraping at Scale
-description: Batch, spider, and sitemap crawling with checkpoint/resume.
+description: "Batch extraction, spider and sitemap crawling with checkpoint/resume, concurrency tuning, retries and if_changed monitors for large scraping jobs."
+keywords: ["batch scraping","site crawling","sitemap crawl","scrape at scale","checkpoint resume"]
 ---
-
-# Scraping at Scale
 
 When one page isn't enough — pages 1..N, whole sites, media-heavy catalogs.
 
 ## Batch — pages 1..N / many URLs
 
-`webrain_batch` runs one schema over many URLs using concurrent tabs
+`batch` runs one schema over many URLs using concurrent tabs
 (crawl4ai `arun_many` + MemoryAdaptiveDispatcher style):
 
 ```json
@@ -36,8 +35,10 @@ per-proxy isolation in one call, no subagents. Optional `output` persists the
 full payload to disk (survives temp-file GC between turns).
 
 <Note>
-  `webrain_batch` requires a browser backend — if no browser is running it
-  errors fast (5s timeout).
+  `batch` browser operations (for example `extract`, `interact`, `screenshot`)
+  require a browser backend — if none is running they error fast (5s timeout).
+  `op=read` and `op=scrape` are browserless HTTP and need no CDP engine; see
+  [Browserless Scraping](/guides/browserless-scraping).
 </Note>
 
 ### Read the report, not the request
@@ -86,22 +87,21 @@ page work was ~1.8 s/URL. So before blaming `concurrency` or the site, compare
   full timeout either way.
 
 <Warning>
-  **The ephemeral ("guest") Chrome is a purpose tool, not a batch engine.** It
-  exists for `webrain_serp` (`engine=google|brave`) and for solving an interactive
-  CAPTCHA/Turnstile, and its profile (`serp/<profile>`, kept unless `--fresh`) is
-  what carries the clearance to the next call. It is now launched with
-  `--incognito` **because `--guest` cannot open a tab at all** — measured
-  2026-11-07 on Chrome 151 and 156, `--guest` answers `-32000 "Failed to open new
-  tab - no browser is open"` while `--incognito` accepts `Target.createTarget` and
-  `Target.createBrowserContext`. The tab limit is gone; the routing rule is not —
-  this browser has two callers (serp, CAPTCHA) and bulk work stays on real Chrome,
-  obscura or lightpanda. Mixing a queue into the profile that must keep looking
+  **The dedicated SERP Chrome is a purpose browser, not a batch engine.** It
+  exists for the JS-gated SERP engines (`serp engine=google|brave`) and reuses a
+  live `CDP_URL`/9222 Chrome before launching one on that loopback port. Its
+  profile (`serp/google` on 9222, `serp/google-<port>` otherwise; fresh unless
+  `--fresh`) is what carries the clearance to the next call. It launches as
+  normal Chrome in a dedicated per-endpoint profile, not `--incognito` — an
+  incognito Chrome's `Target.createTarget` opens tabs in the default context and
+  creates a second visible Chrome window. Bulk work still stays on real Chrome,
+  obscura or lightpanda: mixing a queue into the profile that must keep looking
   human is how the clearance gets burned.
 </Warning>
 
 ## Crawl — whole sites
 
-`webrain_crawl` (mode: `spider`) crawls from a seed URL with BFS (or DFS /
+`crawl` (mode: `spider`) crawls from a seed URL with BFS (or DFS /
 BestFirst):
 
 ```json
@@ -143,21 +143,21 @@ Highlights:
 
 ## Sitemap — discover everything first
 
-`webrain_crawl` (mode: `sitemap`) follows robots.txt `Sitemap:` →
+`crawl` (mode: `sitemap`) follows robots.txt `Sitemap:` →
 sitemap_index → leaf sitemaps
 → every `<loc>`. Pure HTTP, no browser:
 
 ```text
-webrain_crawl(mode="sitemap", url="https://example.com")
+crawl(mode="sitemap", url="https://example.com")
 → { urls: [...], count, sources }
 ```
 
-Feed the URLs into `webrain_batch` for a full crawl.
+Feed the URLs into `batch` for a full crawl.
 
 ## Validation & filtering
 
-- `webrain_crawl` (mode: `validate`) — HEAD-then-GET check; 404/5xx are dead,
+- `crawl` (mode: `validate`) — HEAD-then-GET check; 404/5xx are dead,
   while 401/403/429 stay `alive:true` with their `status` (blocked or throttled
   is not gone), so a validate pass cannot delete real pages behind a rate limiter
-- `webrain_extract` (mode: `bm25`) — keep only top-k relevant items after
+- `extract` (mode: `bm25`) — keep only top-k relevant items after
   extraction

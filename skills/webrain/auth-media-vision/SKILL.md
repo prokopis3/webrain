@@ -1,6 +1,6 @@
 ---
 name: auth-media-vision
-description: Capture authenticated social-feed media (videos, images, audio) from a logged-in browser and actually understand it — frames AND speech — with the webrain MCP tools. Use when asked to scrape a feed/gallery behind a login, download posts, watch videos, or "use vision to understand" a batch of media. Read the frames webrain_watch already extracted (montage only as fallback). Covers the traps that silently produce useless output: empty audio track, missing STT, and per-item vision calls that take 20 round-trips.
+description: Capture authenticated social-feed media (videos, images, audio) from a logged-in browser and actually understand it — frames AND speech — with the webrain MCP tools. Use when asked to scrape a feed/gallery behind a login, download posts, watch videos, or "use vision to understand" a batch of media. Read the frames watch already extracted (montage only as fallback). Covers the traps that silently produce useless output: empty audio track, missing STT, and per-item vision calls that take 20 round-trips.
 allowed-tools: Bash Read Write
 license: MIT
 compatibility: Requires the webrain binary on the host plus an MCP-capable client (or the webrain CLI); browser engines are installed by `webrain install` and need network access on first run.
@@ -28,7 +28,7 @@ the failures, not theory.
 
 ## Step 1 — harvest the post list (one call)
 
-`webrain_batch` `op=interact`, `concurrency=1`, `cdp_urls=["http://127.0.0.1:9222"]`.
+`batch` `op=interact`, `concurrency=1`, `cdp_urls=["http://127.0.0.1:9222"]`.
 The interaction scrolls and collects. Keep it short: background tabs throttle
 timers to ~1/s, long `await`s can resolve null.
 
@@ -92,21 +92,21 @@ dumps the payload to a file you then have to read back.
 so the only mp4 you can capture is **video-only** (`ffprobe` shows one `vp9` stream).
 The fix is order-dependent:
 
-1. `webrain_interact` `action=click` on the player's mute control — a **trusted**
+1. `interact` `action=click` on the player's mute control — a **trusted**
    click, so unmuting is allowed.
 2. Then in JS: `v.muted = false; v.volume = 1; await v.play()`.
 3. Audio segments now appear as **`/o1/v/t2/f2/m78/…mp4`** — decode the `efg` param
    (base64 JSON): `dash_ln_heaac_vbr3_audio`. Its `xpv_asset_id` matches the
    video's, which is how you pick the right track from the preloaded next-reel.
 
-## Step 3 — download (webrain_download, engine=http)
+## Step 3 — download (download, engine=http)
 
-> **Overwrite warning.** `webrain_download` writes into `dir` and the `ffmpeg -y`
+> **Overwrite warning.** `download` writes into `dir` and the `ffmpeg -y`
 > below replaces `full.mp4` of the same name without asking. Point both at a fresh
 > output directory, or confirm the existing files are disposable before re-running
 > a step.
 
-`webrain_download` with `dir`, `engine: "http"`, `filter_extension: ".mp4"`, all URLs at once.
+`download` with `dir`, `engine: "http"`, `filter_extension: ".mp4"`, all URLs at once.
 Signed CDN URLs work **without cookies** — but pass the jar if a site does require it.
 
 ## Step 4 — mux, and prove it
@@ -121,7 +121,7 @@ No `aac` line means you captured a silent file — go back to Trap 3.
 
 ## Step 5 — vision: read the frames `watch` already made
 
-**Rule: never build frames yourself if `watch` already did.** `webrain_watch`
+**Rule: never build frames yourself if `watch` already did.** `watch`
 returns `frames: [{index, t, path}]` next to the transcript — 17 for an 8 s clip,
 20–100 for longer (see `Detail`). Those files are on disk, full resolution, already
 ordered by time. Open **3–5 of them** with your image-viewing tool:
@@ -146,9 +146,9 @@ uniform grid.
 
 ### Fallback: montage — only in these three cases
 
-1. The media never went through `watch` (captured by hand with `webrain_download`),
+1. The media never went through `watch` (captured by hand with `download`),
    so no frames exist on disk.
-2. Your tool set has **no direct image viewer** — `webrain_vision{op:"ask",
+2. Your tool set has **no direct image viewer** — `vision{op:"ask",
    images:["<path>", …]}` reads image files straight from disk (no page, no
    navigate), so point it at the frames; use a montage only for one call across
    N videos (case 3).
@@ -190,7 +190,7 @@ output than either.
 
 ## Step 6 — speech, if it matters
 
-`webrain_watch` takes a **local path or a URL** and returns frames + `transcript`.
+`watch` takes a **local path or a URL** and returns frames + `transcript`.
 Point it straight at a public reel/post URL when you only need one item — no capture,
 no mux, no manual frames.
 
@@ -224,11 +224,11 @@ Four calls for ten posts, not forty.
 2. **Video + audio URLs** — one `batch op=interact` running the Step 2 JS. Return **one**
    URL per tab; an array of URLs blows the inline limit and dumps the payload to a file
    you then have to read back.
-3. **Download** — two `webrain_download` calls: videos into `<out>/`, audio into `<out>/aud/`.
+3. **Download** — two `download` calls: videos into `<out>/`, audio into `<out>/aud/`.
 4. **Mux + transcribe** — one shell loop each, no per-file tool round-trip.
 
 **Index-align the downloads or you will mux two unrelated tracks.** CDN filenames are
-opaque hashes (`AQOEs18…mp4`) and `webrain_download` prefixes each with its batch index,
+opaque hashes (`AQOEs18…mp4`) and `download` prefixes each with its batch index,
 so that index is the *only* join key: submit audio URLs in the same order as video URLs.
 Keep audio in a subdirectory so a `*.mp4` glob cannot sweep up both kinds.
 
@@ -261,7 +261,7 @@ bottom the anchor silently does nothing and you read the wrong montage. Do not g
 the offset and do not trust a plain `navigate` — **probe the page first**, one call:
 
 ```js
-// webrain_batch op=eval, url = sheet.html?v=3#bN   (bust the cache: see below)
+// batch op=eval, url = sheet.html?v=3#bN   (bust the cache: see below)
 (() => { const im=[...document.images].map(i=>({f:(i.currentSrc||'').split('/').pop(),w:i.naturalWidth}));
   return JSON.stringify({scrollY:Math.round(window.scrollY), vh:window.innerHeight,
     total:im.length, loaded:im.filter(x=>x.w>0)}); })()

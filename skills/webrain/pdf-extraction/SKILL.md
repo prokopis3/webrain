@@ -1,6 +1,6 @@
 ---
 name: pdf-extraction
-description: 'Extract text, tables, figures and page images from PDFs — one file, many files, or URLs — with webrain_pdf and webrain_batch op=pdf. Use when asked to read/summarise a paper or report, convert PDF to Markdown, pull tables out of a PDF, OCR a scanned PDF, describe figures/charts, or extract a batch of PDF links found by a crawl. Covers arxiv.org/pdf, ?download= links, login-gated PDFs, and when to switch from text extraction to render + vision.'
+description: 'Extract text, tables, figures and page images from PDFs — one file, many files, or URLs — with pdf and batch op=pdf. Use when asked to read/summarise a paper or report, convert PDF to Markdown, pull tables out of a PDF, OCR a scanned PDF, describe figures/charts, or extract a batch of PDF links found by a crawl. Covers arxiv.org/pdf, ?download= links, login-gated PDFs, and when to switch from text extraction to render + vision.'
 license: MIT
 compatibility: Requires the webrain binary on the host plus an MCP-capable client (or the webrain CLI); browser engines are installed by `webrain install` and need network access on first run.
 ---
@@ -50,10 +50,10 @@ When the ask is *all of it* (text + tables + figures + what the figures show), t
 calls do the job, and only the first one is big:
 
 ```
-1. webrain_pdf {op:"extract", path}                      -> markdown + pipe tables + layout
-2. webrain_pdf {op:"images",  path, dir:"out/img"}       -> native-size figure PNGs
-   webrain_pdf {op:"render",  path, dpi:150, dir:"out/pg"} -> page PNGs for the pages vision owns
-3. webrain_vision {op:"ask", images:[...], prompt:"…"}    -> per-figure reads
+1. pdf {op:"extract", path}                      -> markdown + pipe tables + layout
+2. pdf {op:"images",  path, dir:"out/img"}       -> native-size figure PNGs
+   pdf {op:"render",  path, dpi:150, dir:"out/pg"} -> page PNGs for the pages vision owns
+3. vision {op:"ask", images:[...], prompt:"…"}    -> per-figure reads
 ```
 
 Then assemble: text layer as the body, the vision reads for the figures and for any
@@ -76,18 +76,18 @@ layer lost was page 1 — title, five authors and the abstract exist solely as p
 
 | Goal | Call |
 |---|---|
-| 1..N PDFs (local paths **or** URLs) | `webrain_pdf` → `op:extract`, `path:` or `paths:[...]` |
-| Same, from the batch tool | `webrain_batch` → `op:pdf`, `urls:[...]` (browserless) |
-| Embedded raster images | `webrain_pdf` → `op:images`, `path:`, `pages:[]`, **`dir:`** |
-| Page PNGs / tiles for vision | `webrain_pdf` → `op:render`, `path:`, `pages:[]`, `dpi:`, `tile_size:`, **`dir:`** |
-| Print the **open browser page** to PDF | `webrain_pdf` → `op:page` (base64 PDF) |
+| 1..N PDFs (local paths **or** URLs) | `pdf` → `op:extract`, `path:` or `paths:[...]` |
+| Same, from the batch tool | `batch` → `op:pdf`, `urls:[...]` (browserless) |
+| Embedded raster images | `pdf` → `op:images`, `path:`, `pages:[]`, **`dir:`** |
+| Page PNGs / tiles for vision | `pdf` → `op:render`, `path:`, `pages:[]`, `dpi:`, `tile_size:`, **`dir:`** |
+| Print the **open browser page** to PDF | `pdf` → `op:page` (base64 PDF) |
 
 **Always pass `dir`.** Without it `op:render` returns base64 in the tool result — a
 9-page 150-dpi render is **15 MB** (the entire context budget for one document), and 29
 extracted figures are ~20 MB. With `dir` the same calls answer in 500 B and 3 KB:
 render writes `p001.png` (or `p001_t0x0.png` with `tile_size`), images writes
 `img_p001_000.png` at the embedded image's **native** size (no downscale, no re-encode).
-Those paths then go straight into `webrain_vision` `{op:"ask", images:[...]}`.
+Those paths then go straight into `vision` `{op:"ask", images:[...]}`.
 
 `op:extract` and `op:pdf` run concurrently (one thread per core) and preserve
 input order. A `paths:[]`/`urls:[]` call is the *batch* path — do not loop N
@@ -95,7 +95,7 @@ single calls.
 
 ## Procedure — textual PDF
 
-1. Call `webrain_pdf` `{op:"extract", path:"<url-or-path>"}` (or `paths:[...]`).
+1. Call `pdf` `{op:"extract", path:"<url-or-path>"}` (or `paths:[...]`).
 2. Check `results[i].error` first; a bad path/URL reports there, not as a throw.
 3. Read `pdf_type` and `texts[page].needs_ocr`:
    - `TextBased` + `needs_ocr:false` everywhere → done. `markdown` has headings,
@@ -105,35 +105,35 @@ single calls.
 4. Trust but verify tables: the extractor emits pipe tables from cell geometry.
    Borderless/merged-header tables lose row alignment (real case: a 4-row perf
    table came back with the memory column shifted onto its own line). If a
-   number matters, re-read that page with `op:render` + `webrain_vision op:ask`.
+   number matters, re-read that page with `op:render` + `vision op:ask`.
 5. `layout.is_complex` / `pages_with_tables` / `pages_with_columns` tell you
    *where* to look before you render anything.
 
 ## Procedure — batch / URLs
 
-1. **Best:** `webrain_batch` `{op:"pdf", urls:["https://…/a.pdf", …]}`.
+1. **Best:** `batch` `{op:"pdf", urls:["https://…/a.pdf", …]}`.
    Downloads and extracts concurrently, no browser needed. Returns
    `{count, results[]}` — the same per-document objects as `op:extract`, input
    order preserved, and a dead link fails only its own `results[i].error`.
-2. Equivalent: `webrain_pdf` `{op:"extract", paths:[…]}` — identical engine;
+2. Equivalent: `pdf` `{op:"extract", paths:[…]}` — identical engine;
    local paths and URLs can be mixed in one call.
 3. Local files you already downloaded: pass the paths straight to `paths:[]`.
 4. Never use `op:markdown|fetch|screenshot` on a PDF URL: Chrome renders PDFs in
    a viewer plugin with **no DOM**, so those ops return empty text (or a
    placeholder PNG) and look like a failed scrape.
-5. Downloaded with `webrain_download` first? Its `results[].title` **is** the
+5. Downloaded with `download` first? Its `results[].title` **is** the
    saved path — feed that to `paths:[]`. Downloads keep a `.pdf` extension even
    when the link has none, but `filter_extension:"pdf"` still matches the **URL**,
    so it silently rejects `arxiv.org/pdf/2408.09869`; drop the filter for those.
 
 ## Procedure — scanned page / figures
 
-1. `webrain_pdf` `{op:"render", path, pages:[3], dpi:150, dir:"out/pages"}` → the paths
+1. `pdf` `{op:"render", path, pages:[3], dpi:150, dir:"out/pages"}` → the paths
    to `out/pages/p003.png`. Requires a `--features pdfium` build with
    `pdfium.dll`/`libpdfium.so` on PATH. If it returns the "needs a build with
    --features pdfium" error, that is a capability limit, not a broken PDF: fall back to
    `op:images dir:…`, or open the PDF in real Chrome and screenshot it.
-2. **Ask vision about the files, not the screen.** `webrain_vision`
+2. **Ask vision about the files, not the screen.** `vision`
    `{op:"ask", images:["out/pages/p003.png"], prompt:"…"}` reads the PNGs from disk —
    no CDP, no tab, no `file://` navigation, no second capture. (The old
    navigate-to-the-PNG dance is gone; `images:` is checked before any browser branch.)
@@ -141,7 +141,7 @@ single calls.
    the viewport plus `scale:3` still matters, because CDP captures from the surface so
    the clip need not fit on screen (measured on 5 arXiv papers: 5/5 correct with the
    clip + scale, 0/5 without).
-   > **Privacy — page images can leave the machine.** `webrain_vision` sends the
+   > **Privacy — page images can leave the machine.** `vision` sends the
    > images and the prompt to the configured backend: a cloud provider
    > (OpenRouter / OpenAI / Fireworks / Groq) when one of those keys is set, or the
    > local Qwen3-VL model after `webrain install vision`. A confidential PDF's page
@@ -161,15 +161,15 @@ single calls.
    `layout.pages_with_tables`/caption text point at — never render all pages of a
    long report "just in case".
 6. Pixel retrieval (PixelRAG-style, index → cosine top-k → VLM reads the tile):
-   `webrain_vision` `op:index` → `op:retrieve`. Indexes persist per name; the
+   `vision` `op:index` → `op:retrieve`. Indexes persist per name; the
    embedder is whatever `EMBED_URL`/`EMBED_MODEL` points at, so point it at a
    vision-embedding model (e.g. `Qwen/Qwen3-VL-Embedding-2B`) for pixel search.
 
 ## Anti-bot / access
 - A public PDF (`arxiv.org/pdf/…`, `…?download=1`) needs no identity: use the
-  URL directly, or `webrain_download` `{engine:"http"}` to keep a local copy.
+  URL directly, or `download` `{engine:"http"}` to keep a local copy.
 - `403`/`401`/consent wall on the PDF means the *document* is gated, not the
-  text layer. Establish a session first (`webrain launch` / `webrain_session`
+  text layer. Establish a session first (`webrain launch` / `session`
   `op:login`), then either fetch the URL with that browser or download the file
   from the authenticated tab and extract the local path.
 - A challenge/interstitial body is not a PDF: the extractor will error. Do not

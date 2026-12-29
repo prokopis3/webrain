@@ -19,14 +19,15 @@ Treat webrain the way Browser Harness treats Chrome: **you write the small
 procedure, webrain executes it, and you keep the helper**. The harness is the
 CLI plus the `webrain tool` bridge — no model loop, no schema menu.
 
-This skill uses only capabilities already in this build. A future single-call
-`exec` mode and raw CDP are planned in ADR-008, not required here.
+This skill uses the CLI and `webrain tool` bridge. The opt-in `exec`
+(`WEBRAIN_MCP_MODE=exec`) and `cdp` (`WEBRAIN_CDP=1`) modes are behind flags;
+the recipes below need neither.
 
 ## When to use
 
 Use this when the task is multi-step, repeatable, or site-specific and you can
 run shell commands: pagination, login + extract, JS-rendered pages, recurring
-monitoring. Skip it for a one-off static fetch — `webrain_scrape` alone is smaller.
+monitoring. Skip it for a one-off static fetch — `scrape` alone is smaller.
 
 ## Ground rules (non-negotiable)
 
@@ -35,7 +36,7 @@ monitoring. Skip it for a one-off static fetch — `webrain_scrape` alone is sma
    extract a challenge/login/consent page as target content.
 2. **Protected sites start with real Chrome + a persistent profile + a
    session.** Never do anonymous → blocked → fresh browser → retry.
-3. **A plain-HTTP `webrain read` / `webrain_scrape` run can be Cloudflare-blocked.**
+3. **A plain-HTTP `webrain read` / `scrape` run can be Cloudflare-blocked.**
    Read through the real headed Chrome instead: attach it with a clean persistent
    profile and set `WEBRAIN_STEALTH_NOISE=0` (the injected stealth shim can itself
    trip detection), then `webrain read <url> --browser`. Keep that profile for
@@ -52,15 +53,15 @@ Keep the procedure in files next to where you run `webrain`:
 
 ```
 helpers/
-  quotes.js          # page JS, run with webrain_eval @helpers/quotes.js
+  quotes.js          # page JS, run with `webrain tool eval`
   run-quotes.sh      # optional shell loop / flags
 ```
 
 - `webrain tool` lists the 19 tools; `webrain tool <name> '<json>'` runs any of
   them from a shell. For engine/tool routing see `docs/guides/agent-decision-guide.mdx`
-  in the repo, or `webrain tool webrain_guide '{"topic":"index"}'` at runtime.
-- `webrain tool webrain_eval '{"js":"@helpers/quotes.js"}'` reads the JS file from
-  disk (the same `@path` works for `webrain_batch op=eval`). Paths resolve from
+  in the repo, or `webrain tool guide '{"topic":"index"}'` at runtime.
+- `webrain tool eval '{"js":"@helpers/quotes.js"}'` reads the JS file from
+  disk (the same `@path` works for `batch op=eval`). Paths resolve from
   the shell's current directory; a missing `@file` is treated as literal JS and
   fails loudly.
 - Keep one helper per site/step. Edit a selector in the helper and rerun the
@@ -75,13 +76,13 @@ schema in context:
 
 ```sh
 # 1. probe: is this static?
-webrain tool webrain_scrape '{"url":"https://books.toscrape.com/catalogue/page-1.html"}'
+webrain tool scrape '{"url":"https://books.toscrape.com/catalogue/page-1.html"}'
 
 # 2. discover candidate containers
-webrain tool webrain_scrape '{"url":"https://books.toscrape.com/catalogue/page-1.html","autoschema":true}'
+webrain tool scrape '{"url":"https://books.toscrape.com/catalogue/page-1.html","autoschema":true}'
 
 # 3. extract rows with the candidate selector + fields
-webrain tool webrain_scrape '{"url":"https://books.toscrape.com/catalogue/page-1.html","base_selector":"article.product_pod","fields":[{"name":"title","selector":"h3 a","type":"text"},{"name":"price","selector":"p.price_color","type":"text"}]}'
+webrain tool scrape '{"url":"https://books.toscrape.com/catalogue/page-1.html","base_selector":"article.product_pod","fields":[{"name":"title","selector":"h3 a","type":"text"},{"name":"price","selector":"p.price_color","type":"text"}]}'
 ```
 
 For a list of pages, wrap it in a shell loop instead of calling the tool once
@@ -103,17 +104,17 @@ to Recipe 2.
 
 ```sh
 for u in https://quotes.toscrape.com/js/ https://quotes.toscrape.com/js/page/2; do
-  webrain tool webrain_navigate "{\"url\":\"$u\",\"wait_selector\":\"div.quote\",\"wait_selector_state\":\"attached\",\"wait_timeout_secs\":6}"
+  webrain tool navigate "{\"url\":\"$u\",\"wait_selector\":\"div.quote\",\"wait_selector_state\":\"attached\",\"wait_timeout_secs\":6}"
   # Inspect the navigate reply's `challenge`; if non-null, STOP and report it.
-  webrain tool webrain_eval '{"js":"@helpers/quotes.js"}'
+  webrain tool eval '{"js":"@helpers/quotes.js"}'
 done
 ```
 
 - Use `wait_selector_state:"attached"` and a short timeout on repeated lists; the
   first `visible` match can be a hidden mobile copy (measured 159 s vs 10 s).
-- `webrain tool webrain_batch '{"op":"eval","urls":[...],"js":"@helpers/quotes.js"}'`
+- `webrain tool batch '{"op":"eval","urls":[...],"js":"@helpers/quotes.js"}'`
   runs the same helper across URLs in parallel when the tab-per-URL model fits.
-- If the helper returns `[]`, run `webrain tool webrain_extract '{"mode":"autoschema"}'`
+- If the helper returns `[]`, run `webrain tool extract '{"mode":"autoschema"}'`
   on the same page to rediscover the container; update the helper and rerun.
 
 ## Recipe 3 — authenticated session (real Chrome + persistent profile)
@@ -126,15 +127,15 @@ webrain login <service> <profile> <login-url>
 # Every later CLI call inherits the authenticated browser:
 export CDP_URL=http://127.0.0.1:9222    # PowerShell: $env:CDP_URL="http://127.0.0.1:9222"
 
-webrain tool webrain_navigate '{"url":"<account-url>","wait_selector":"<logged-in-marker>","wait_selector_state":"attached","wait_timeout_secs":10}'
+webrain tool navigate '{"url":"<account-url>","wait_selector":"<logged-in-marker>","wait_selector_state":"attached","wait_timeout_secs":10}'
 # Check `challenge`; also confirm the authenticated marker, not a login/consent wall.
-webrain tool webrain_eval '{"js":"@helpers/account.js"}'
+webrain tool eval '{"js":"@helpers/account.js"}'
 ```
 
 If the browser is already authenticated, point `CDP_URL` at its port instead of
 launching a new profile. For a cross-engine handoff, use
 `webrain cookies --port 9222 --out cookies.json` and the session recipe in
-`webrain_guide`/the `webrain` skill; remember the receiving connection must be
+`guide`/the `webrain` skill; remember the receiving connection must be
 the one that navigates. If an interactive challenge appears, a human must solve
 it in the headed browser; do not loop fresh profiles. Some sites serve a
 tablet/app interstitial first: accept the cookie banner, click its Log in

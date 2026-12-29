@@ -5,9 +5,9 @@ description: Proxy egress for real browsers — lanes, session context switching
 
 # Proxy egress for real browsers
 
-`WEBRAIN_PROXIES` rotates the **no-browser HTTP** paths only (`webrain_serp`,
-`webrain_scrape`, `webrain_batch{op:"read"}`, `webrain_download`, and crawl
-`sitemap`/`validate`). It does **not** apply to `webrain_navigate` or a browser
+`WEBRAIN_PROXIES` rotates the **no-browser HTTP** paths only (`serp`,
+`scrape`, `batch{op:"read"}`, `download`, and crawl
+`sitemap`/`validate`). It does **not** apply to `navigate` or a browser
 batch.
 
 A real browser's exit is fixed when the **browser process** or **browser
@@ -36,7 +36,7 @@ enabling one:
 | Need | Use | Why |
 |---|---|---|
 | One exit for every tool on a browser | `webrain launch <svc> <profile> --proxy URL` | process-wide, works on Chrome and obscura |
-| Change Chrome egress without relaunching | `webrain_session{op:"open", session_id, proxy}` | new Chrome browser context; Chrome only |
+| Change Chrome egress without relaunching | `session{op:"open", session_id, proxy}` | new Chrome browser context; Chrome only |
 | Many exits for one batch | one browser per proxy + `cdp_urls` | `url[i]` is assigned to `backend[i % n]` |
 | Stateless HTTP discovery | `WEBRAIN_PROXIES` | per-request round robin with a 120 s dead-exit cooldown |
 | Identity-sensitive site | one sticky profile + one exit | IP/state changes are a fraud signal |
@@ -57,7 +57,7 @@ webrain proxy-lanes --engine chrome --json
 
 Supported engines: `chrome`, `obscura`, `lightpanda`. Run each printed lane in its
 own terminal (each `webrain launch`/engine process stays alive), then pass the
-printed `cdp_urls` to `webrain_batch`.
+printed `cdp_urls` to `batch`.
 
 ## Recipe: one browser lane per exit
 
@@ -128,7 +128,7 @@ run this lane in WSL or Docker.
 
 ## Chrome: switch a session's context
 
-`webrain_session{op:"open", proxy}` creates a Chrome **browser context** with
+`session{op:"open", proxy}` creates a Chrome **browser context** with
 `Target.createBrowserContext({proxyServer})`. Re-opening the same `session_id`
 with another proxy is the supported live switch.
 
@@ -176,7 +176,7 @@ For each browser lane:
 
 ## HTTP → browser handoff
 
-If discovery runs through `webrain_scrape`/`webrain_crawl` and the browser then
+If discovery runs through `scrape`/`crawl` and the browser then
 visits the same site, the site may bind state to the first IP. The HTTP pool's
 fallback is process-global and opaque, so:
 

@@ -1,9 +1,9 @@
 ---
-title: Overview
-description: webrain is an open-source Rust MCP server for LLM-driven browser automation and web scraping, with one binary, three browser engines, any external CDP server, plus fast no-browser HTTP, 19 intent-based tools, any OS, any MCP client, and `webrain chat` on your own model key.
+title: "What is webrain?"
+description: "Open-source Rust MCP server for LLM browser automation and scraping: one binary, three engines + any CDP, fast HTTP, 19 tools, any OS/client, BYOK chat."
+sidebarTitle: "Overview"
+keywords: ["what is webrain","Rust MCP server","AI agent browser","web scraping MCP","local browser automation"]
 ---
-
-# What is webrain?
 
 **webrain** is an open-source (MIT) Rust **MCP server** for LLM-driven browser
 automation and web scraping. It is one static binary that drives **three
@@ -33,10 +33,10 @@ it directly.
 
 ## What you can do with it
 
-- **Scrape at scale** — `webrain_batch` pagination + `webrain_crawl` (spider)
-  with auto-throttle and checkpoint/resume; `webrain_crawl` (sitemap / scan)
+- **Scrape at scale** — `batch` pagination + `crawl` (spider)
+  with auto-throttle and checkpoint/resume; `crawl` (sitemap / scan)
   to map a site first.
-- **Structured data without hand-written selectors** — `webrain_extract`
+- **Structured data without hand-written selectors** — `extract`
   (autoschema) probes the DOM, then schema / regex / table modes read
   container-level structure.
 - **Stealth login** — real-Chrome profiles with an encrypted local credential
@@ -44,12 +44,12 @@ it directly.
 - **Get past challenges** — reads the `challenge` field on every navigate and
   uses real Chrome, persistent profiles, and authenticated sessions for protected
   pages; interactive challenges may still require a human.
-- **See the page** — `webrain_observe` (a11y / semantic / state), plus vision
+- **See the page** — `observe` (a11y / semantic / state), plus vision
   tiles (screenshot → vector store) for tables and charts.
-- **Read anything** — `webrain_pdf` (extract + render), JSON-LD, media, plus
-  `webrain_scrape` for static pages: one HTTP GET, no browser process.
+- **Read anything** — `pdf` (extract + render), JSON-LD, media, plus
+  `scrape` for static pages: one HTTP GET, no browser process.
 - **Or run the loop yourself** — `webrain chat "<prompt>"` runs one Copilot
-  agent turn with these tools attached and your own model key (BYOK: seven
+  agent turn with these tools attached and your own model key (BYOK: sixteen
   provider rows or any OpenAI-compatible endpoint, including a keyless local
   server). `--serve` puts the same session behind a loopback page with a
   transcript, per-step reasoning, approval cards and a conversation rewind.

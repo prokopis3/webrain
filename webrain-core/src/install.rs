@@ -503,7 +503,7 @@ pub fn install_pdfium(force: bool) -> Result<PathBuf> {
     let lib = find_named(&dest, pdfium_lib_name(), 4)
         .with_context(|| format!("{} not found in {}", pdfium_lib_name(), dest.display()))?;
     println!("pdfium ready: {}", lib.display());
-    println!("  `webrain_pdf op=render` finds it automatically (engine cache)");
+    println!("  `pdf op=render` finds it automatically (engine cache)");
     Ok(lib)
 }
 

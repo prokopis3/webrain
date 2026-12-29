@@ -16,9 +16,9 @@ skill is one loop: **discover → batch → persist → verify → report**.
 
 ## Rule 0 — the loop is not "navigate and look"
 
-`webrain_navigate` is for **one** page you need to understand: a schema to
+`navigate` is for **one** page you need to understand: a schema to
 discover, a wall to inspect, a form to open. It is never how you read 10+ pages.
-Everything at scale is `webrain_batch` with **one** JS extractor.
+Everything at scale is `batch` with **one** JS extractor.
 
 ## The loop
 
@@ -31,7 +31,7 @@ Pick the engine before anything else:
 
 | Page | Engine |
 |---|---|
-| **Anything you can GET** — try this FIRST | `webrain_scrape` with `max_chars`/`full` (no browser at all) |
+| **Anything you can GET** — try this FIRST | `scrape` with `max_chars`/`full` (no browser at all) |
 | JS-rendered but simple, read-only | obscura (fast to start; render build paints, but a data-driven SPA may stay unmounted — verify the fields before trusting) |
 | SPA, Material/React/Stencil, files, screenshots, challenges | **real Chrome** (`--remote-debugging-port=9222`) |
 
@@ -41,7 +41,7 @@ holds every row, and a browser buys you nothing but 3–10× the latency.
 Cheap test, one call:
 
 ```
-webrain_scrape(url, max_chars=2000)   -> needs_js + truncated
+scrape(url, max_chars=2000)   -> needs_js + truncated
 ```
 
 - `needs_js:false` **and** the products/text are in `text` ⇒ stay browserless, extract with `base_selector` (this fetches the whole body for you).
@@ -49,14 +49,14 @@ webrain_scrape(url, max_chars=2000)   -> needs_js + truncated
 
 Measured on two large e-commerce sites (2026-10-24): 427 KB in **266 ms** and
 830 KB in **415 ms** browserlessly, versus 800–2000 ms per tab in Chrome.
-`webrain_scrape(base_selector=...)` returned all 24 product rows in one HTTP
+`scrape(base_selector=...)` returned all 24 product rows in one HTTP
 request.
 
 
 ### 2. Discover (1 navigate + 2 evals, not 20 navigates)
 ```
-webrain_navigate(url)             -> read `challenge` (must be null) and `links`
-webrain_extract(mode=autoschema)  -> candidate repeated containers + counts
+navigate(url)             -> read `challenge` (must be null) and `links`
+extract(mode=autoschema)  -> candidate repeated containers + counts
 webrain_eval(js=one card outerHTML)-> the exact class names / data-attributes
 ```
 Prefer **data-attributes over CSS classes**: frameworks ship
@@ -76,7 +76,7 @@ Write the extractor as **one JS expression returning `JSON.stringify(...)`**.
 
 ### 3. Batch (one call, N URLs, schema unchanged)
 ```
-webrain_batch(op=eval,
+batch(op=eval,
   js=<the extractor>,
   urls=[...],
   concurrency=5,
@@ -125,7 +125,7 @@ deliverable files. Keep it next to the data so the run is reproducible.
 - **`cdp_urls` runs one batch per backend, concurrently** — one browser per
   exit gives parallel browsers (never sequentially); `concurrency` gives
   parallel tabs on each.
-- **`needs_js: true` from `webrain_scrape`** means the visible text is the app
+- **`needs_js: true` from `scrape`** means the visible text is the app
   shell; switch engines, don't parse it.
 - **SPA wait pattern:** `wait_selector` on a card element (e.g. `odsc-tile`,
   `.product`) beats any sleep. A 1.4 s empty result means "not rendered yet",

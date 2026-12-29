@@ -137,14 +137,14 @@ splices named sections only. There is no `mode="store"` with `title`/`context`/`
 When using the `mcp_webrain-*` tools, follow **`docs/guides/agent-decision-guide.mdx`**.
 It encodes: browser selection (real Chrome vs obscura vs lightpanda vs
 `fetch_http`), the challenge/anti-bot decision tree (check the `challenge`
-field after `webrain_navigate`; protected pages → real Chrome + persistent
-profile + session via `webrain launch` / `webrain_session(op=login)`), and the
+field after `navigate`; protected pages → real Chrome + persistent
+profile + session via `webrain launch` / `session(op=login)`), and the
 extraction tool matrix (autoschema → extract_json → batch, regex, table, spider, etc.). Do not guess selectors or browsers from
 memory — discover via `webrain_autoschema`/`webrain_eval` and read the
 `challenge` field on every navigate.
 
 **Obscura batch: tabs share the process, connections add CPU — the #1 perf trap.**
-`webrain_batch(concurrency: N)` without `cdp_urls` opens N tabs on ONE
+`batch(concurrency: N)` without `cdp_urls` opens N tabs on ONE
 connection; they **run concurrently but share that process's CPU**, they do not
 serialize. Measured on 50 light recipe pages: K=6 on one connection = **10.5 s**
 vs 23.9 s serial; K=10 = 10.1 s but +57% per-page (knee ≈6). Heavy (~1 MB JS)
@@ -159,7 +159,7 @@ stalling past 30 s went **0/6 → 6/6**; 20 heavy SPA pages at K=20 went
 `cdp_urls` connections are reported in `stats.connect_errors` /
 `connect_error_details` and no longer inflate `count` or shift `results` —
 `suggested_concurrency` says what the surviving backends sustain. The same
-concurrency rule applies to `webrain_crawl(mode=spider)`.
+concurrency rule applies to `crawl(mode=spider)`.
 
 Also gate the engine version: **obscura v0.2.7+ boots data-driven SPAs**
 (v0.2.6 fixed 28 HTML interface prototypes `#1387`, v0.2.7 fixed 24 more
@@ -171,8 +171,8 @@ says "already installed"). Full recipe: `skills/webrain/references/obscura-batch
 
 **Cloudflare clearance is transferable to obscura v0.2.7 stealth (verified
 2026-11-25).** Headed Chrome solves it, then
-`webrain_session{op:"cookies"}` → `webrain_session{op:"setcookies"}` with **no
-`session_id`** (writes the MCP default connection) → `webrain_batch` with **no
+`session{op:"cookies"}` → `session{op:"setcookies"}` with **no
+`session_id`** (writes the MCP default connection) → `batch` with **no
 `cdp_urls`** (same connection). Requires the stealth build launched with a
 `--user-agent` matching the minting Chrome and the same egress IP. New
 connections/`--storage-dir` do not inherit it, so the cleared batch stays on
@@ -281,7 +281,7 @@ visible text, or vision tiles. Keeping raw markup out of the context window is t
 point of a zero-LLM extraction layer.
 
 **A challenge page is not successful navigation.** Read the `challenge` field on every
-`webrain_navigate`; never extract a challenge / login / consent page as target content.
+`navigate`; never extract a challenge / login / consent page as target content.
 
 **Browser identity is state.** Profile, session, and challenge are runtime state. The fix
 for a protected site is real Chrome + persistent profile + session — never "discard the

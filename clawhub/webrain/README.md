@@ -44,7 +44,7 @@ webrain mcp --help              # confirm the MCP server entry point
 openclaw plugins install @prokopis3/webrain   # or the ClawHub package name
 ```
 
-Then ask for a scrape; the skill routes to `webrain_navigate` first and reads
+Then ask for a scrape; the skill routes to `navigate` first and reads
 the `challenge` field before extracting anything.
 
 ## Notes
@@ -52,8 +52,8 @@ the `challenge` field before extracting anything.
 - Challenge page ≠ successful navigation. Read `challenge` on every navigate.
 - Protected flows use real Chrome + a persistent profile + a session; never the
   anonymous → blocked → fresh browser loop.
-- Whole-site work belongs in `webrain_crawl` (per-origin robots, per-domain
+- Whole-site work belongs in `crawl` (per-origin robots, per-domain
   pacing, retry with `Retry-After`, replay cache); many-URL work in
-  `webrain_batch`.
+  `batch`.
 
 MIT licensed. Source: https://github.com/prokopis3/webrain

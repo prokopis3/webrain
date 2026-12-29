@@ -2,13 +2,14 @@
   "$schema": "https://mintlify.com/docs.json",
   "theme": "mint",
   "name": "webrain",
+  "url": "https://docs.webrain.sh",
   "fonts": {
     "family": "Geist"
   },
   "colors": {
-    "primary": "#2563EB",
-    "light": "#60A5FA",
-    "dark": "#2563EB"
+    "primary": "#65a30d",
+    "light": "#4d7c0f",
+    "dark": "#a3e635"
   },
   "favicon": "/images/webrain-logo-rounded.png",
   "llms": {
@@ -26,26 +27,31 @@
               "index",
               "overview",
               "quickstart",
-              "installation"
+              "installation",
+              "installation-npx"
             ]
           },
           {
             "group": "MCP Clients",
             "pages": [
               "mcp/server",
-              "mcp/claude",
-              "mcp/cursor",
-              "mcp/copilot",
-              "mcp/deepseek-harness"
+          "mcp/claude",
+          "mcp/cursor",
+          "mcp/copilot",
+          "mcp/codex",
+          "mcp/deepseek-harness",
+              "mcp/lobehub"
             ]
           },
           {
             "group": "Concepts",
             "pages": [
+              "concepts/architecture",
               "concepts/browsers",
               "concepts/profiles",
               "concepts/sessions",
               "concepts/challenges",
+              "concepts/capabilities",
               "concepts/runtime-flow"
             ]
           },
@@ -62,6 +68,7 @@
             "pages": [
               "guides/structured-extraction",
               "guides/scrape-at-scale",
+              "guides/browserless-scraping",
               "guides/auth-and-login",
               "guides/watch-videos",
               "guides/chat"
@@ -70,6 +77,7 @@
           {
             "group": "Comparisons",
             "pages": [
+              "benchmarks",
               "comparisons/playwright",
               "comparisons/browser-use",
               "comparisons/firecrawl",
@@ -129,6 +137,19 @@
   "footer": {
     "socials": {
       "github": "https://github.com/prokopis3/webrain"
+    }
+  },
+  "seo": {
+    "metatags": {
+      "og:image": "https://docs.webrain.sh/images/landing/og-cover.png",
+      "og:image:width": "1200",
+      "og:image:height": "630",
+      "og:image:alt": "webrain — a local browser your agent can keep",
+      "twitter:card": "summary_large_image",
+      "twitter:image": "https://docs.webrain.sh/images/landing/og-cover.png",
+      "twitter:image:width": "1200",
+      "twitter:image:height": "630",
+      "twitter:image:alt": "webrain — a local browser your agent can keep"
     }
   }
 }

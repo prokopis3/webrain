@@ -60,15 +60,15 @@ the delta and *which shop wins*:
    each shop for the same canonical term makes the cross-shop join possible;
    browsing each shop's taxonomy does not.
 3. **Per-shop discovery, then per-shop batch.** Shops differ in kind, so probe
-   each host once with `webrain_scrape(url, max_chars=2000)` before reaching for
+   each host once with `scrape(url, max_chars=2000)` before reaching for
    a browser:
    - **server-rendered** (`needs_js:false`, rows visible in `text`) → extract the
      whole price list browserlessly with
-     `webrain_scrape(base_selector=..., fields=...)`. This fetches the full body
+     `scrape(base_selector=..., fields=...)`. This fetches the full body
      and parses it in-page-less: measured 266–415 ms per shop versus 800–2000 ms
      per browser tab, and no tab pool to exhaust. **Most grocery e-shops are in
      this bucket — do not pay the browser tax for them.**
-   - **SPA/Stencil/React** → `webrain_batch(op=eval, wait_selectors=[...])` with a
+   - **SPA/Stencil/React** → `batch(op=eval, wait_selectors=[...])` with a
      card selector per host, `wait_timeout_secs` sized for the slowest.
    - **store-gated** (price only after postcode/store/delivery slot) → the page
      loads but the price never renders. That is a *human step*, not a parsing bug.

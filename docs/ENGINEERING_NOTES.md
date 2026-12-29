@@ -82,7 +82,7 @@ A container serving multiple tenants must not expose stateful operations.
 
 ## 4. SERP truthfulness
 
-The `webrain_serp` machinery is real, but `engine=auto` is not “three engines
+The `serp` machinery is real, but `engine=auto` is not “three engines
 over HTTP”. Current code (`webrain-core/src/serp.rs`):
 
 - `AUTO_HTTP_ENGINES = [duckduckgo, bing]`; DuckDuckGo is first.

@@ -13,25 +13,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `bench/harness/run.mjs` (Node, no deps) serves 20 local fixture tasks across
   static extraction, pagination, JS rendering, shadow DOM/iframe and
   consent/challenge walls, and runs them through three arms: 19 MCP tools,
-  `webrain_exec`, and CLI + `webrain-harness`. Raw JSON is in
+  `exec`, and CLI + `webrain-harness`. Raw JSON is in
   `docs/benchmarks/`. Local 20-task × 3-arm × 3-rep run: **all 60/60 for the
-  19-tool and CLI arms**; `webrain_exec` was **59/60** on the first pass (one
+  19-tool and CLI arms**; `exec` was **59/60** on the first pass (one
   DeepSeek `fetch failed` before a final answer) and **60/60** after raising
   the harness transport retries from 3 to 5 (rerun in
   `docs/benchmarks/harness-local-3rep-arm-b.json`). Mean total tokens: **40 502
-  (19 tools) vs 2 625 (`webrain_exec`, −93.5 %) vs 6 750 (CLI + skill,
+  (19 tools) vs 2 625 (`exec`, −93.5 %) vs 6 750 (CLI + skill,
   −83.3 %)**; mean tool calls 1.9 / 1.5 / 1.7; mean wall 4.4 / 3.4 / 6.5 s.
   Hermetic 5-task CI subset × 3 reps: 15/15 each arm, mean tokens 27 673 /
-  1 900 / 4 808. The `webrain_exec` schema now lists its available ops and an
-  example (the first run showed the model guessing op names without them).
-- **`webrain_exec` opt-in mode (`WEBRAIN_MCP_MODE=exec`, ADR-008 step 3).** One
+  1 900 / 4 808. The `exec` schema lists its available ops and an example.
+- **`exec` opt-in mode (`WEBRAIN_MCP_MODE=exec`, ADR-008 step 3).** One
   tool schema, `{steps:[{op,args}], stop_on_error?}`, runs normal webrain tool
   calls sequentially through the existing dispatcher on one routed session
   (top-level `session_id`/`Mcp-Session-Id`; per-step `session_id`, nested exec,
   and session open/close/list are rejected). Per-step results/errors are kept,
   `stop_on_error` defaults to true, programs are capped at 64 steps, and oversized
   step results are replaced with a `truncated` marker under the response budget.
-- **`webrain_cdp` opt-in raw CDP escape hatch (`WEBRAIN_CDP=1`, ADR-008 step 4).**
+- **`cdp` opt-in raw CDP escape hatch (`WEBRAIN_CDP=1`, ADR-008 step 4).**
   `{method, params}` on the routed session; allowlisted domains only (`Page`,
   `DOM`, `Runtime`, `Network`, `Emulation`, `Input`, `Accessibility`, `CSS`,
   `Log`, `Target`, `Fetch`, `Storage`, `Performance`, `Overlay`), explicit
@@ -41,25 +40,224 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and calls are audit-logged. Hidden and refused unless the flag is set.
 - **Bundled `webrain-harness` skill** (ADR-008 step 2). A CLI-first, code-first
   companion to the 19-tool surface: write small helpers under `./helpers`, run
-  them with `webrain tool` (`webrain_eval '{"js":"@helpers/x.js"}'`, `webrain_batch
-  op=eval`), and loop in the shell instead of loading tool schemas into the
-  prompt. Ships three recipes — static extraction with `webrain_scrape`, a
-  JS-rendered page with a saved helper, and an authenticated persistent profile
-  with `webrain launch`/`webrain login`. Verified from a clean shell: static
-  extraction returned 20 books from `books.toscrape.com`; the JS recipe returned
-  10 quotes from `quotes.toscrape.com/js` via a helper file. Install with
-  `webrain install skills`; read via `webrain_guide(topic="skill:webrain-harness")`.
-  It also documents the Medium-style Cloudflare workaround: a plain-HTTP read can
-  be blocked, while real headed Chrome on a clean persistent profile with
-  `WEBRAIN_STEALTH_NOISE=0` reads the page via `webrain read --browser`.
+  them with `webrain tool` (`webrain tool eval '{"js":"@helpers/x.js"}'`,
+  `webrain tool batch op=eval`), and loop in the shell instead of loading tool
+  schemas into the prompt. Ships three recipes — static extraction with `scrape`,
+  a JS-rendered page with a saved helper, and an authenticated persistent profile
+  with `webrain launch`/`webrain login`. Install with `webrain install skills`;
+  read via `guide(topic="skill:webrain-harness")`. It also documents the
+  Medium-style Cloudflare workaround: a plain-HTTP read can be blocked, while real
+  headed Chrome on a clean persistent profile with `WEBRAIN_STEALTH_NOISE=0`
+  reads the page via `webrain read --browser`.
+- **LobeHub plugin manifest and root MCP metadata** — committed `lhm.plugin.json` (LobeHub listing `prokopis3-webrain`, version 0.25.0, 19 tools with input schemas), root `.mcp.json` (`webrain mcp` stdio with `WEBRAIN_STEALTH_NOISE=0`) and MCP Registry `server.json` (`io.github.prokopis3/webrain`, npm `@ixnk/webrain@0.25.0`), keeping repository scanners and the published listing in sync.
+- **LobeHub listing auto-published on release, with setup docs** — `.github/workflows/publish-lobehub-market.yml` runs after a successful Release (or manual dispatch), downloads and SHA-256-verifies the Linux binary, refreshes the manifest with `lh market mcp init --refresh --stdio "webrain mcp" --version "$VERSION"`, dry-runs and publishes; requires repository secret `LOBEHUB_CLI_API_KEY`. New `docs/mcp/lobehub.mdx` (MCP Clients nav) documents LobeHub Desktop stdio, Cloud HTTP (`webrain mcp --http 9223`, `WEBRAIN_HTTP_TOKEN`, TLS/Bearer) and maintainer publishing.
+
+### Changed
+
+- **Documentation domain migrated to `docs.webrain.sh`** — installation, README, landing, CLI, and changelog links now use the canonical documentation domain; Mintlify SEO metadata, the `docs/docs.json` site URL used for canonical URLs, and the install prompt are aligned, and `docs/robots.txt` defines the crawler policy.
+- **Global npm and Bun installs promoted** — README, installation docs, landing install tabs/first-run and the wrapper README now lead with `npm install -g @ixnk/webrain` / `bun add -g @ixnk/webrain` for the plain `webrain` command; `npx` / `bunx` remain one-off options.
+- **npm package published as `@ixnk/webrain@0.25.0`** — the existing repository `NPM_TOKEN` published the zero-dependency wrapper with npm provenance; `npx @ixnk/webrain@0.25.0 --version` downloads and SHA-256-verifies the release binary and prints `webrain 0.25.0`. README, docs and landing now show the published npx instructions.
+- **npm package renamed to `@ixnk/webrain`** — the `@webrain` npm organization name was unavailable, so the wrapper now uses the existing `@ixnk` scope; workflow, README, docs and landing references updated.
+- **Landing “What shipped” cards synced to v0.25.0** — replaced the v0.24.3 headlines with the all-engine SERP sets and wreq Chrome-145 browserless fallback; README, docs and changelog version pins remain at 0.25.0.
+- **Docs discovery and SEO refresh** — cross-linked the LobeHub guide from README, the MCP server page and the landing FAQ/docs map; documented the verified browserless HTTPS fallback (`ureq` → `wreq` Chrome-145 fingerprint retry, per-path triggers, proxy handling, no toggle, musl builds ureq-only) in the CLI, tools and environment references; and keyword-aligned frontmatter titles/descriptions for the MCP client, server, quickstart, installation, tools and CLI pages. Also corrected the LobeHub auth/health notes, the browserless `search` description, the README platform matrix and npm-wrapper line references. Added a dedicated browserless scraping guide, verified Codex setup guide, expanded the Claude, Cursor and Copilot setup pages, and explicitly allowed AI search/citation crawlers in `robots.txt` while keeping model-training crawlers opted out.
 
 ### Fixed
 
-- **Chat system prompt named two non-existent tools** (ADR-008 step 1). It told
-  every model to use `webrain_http` and `webrain_autoschema`, which no build
-  exposes, instead of `webrain_scrape` and `webrain_extract` (`mode=autoschema`).
-  A test now scans the prompt's backticked `webrain_*` names against
-  `webrain_mcp::tool_names()` so the prompt cannot drift again.
+- **Docker builder includes git and CMake for wreq/BoringSSL** — `btls-sys` runs git on its vendored BoringSSL tree and builds it with CMake; the Docker builder stage now installs `git`, `cmake`, `make`, `g++` and `libclang-dev`, fixing the v0.25.0 Engine image build.
+
+## [0.25.0] - 2026-12-23
+
+This minor release adds one-shot **all-engine SERP sets** (`webrain serp --engine all` / `--engines all`, and MCP `engine: "all"`) with RRF fusion in one reply, plus a **Rust wreq Chrome-145 HTTP/2 fallback** for browserless HTTPS fetches. It fixes multi-Chrome SERP routing (reuse the live `CDP_URL` browser, per-endpoint profiles), browserless `batch`/`search` without CDP, classification of HTTP-200 challenge shells, Linux/musl `chat` builds, and read/obscura navigation timeouts. Dependencies were refreshed, docs updated, and this release ships the rebuilt README, CLI guide, expanded landing page with recorded-run logs, and the Mintlify SEO pass.
+
+
+### Changed — packaging & CI
+
+- **@ixnk/webrain npm publishing workflow active** — `.github/workflows/publish-npm.yml` runs after a successful `Release` (or manual dispatch after assets exist), validates the zero-dependency shim, requires `package.json`/`Cargo.toml` versions to match, skips already-published versions, and publishes with provenance. Requires repository secret `NPM_TOKEN` with publish access to the `@ixnk` npm scope.
+
+### Changed — SEO
+
+- **Full Mintlify SEO pass** — global `seo.metatags` OG/Twitter cover on `docs.webrain.sh` (replaces 38 auto-OG URLs on `webrain.mintlify.site`); consolidated 37 duplicate body H1s into the optimized frontmatter title H1, preserving old H1 wording in titles/sidebar titles; optimized 21 meta descriptions to 70–160 characters while keeping original facts and keywords; added keywords to 31 pages; added `SoftwareApplication` + `FAQPage` structured data to the homepage.
+
+### Changed — docs & landing (PR #194)
+
+- **Landing proof section de-duplicated** — replaced the repeated HN `navigate` terminal in “Proven on real jobs” with the missing benchmark proof from the previous landing: 407-product run, 132-product batch, PDF text-layer vs render+vision timings, zero-LLM reproduce command, and links to method/caveats.
+- **Landing recorded-run tabs show real logs** — tabs stay in the right-side hero terminal (two-column hero restored); each hero tab (Hacker News, GitHub Trending, Wikipedia, Reddit) splits into a left `stdout.log` pane with the actual captured output and a right command + typed JSON pane; fixed the shell caret to travel with typed reveal and restored the “Input in. Typed JSON out.” cards hidden by the hero `.wr-run` display rule.
+- **Landing “Works with your agent” strip expanded** — added Zed, Codex, Qwen Code, Kimi, OpenCode and Cline logos alongside Claude, Cursor, Copilot, Gemini, Windsurf and DeepSeek; FAQ client list updated.
+- **README captcha video now plays inline** — replaced the poster image link with the uploaded GitHub user attachment (`https://github.com/user-attachments/assets/dd0caca3-a6b6-4526-9def-1ef1fedd30cd`), which GitHub renders as a native video player; the repository MP4 stays as a fallback download. Poster image removed from the README.
+- **README rebuilt as a landing page** — a local browser your agent can keep; install paths,
+  no-LLM terminal recipes, prompt→tool→output examples, honest challenge table, comparison table and
+  emoji-icon quick reference. Every docs link is live or lands with this PR; npx and Docker scope
+  are called out explicitly.
+- **README restored essentials from main** — the redesign had condensed away sections existing on main; added back compact docs-linked coverage for built-in agent chat/local UI, local video watch, updating/from-source, the browser-engine matrix, environment variables, MCP client setup and skills, the prompt-injection security model, testing/CI/contributing and troubleshooting.
+- **README captcha-solve video (real OBS capture)** — the top recording is now a 1:52 cut (1:28→3:20) of the real OBS Studio desktop capture with the top Brave browser chrome removed: DSH chat on the left and real Chrome on a new profile on the right, showing MCP `webrain interact drag_path` solving Baidu's draw-the-curve CAPTCHA and the verified `svcp_stk` redirect to the Baidu SERP. Timing and content unchanged; `docs/images/video/captcha-solve.mp4` is muted (1600×790) and `captcha-solve-poster.png` links to it.
+- **CLI guide: scrape from the terminal without an LLM** (`docs/reference/cli.mdx`) — quick start,
+  which-command matrix and worked recipes for `webrain read`, `tool scrape`, `tool extract`,
+  `serp`, `spider`/`crawl`, `pdf`, `screenshot`, `watch`, `diff`, `batch`, logged-in
+  sessions and raw CDP control.
+- **Landing page refresh** — hero with Agent-prompt-first install tabs (macOS/Linux, Windows,
+  Dockerfile pulling the published GHCR image), Mintlify-style syntax-coloured code views, typed
+  command lines with a green caret, auto-switching typed Workflow windows, rotating dot-matrix
+  Earth + spider scene as a fixed left background, swipeable recorded-run carousel, structured
+  search, local-by-design, real-terminal proof, first-run steps, comparison table and expanded FAQ.
+- **Docker / GHCR documented** — `ghcr.io/prokopis3/webrain:latest` and version tags (linux/amd64)
+  in README, deployment and the landing Dockerfile tab; local `docker build` kept as the source path.
+- **SEO pass** — title/description refreshed, custom 1200×630 OG/Twitter cover at
+  `docs/images/landing/og-cover.png` served absolutely from `https://docs.webrain.sh`, keyword
+  frontmatter on high-intent pages, keyword-rich comparison heading and four new FAQ entries.
+- **ARCHITECTURE / AGENTS** — MCP tool names corrected to bare names and the CLI-without-LLM surface
+  and Docker image added as first-class entry points.
+
+### Added
+
+- **One-shot all-engine SERP sets.** `webrain serp --engine all` / `--engines all`
+  (and MCP `engine: "all"` / `engines: ["all"]`) expands to every concrete engine
+  (`duckduckgo`, `bing`, `google`, `brave`, `yahoo`, `baidu`, `yandex`) in one
+  RRF-fused reply. The CLI launches one Chrome when a browser-bound engine is in
+  the set and closes it after the search; single-engine `google` keeps its warm
+  session.
+- **Rust wreq Chrome-145 HTTP/2 fallback for browserless HTTPS fetches.** `ureq`
+  still handles the fast pooled path first; when a WAF gates it (Cloudflare,
+  Baidu BIOC, Yandex SmartCaptcha), times out, or returns a transport/non-2xx
+  error, the request retries once through `wreq` with BoringSSL Chrome-145 TLS
+  and HTTP/2 fingerprinting (per-proxy client cache, cookie jar, proxy auth,
+  gzip/brotli/zstd). Covers scrape, schema/autoschema extraction, read,
+  SERP/HTTP search helpers, `if_changed`, `fetch_links_http`, crawl bodies,
+  sitemap discovery, URL validation, downloads and PDF URLs.
+
+### Fixed
+
+- **SERP multi-Chrome routing — reuse the live `CDP_URL` browser, never launch a
+  second Chrome onto a busy port.** `webrain serp --engine google` (and browser
+  sets/brave) attaches to the live endpoint selected by `CDP_URL` (default
+  `http://127.0.0.1:9222`); if none is live it launches on that loopback port
+  with a per-endpoint profile (`google`, `google-<port>`), so several Chrome
+  CDPs stay isolated. A default 9222 occupied by a non-CDP listener falls back to
+  a free 9230+ port instead of failing with "port already has a CDP endpoint";
+  an explicit busy `CDP_URL` reports the attach error. The launch no longer uses
+  `--incognito`: inside an incognito Chrome, `Target.createTarget` created tabs
+  in the default context and opened a second real Chrome window. One-shot
+  `brave`/sets hold and kill their launched Chrome; `--http` never connects a
+  browser at all. Concurrent MCP sessions serialize cold launches through one
+  process-wide lock, and a Chrome launch that hands off to an existing
+  same-profile instance now adopts that instance's CDP endpoint instead of
+  failing. Verified live: four concurrent CLI agents on one warm Chrome (all 5
+  rows, 8.4 s wall, tabs back to baseline), four concurrent MCP sessions on one
+  server (5.1 s wall), three concurrent MCP sessions cold-starting one endpoint
+  (all 3 rows, one Chrome, one page), one 9222 Chrome across repeated Google runs,
+  `CDP_URL=http://127.0.0.1:9455` launching/attaching its own profile,
+  `--engines google,brave,yahoo` returning 10/10/10 rows, and `--engines all`
+  returning 10 rows from five contributing engines in one command.
+- **Browserless `webrain_batch` (`scrape`/`read`) and `webrain_search` work
+  without CDP** from both MCP and `webrain tool`; they no longer demand a
+  browser connection before reaching the HTTP engines.
+- **HTTP-200 challenge shells are classified instead of emitted as content.**
+  Baidu BIOC and Yandex SmartCaptcha pages are reported as explicit challenges
+  in scrape/read/batch paths; `read` no longer returns captcha HTML as markdown.
+- **`http_get_body` leaves non-gate statuses to the caller**, fixing the HTTP
+  crawl `Retry-After` handling (429 must reach the retry scheduler, not be
+  replaced by an imposter request).
+- **Linux OpenSSL-backed `chat` builds link again:** wreq enables BoringSSL's
+  `prefix-symbols` on Linux GNU, and the `webrain` build script passes the
+  shared OS `libssl.so`/`libcrypto.so` by absolute path when `chat` is enabled
+  so OS OpenSSL and prefixed BoringSSL can coexist in one binary.
+- **Static musl builds stay on the ureq-only fallback** instead of requiring a
+  C++ musl cross-toolchain for BoringSSL; non-musl Linux/macOS/Windows keep the
+  wreq Chrome-145 escalation.
+- **`webrain read --browser` and `webrain obscura` allow 60s for a page
+  navigation** (was the 30s CDP/Obscura default unless explicitly overridden),
+  so slow JS-heavy pages rendered by lightweight engines can finish instead of
+  timing out.
+- **MCP guide and reference docs now match current SERP/browser behavior.** The
+  embedded `guide` and `serp` tool descriptions no longer claim an ephemeral
+  incognito/guest Chrome; they describe normal per-endpoint Chrome, list
+  parallel engine sets and `all`, include `network`/`autoschema` batch ops, and
+  document `--engines`/`--http`, non-stealth launch, the additional
+  Lightpanda/install environment variables, and refreshed dependency entries in
+  the docs changelog.
+- **Dependency refresh: `sysinfo` 0.40.5.** Memory probes now handle the
+  fallible `System::new()` constructor and report unknown (`0` MB) instead of
+  panicking; the `soak` example and tab-budget callers remain coherent.
+- **Dependency refresh: `zip` 9.10.0.** Engine/archive extraction continues
+  through the existing zip-slip guarded extractor with the refreshed crate.
+- **Dependency refresh: `htmd` 0.8.1.** HTML-to-Markdown conversion for
+  `webrain read` and batch markdown uses the refreshed converter.
+- **Dependency refresh: `rusqlite` 0.44.0.** The `chat` feature's bundled
+  SQLite conversation store uses the refreshed driver.
+- **Dependency refresh: `copilot-sdk` 2.0.16.** The optional `chat` feature
+  uses the refreshed SDK; its public API usage stays unchanged.
+
+## [0.24.3] - 2026-12-18
+
+This patch closes the gaps exposed after 0.24.0: Google result cards with
+opaque `/goto` links and metadata-only cites now resolve every organic row in
+its own scratch tab, MCP tool names are bare with per-tool `--help` and
+copyable examples, and `interact` gains a trusted cross-call pointer holder
+(`pointer_down` / `pointer_move` / `pointer_up`) for manual mid-drag steering.
+The `/captcha-solve` skill and the reference docs are synced with the new
+surface.
+
+### Added
+
+- **Trusted cross-call pointer holder: `interact action=pointer_down` / `pointer_move` / `pointer_up`.**
+  Previously `hold` only pressed and released in place and `drag`/`drag_path` pressed, moved, and
+  released inside one call, so an agent could not keep the mouse down while taking screenshots or
+  evaluating state between moves. The new raw-CDP `Input.dispatchMouseEvent` actions press at
+  `(x,y)`, move with the left button held across separate tool calls, and release at the last
+  position — for manual mid-drag steering of sliders, canvas widgets, and cross-origin CAPTCHAs.
+  One active gesture per backend (`pointer_move`/`pointer_up` require `pointer_down`), with the
+  CAPTCHA workflow skill updated to use it.
+- **`webrain tool <name> --help` — per-tool arguments and copyable examples.** The CLI
+  printed one generic `tool` page, so the only way to learn a tool's JSON shape was to
+  read the source. `tool_help()` in `webrain-mcp/src/tools.rs` now renders the advertised
+  schema: `USAGE`, each argument's type / `required` / enum / default, one to three
+  `webrain tool <name> '{...}'` examples (`tool_examples()`), and the exit codes. It is
+  served by `webrain tool <name> --help`, `webrain help tool <name>`, and it stays out of
+  `list_tools()` so the LLM-facing token cost is unchanged.
+- **CLI warnings that name the fix instead of failing silently.** A missing required
+  argument (`webrain tool navigate`), an unknown tool, a malformed JSON blob and the
+  no-browser case now each print one stderr line plus `run: webrain tool <name> --help`
+  and exit `2` (tool error keeps exit `1`, `--help`/success `0`). `webrain tool` with no
+  name lists the 19 tools and the hint. `--url` now fills a required `url` argument
+  instead of only pre-navigating, so `webrain tool scrape --url https://example.com` works.
+- **Terminal-oriented docs.** `docs/reference/cli.mdx` gained a "`webrain tool` from a
+  terminal" section — tool listing, `--help` sample output, JSON / `@args.json` / `--url`
+  / `--raw` / `session_id` argument forms, the exit-code table, and the browserless tools
+  (so a terminal user without Chrome knows which calls work). `docs/reference/tools.mdx`
+  gained the naming note.
+
+### Changed
+
+- **MCP tool names are bare: `navigate`, `observe`, `extract`, … (no `webrain_` prefix).**
+  The server advertises the 19 consolidated tools without the prefix, so MCP wire names
+  read `webrain-navigate` instead of `webrain-webrain_navigate`. `normalize_name()` accepts
+  the old `webrain_*` spelling everywhere (`map_surface`, `call_tool`, `family_of`,
+  `handle_tools_call`, HTTP loop, `state_tool`, `keep_tools_for`), so saved prompts and older
+  clients keep dispatching; `webrain_*` legacy executor names (`webrain_click`,
+  `webrain_snapshot`, …) are unchanged internally. The chat permission card and the chat
+  bridge label strip the prefix, `webrain install skills` no longer warns on the old
+  spelling, and user-facing help/error strings now say the bare name (`guide(topic=…)`,
+  the challenge retry hint, the proxy-credentials error). 841 references across 76
+  docs/skill files were renamed to the bare names.
+
+### Fixed
+
+- **Google SERP results with opaque `/goto?url=CAES…` links and metadata-only `<cite>` cards are returned.**
+  Google's current Instagram-style result cards ship no target URL in the DOM — the anchor is
+  `/goto?url=…`, the `ping` repeats the opaque token, and `<cite>` is metadata such as
+  "1.6K+ likes · 7 years ago". `parse_google` dropped every such row, so `webrain serp --engine google`
+  retried four fresh tabs and returned zero results for ~50 s. The parser now keeps each opaque
+  redirect, and the browser paths resolve every row in its own scratch tab (real Chrome runs
+  Google's `/goto` JS challenge; a single-target backend falls back to the direct 302 `Location`).
+  Rows that still cannot resolve are dropped, never returned as `google.com`. Measured on the
+  reported query with a fresh profile: page 0/1/2 each resolved 9/9 organic rows (27 total), and
+  `--limit 20` returned **20 real Instagram URLs** from three pages instead of no data;
+  regression tests cover the metadata-cite parser shape and the redirect hop.
+- **Google retry no longer leaks a scratch tab on a multi-tab browser.** `browser_search_isolated`
+  already opens a fresh tab for each retry; `specific_engine` also opened and activated an extra
+  tab before every retry. That outer tab is now opened only for a single-target backend.
+- **Warm Chrome/engine launches detach caller stdio.** `spawn_and_wait` now routes the spawned
+  Chrome/lightpanda/obscura stdin/stdout/stderr to null, so a deliberately warm browser cannot
+  keep the caller's pipe open after `webrain` itself has exited.
 
 ## [0.24.0] - 2026-12-13
 
@@ -73,6 +271,21 @@ conditional GET.
 
 ### Added
 
+- **The README is now a landing page; the docs do the explaining.** It was 968 lines covering install,
+  CLI, engines, captchas, benchmarks, env vars and architecture — everything a new reader needs *later*
+  and nothing they need first. It is now ~170 lines: the one-sentence positioning, a real recorded run
+  (`docs/images/demo-run.gif` — actual `webrain_navigate` + `webrain_extract` output captured
+  2026-12-11 on Chrome 158, timed 1.9 s / 0.09 s), install in one command, one captured MCP
+  input→output pair, the honest challenge table, four dated numbers and a docs map. The removed
+  material lives in `concepts/architecture`, `concepts/capabilities`, `benchmarks`, `installation`,
+  `reference/cli`, `reference/environment`, `concepts/browsers` and `guides/chat`. Three claims were
+  corrected against the code while moving: navigation does **not** wait out an interstitial (only the
+  login/launch flow does), "no Node.js" was false for the `copilot` runtime, and the capability table
+  now separates implemented / best-effort / detect-only with a "widget cleared ≠ destination content"
+  caveat. The static chat screenshot (`docs/images/chat-html-answer.png`) was removed; the real chat
+  recording (`chat-turn.gif`) moved into the chat guide. Adds the `@ixnk/webrain` npx wrapper
+  (`integrations/npm/webrain-cli`) — a zero-dependency downloader that SHA-256-verifies the release
+  binary — with a manual publish workflow.
 - **`observe{what:"pixel"}` honours `format`/`quality`.** Tiles were hard-wired to PNG: `format`
   was documented as screenshot-only because a *cropped* tile has to be re-encoded in-process (CDP's
   `Page.captureScreenshot` only encodes a capture it makes itself), and the payload field is still
@@ -6914,7 +7127,9 @@ reach the capability. Measured on 50 SERP URLs at concurrency 8: 50/50 ok,
 - **core**: regex `url` pattern unterminated-char-literal build error.
 - **core**: open-tab double-load (tab opened blank, then navigated once).
 
-[Unreleased]: https://github.com/prokopis3/webrain/compare/v0.24.0...HEAD
+[Unreleased]: https://github.com/prokopis3/webrain/compare/v0.25.0...HEAD
+[0.25.0]: https://github.com/prokopis3/webrain/compare/v0.24.3...v0.25.0
+[0.24.3]: https://github.com/prokopis3/webrain/compare/v0.24.0...v0.24.3
 [0.24.0]: https://github.com/prokopis3/webrain/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/prokopis3/webrain/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/prokopis3/webrain/compare/v0.21.0...v0.22.0

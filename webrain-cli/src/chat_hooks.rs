@@ -196,6 +196,7 @@ mod tests {
             "edit_file",
             "run_shell",
             "terminal",
+            "webrain-navigate",
             "webrain-webrain_navigate",
         ] {
             assert!(

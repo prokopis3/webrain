@@ -54,7 +54,7 @@ regex = "1"
 # Structured SERP parsing (webrain_serp): pure-Rust CSS selector extraction.
 scraper = "0.29"
 # HTML → Markdown (turndown.js-equivalent, pure Rust) for webrain_batch op=markdown.
-htmd = "0.6"
+htmd = "0.8"
 # Optional: Google Pdfium for PDF text extraction (handles ALL fonts).
 # Download pdfium from https://github.com/bblanchon/pdfium-binaries/releases
 pdfium-render = { version = "0.9", optional = true }
@@ -74,7 +74,7 @@ flate2 = "1"
 # Available memory for the tab budget (memory_tab_budget in backends/cdp.rs) and
 # for the soak example. host_stats() only knows /proc, so it answers
 # available:false on Windows and macOS; this is the cross-platform read.
-sysinfo = "0.33"
+sysinfo = "0.40"
 # agent-browser-style engine install: Chrome for Testing archives are .zip on
 # every platform, so no tar needed (see src/install.rs).
 zip = "9"
@@ -84,3 +84,19 @@ pdf-inspector = "1.14.1"
 # Zero-code alternative (the implemented path): `obscura serve --host 0.0.0.0
 # --stealth` in Docker maps :9222 — CdpBackend drives it via
 # CDP_URL=ws://127.0.0.1:9222/devtools/browser (raw ws:// passthrough in resolve_ws).
+
+# Chrome TLS/HTTP2 fingerprint parity (BoringSSL + GREASE/HTTP2 settings) for
+# WAF-gated pages: ureq's rustls path cannot emit Chrome's JA3/JA4. Kept as an
+# escalation so ordinary fetches stay on the pure-Rust pooled agent. musl
+# static builds use the ureq-only fallback (BoringSSL needs a C++ musl
+# cross-toolchain that musl-tools does not ship). `prefix-symbols` avoids
+# BoringSSL clashing with OpenSSL-linked features (chat/network-forwarding) on
+# Linux; btls-sys ignores it on macOS/Windows.
+[target.'cfg(not(target_env = "musl"))'.dependencies]
+wreq = { version = "0.16", features = ["gzip", "brotli", "deflate", "zstd", "cookies"] }
+wreq-util = "0.2"
+
+# The symbol prefixer only supports ELF targets; enabling it on Windows/macOS
+# would rename the Rust bindings while btls-sys skips the static archives.
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+wreq = { version = "0.16", features = ["prefix-symbols"] }
