@@ -59,7 +59,7 @@ helpers/
 
 - `webrain tool` lists the 19 tools; `webrain tool <name> '<json>'` runs any of
   them from a shell. For engine/tool routing see `docs/guides/agent-decision-guide.mdx`
-  in the repo, or `webrain tool guide '{"topic":"index"}'` at runtime.
+  in the repo, or `webrain tool guide '{"topic":"tools"}'` at runtime.
 - `webrain tool eval '{"js":"@helpers/quotes.js"}'` reads the JS file from
   disk (the same `@path` works for `batch op=eval`). Paths resolve from
   the shell's current directory; a missing `@file` is treated as literal JS and

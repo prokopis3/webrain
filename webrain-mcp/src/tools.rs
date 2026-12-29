@@ -1651,6 +1651,33 @@ mod exec_tests {
     }
 
     #[tokio::test]
+    async fn exec_scrape_runs_without_a_backend() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            if let Ok((mut s, _)) = listener.accept() {
+                let mut buf = [0u8; 1024];
+                let _ = s.read(&mut buf);
+                let body = "<html><body><div class=\"x\">exec-ok</div></body></html>";
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = s.write_all(reply.as_bytes());
+            }
+        });
+        let out = call_exec(
+            None,
+            &json!({"steps": [{"op": "scrape", "args": {"url": format!("http://{addr}/")}}]}),
+        )
+        .await;
+        assert_eq!(out["status"], "ok", "{out}");
+        assert_eq!(out["results"][0]["ok"], true);
+        assert!(out.to_string().contains("exec-ok"), "{out}");
+    }
+
+    #[tokio::test]
     async fn exec_rejects_nested_exec_and_session_management() {
         let out = call_exec(
             None,
@@ -3240,6 +3267,15 @@ async fn call_step(backend: Option<&CdpBackend>, name: &str, args: &Value) -> Va
             match backend.add_init_script(&js).await {
                 Ok(_) => json!({"status": "ok"}),
                 Err(e) => err(e),
+            }
+        }
+        "webrain_fetch_http" => {
+            // Browserless scrape/read steps in an `exec` program must not
+            // require a CDP connection (main's lib short-circuit does the same).
+            let a = args.clone();
+            match tokio::task::spawn_blocking(move || fetch_http_from_args(&a)).await {
+                Ok(v) => v,
+                Err(e) => json!({"status": "error", "message": e.to_string()}),
             }
         }
         other => {

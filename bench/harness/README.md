@@ -73,4 +73,3 @@ product change between runs.
 Hermetic 5-task CI subset (`docs/benchmarks/harness-local-ci-3rep.json`, 15 runs
 per arm): 15/15 each; mean total tokens **27 673 / 1 900 / 4 808**; mean tool
 calls 1 / 1 / 1; mean wall 3.3 / 1.8 / 3.1 s.
-
