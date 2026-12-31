@@ -15,7 +15,10 @@ agent with shell access:
 
 ```text
 Install webrain from https://docs.webrain.sh/installation (or a release binary).
-Run `webrain install` once so a browser engine is available.
+Run `webrain install` once so a browser engine is available, and start it
+(for example `webrain launch quickstart demo "https://example.com" --port 9222`
+in another terminal, or `webrain obscura --port 9224` after
+`webrain install --engine obscura`).
 Register `webrain mcp` as a stdio MCP server in my client configuration.
 Verify with `webrain doctor`, then call navigate and extract
 on https://example.com. Report the doctor result and the first tool result,
@@ -57,9 +60,16 @@ Then, in any terminal — the quick path:
 
 ```bash
 webrain install          # 1. Download Chrome for Testing (first time only)
-webrain doctor           # 2. Verify engines, CDP ports, vault and MCP
-webrain mcp --http 9223  # 3. Start the MCP server on http://127.0.0.1:9223/mcp
+webrain mcp --http 9223  # 2. Start the MCP server on http://127.0.0.1:9223/mcp
 ```
+
+`webrain install` only downloads the engine. Start one in another terminal before
+browser tool calls: `webrain launch quickstart demo "https://example.com" --port 9222`
+(real Chrome, persistent profile), or install Obscura and run
+`webrain obscura --port 9224` with `CDP_URL=http://127.0.0.1:9224`. Static
+`scrape` and `read` need no engine. `webrain doctor` exits 0 when a standard CDP
+port (9222/9224/9225) is reachable; it reports engines, vault and the optional
+HTTP MCP port 9223, not a custom `CDP_URL`.
 
 Prefer stdio? `webrain mcp` with no flag serves the same 19 tools over stdio.
 Already have Node 18+ or Bun? [The npm / Bun path](/installation-npx) installs the
@@ -133,8 +143,8 @@ webrain install
 </CodeGroup>
 
 <Note>
-  Prebuilt binaries — install script, Homebrew, Scoop, `cargo install` — are
-  built **with** `--features pdfium`, so `pdf` `op=render` (PDF pages →
+  Prebuilt binaries — install script, Homebrew, Scoop — are built **with**
+  `--features pdfium`, so `pdf` `op=render` (PDF pages →
   PNG tiles for vision) is available in every release. The library is bound at
   runtime, so fetch it once:
 
@@ -160,14 +170,13 @@ cargo build --release --bin webrain --features pdfium   # what the release build
 ```
 
 `--features pdfium` is what the published binaries carry — add `,chat` to that
-cargo build for `webrain chat`. `cargo install webrain` passes no features, so a
-from-source install there is the plain binary.
-
-Add `--features pdfium` to that `cargo build` if you need `pdf`
-`op=render` (`cargo install webrain` does not pass features). Then
-`webrain install pdfium` — it downloads the bblanchon/pdfium-binaries build for
-this OS/arch into the engine cache, which is loaded at runtime rather than linked
-in.
+cargo build for `webrain chat`. `webrain` is not published on crates.io; use
+`cargo install --git https://github.com/prokopis3/webrain webrain-cli` (the
+workspace package is `webrain-cli`). That build does not enable `pdfium` by
+default: pass `--features pdfium` to the cargo install/build if you need `pdf`
+`op=render`. Then `webrain install pdfium` — it downloads the
+bblanchon/pdfium-binaries build for this OS/arch into the engine cache, which is
+loaded at runtime rather than linked in.
 
 Add `--features chat` for `webrain chat`. Two consequences worth knowing before
 you type it:
@@ -272,9 +281,10 @@ webrain install watch    # ffmpeg+ffprobe, yt-dlp, whisper-cli + GGUF model — 
 webrain install vision   # llama-server + the default local vision model — powers watch --vision + vision
 ```
 
-`install vision` takes exactly one model id (`--model <id>` or the bare
-positional `install vision <id>`); anything else prints the choices with
-download size and RAM/VRAM instead of fetching a repo:
+`install vision` accepts catalog ids only (`--model <id>` or the bare positional
+`install vision <id>`), and installs the default `qwen3-vl-2b` when no id is
+passed. An unknown id prints the choices with download size and RAM/VRAM instead
+of fetching a repo:
 
 ```bash
 webrain install vision --help                    # every id, with download + RAM/VRAM

@@ -12,10 +12,11 @@ Cursor supports MCP servers via a project `.mcp.json`. Register webrain there an
 ```bash
 webrain --version
 webrain install     # once: browser engine for JS pages and logins
-webrain doctor      # exit 0 = healthy, 2 = broken
+webrain launch quickstart demo "https://example.com" --port 9222  # keep running in another terminal
+webrain doctor      # exit 0 = a CDP browser is reachable, 2 = broken
 ```
 
-`scrape`, `search`, HTTP `serp` engines and `batch` `read` work without a browser; interactive pages need Chrome or another engine. Other install paths: [Installation](/installation).
+`scrape`, `search`, HTTP `serp` engines and `batch` `read` work without a browser; interactive pages need a running Chrome or another engine (`webrain launch ... --port 9222`, or `CDP_URL` pointing at one). `webrain install` only downloads it. Other install paths: [Installation](/installation).
 
 ## Setup
 

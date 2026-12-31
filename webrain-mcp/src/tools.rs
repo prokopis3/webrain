@@ -105,7 +105,9 @@ pub const AGENT_GUIDE: &str = r#"webrain — agent decision guide (call this fir
                  deduped, paginated
   pdf            pdf work (op: page|extract|render|images) — extract takes a
                  path or http(s) URL (paths[] batches); render = PNG tiles and
-                 needs a --features pdfium build + pdfium.dll/libpdfium.so on PATH
+                 needs a --features pdfium build + the runtime library
+                 (`webrain install pdfium` puts it in the engine cache; beside
+                 the executable also works)
   download       files/media (engine: http|ytdlp)
   watch          video → transcript + frames
   session        browser/auth/session state (op: open|close|list|cookies|
@@ -117,6 +119,18 @@ pub const AGENT_GUIDE: &str = r#"webrain — agent decision guide (call this fir
   stats          host health (load, memory, browser process count) — separates
                  "the page is slow" from "the machine is out of memory"
   guide      this guide
+
+OPT-IN HARNESS (ADR-008) — additive, off by default
+- `webrain-harness` skill: CLI-first helpers under `helpers/` + `webrain tool`;
+  install with `webrain install skills`, read via guide(topic="skill:webrain-harness").
+- `WEBRAIN_MCP_MODE=exec`: one `exec` schema `{steps:[{op,args}], stop_on_error?}`
+  running normal tool steps sequentially on one routed session (no nested exec or
+  session open/close/list; 64-step cap). Browserless scrape/PDF steps work offline.
+- `WEBRAIN_CDP=1`: gated raw `cdp` call `{method, params}` on the routed page;
+  allowlisted domains, denied Browser/process methods, redacted replies, audited.
+  From CLI pair `navigate` then `cdp` inside one `exec` program.
+- Keep the default 19-tool surface for one-shot tasks; use the harness for
+  multi-step, repeatable, or site-specific work with a shell (docs/guides/harness.mdx).
 
 BROWSER / PROFILE / SESSION / CHALLENGE MODEL
 - Browser identity, profile, and session are EXECUTION STATE. Never treat a
@@ -173,8 +187,9 @@ BROWSER / PROFILE / SESSION / CHALLENGE MODEL
                                         # (load at boot / save); it does NOT lift per-conn
                                         # jar isolation while the server is running
     lightpanda  serve [--user-agent UA] [--cookie in.json] [--cookie-jar out.json]
-  `webrain obscura` passes ONLY --stealth (no --storage-dir/--user-agent) — launch
-  the binary directly from WEBRAIN_BROWSERS_DIR for those. obscura refuses a
+  `webrain obscura` forwards launch flags from WEBRAIN_OBSCURA_PROXY, _USER_AGENT,
+  _STORAGE_DIR, _WORKERS, _ALLOW_PRIVATE_NETWORK, _OBEY_ROBOTS and WEBRAIN_OBSCURA_ARGS;
+  launch the binary directly only for flags this build does not model. obscura refuses a
   0.0.0.0 bind without OBSCURA_CDP_TOKEN (>=32 bytes). Its /json/version keeps
   advertising the built-in UA — check navigator.userAgent after navigate instead.
 - THE SERP CHROME IS A PURPOSE BROWSER, NOT AN ENGINE — it attaches to the live
@@ -191,8 +206,9 @@ BROWSER / PROFILE / SESSION / CHALLENGE MODEL
   queue in the clearance profile burns the clearance.
 - obscura will NEVER pass an INTERACTIVE Turnstile/Cloudflare challenge — upstream
   lists "Cloudflare interactive challenges" under "what stealth does not handle".
-  Its stealth TLS is a fixed wreq Profile::Chrome145 while navigator reports
-  Chrome/143, `canvas.getContext('webgl')` is null, and Turnstile's own JS hangs
+  Its stealth TLS is a fixed wreq Profile::Chrome145 while the browser UA follows
+  the installed Obscura build (older builds reported Chrome/143; 0.3.0 reports
+  Chrome/145), `canvas.getContext('webgl')` is null, and Turnstile's own JS hangs
   there (issue #389). Pointing `--user-agent` at an unrelated version only widens
   the TLS-vs-JS mismatch for an interactive check; the one exception is a
   clearance import, which is best-effort with the minting Chrome's exact UA and
@@ -428,6 +444,11 @@ ENVIRONMENT — read at PROCESS START, a tool call cannot change them
   - WEBRAIN_BROWSERS_DIR / WEBRAIN_CHROME / WEBRAIN_LIGHTPANDA / WEBRAIN_OBSCURA
     — engine discovery. "engine not found" means one of these is wrong or
     nothing is installed (`webrain install --engine obscura|lightpanda`).
+  - WEBRAIN_OBSCURA_WORKERS, WEBRAIN_OBSCURA_PROXY, WEBRAIN_OBSCURA_USER_AGENT,
+    WEBRAIN_OBSCURA_STORAGE_DIR, WEBRAIN_OBSCURA_ALLOW_PRIVATE_NETWORK,
+    WEBRAIN_OBSCURA_OBEY_ROBOTS and WEBRAIN_OBSCURA_ARGS — launch-time flags
+    forwarded by `webrain obscura`; CDP cannot set them later.
+  - WEBRAIN_TZ / WEBRAIN_LOCALE — emulated timezone/locale to match the proxy exit.
   - WEBRAIN_PROFILES_DIR / WEBRAIN_VAULT_DIR — persistent browser profiles and
     the encrypted vault. Profiles are what keeps a challenge solved across
     calls; a moved profile root looks exactly like "logged out".
@@ -6432,6 +6453,7 @@ mod guide_tests {
         assert!(intro.unwrap().contains("agent decision guide"));
         let titles: Vec<&str> = sections.iter().map(|(t, _)| *t).collect();
         assert!(titles.iter().any(|t| t.starts_with("19 TOOLS")));
+        assert!(titles.iter().any(|t| t.starts_with("OPT-IN HARNESS")));
         assert!(titles.iter().any(|t| t.starts_with("EXTRACTION MATRIX")));
         assert!(titles.iter().any(|t| t.starts_with("MULTI-AGENT")));
 
@@ -6443,9 +6465,16 @@ mod guide_tests {
             .iter()
             .find(|(t, _)| t.starts_with("ENVIRONMENT"))
             .expect("environment section");
-        for var in ["CDP_URL", "WEBRAIN_STEALTH_NOISE", "WEBRAIN_NO_STATE"] {
+        for var in [
+            "CDP_URL",
+            "WEBRAIN_STEALTH_NOISE",
+            "WEBRAIN_NO_STATE",
+            "WEBRAIN_OBSCURA_ARGS",
+        ] {
             assert!(env.1.contains(var), "env section names {var}");
         }
+        assert!(AGENT_GUIDE.contains("webrain-harness"));
+        assert!(!AGENT_GUIDE.contains("passes ONLY --stealth"));
         let delegation = sections
             .iter()
             .find(|(t, _)| t.starts_with("MULTI-AGENT"))

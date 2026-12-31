@@ -374,7 +374,7 @@ const ENV: &[(&str, &[(&str, &str)])] = &[
             ),
             (
                 "WEBRAIN_FETCH_TIMEOUT_SECS",
-                "per-attempt HTTP timeout for installs (300)",
+                "per-attempt HTTP timeout for installs (60)",
             ),
             (
                 "WEBRAIN_DOWNLOAD_MAX_BYTES",

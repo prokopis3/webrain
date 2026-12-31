@@ -30,7 +30,7 @@ scripts live as long as the tab.
 | `WEBRAIN_OBSCURA_STORAGE_DIR` | `--storage-dir` for `webrain obscura` — persist cookies/storage across runs | — |
 | `WEBRAIN_OBSCURA_ALLOW_PRIVATE_NETWORK` | Set `1` for `--allow-private-network`: obscura blocks loopback/RFC1918/link-local by default (SSRF guard), which also blocks local dev servers | off |
 | `WEBRAIN_OBSCURA_OBEY_ROBOTS` | Set `1` for `--obey-robots` on obscura's own navigation | off |
-| `WEBRAIN_OBSCURA_ARGS` | Extra whitespace-separated args appended to `obscura serve` — escape hatch for flags this build does not model (e.g. `--font-dir`, `--quiet`) | — |
+| `WEBRAIN_OBSCURA_ARGS` | Extra whitespace-separated args appended to `obscura serve` — escape hatch for flags this build does not model (e.g. `--font-dir`, `--quiet`, `--platform android`, `--identity NAME`) | — |
 | `WEBRAIN_PROFILES_DIR` | Per-account browser profile root | `%APPDATA%\webrain\profiles` / XDG data dir, i.e. `~/.local/share/webrain/profiles` |
 | `WEBRAIN_MAX_TABS` | Cap on concurrent tabs an engine may open — lower it on a small box where a wide `batch` would thrash memory. Pinning it also **skips the admission refusal** below: an explicit number is a decision, not an estimate | engine default |
 | `WEBRAIN_RESPONSE_BUDGET` | Bytes of row text/data a batch reply may carry before later rows are returned truncated (`rows_truncated`, `bytes_returned`, `budget_bytes` in the reply's `stats`) | `8388608` (8 MiB) |

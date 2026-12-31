@@ -12,10 +12,11 @@ VS Code's Copilot Chat supports MCP servers declared in `.vscode/mcp.json`. With
 ```bash
 webrain --version
 webrain install     # once: Chrome for Testing and the local engine
-webrain doctor      # exit 0 = healthy, 2 = broken
+webrain launch quickstart demo "https://example.com" --port 9222  # keep running in another terminal
+webrain doctor      # exit 0 = a CDP browser is reachable, 2 = broken
 ```
 
-Browserless tools (`scrape`, `search`, HTTP `serp` engines, `crawl` sitemap/`http_only`, `pdf` extract, `watch`, `stats`, `guide`) work without an engine; `navigate`, `observe`, `interact` and interactive logins need one. Other install paths: [Installation](/installation).
+Browserless tools (`scrape`, `search`, HTTP `serp` engines, `crawl` sitemap/`http_only`, `pdf` extract, `watch`, `stats`, `guide`) work without an engine; `navigate`, `observe`, `interact` and interactive logins need a running engine (`webrain launch ... --port 9222`, or `CDP_URL` pointing at one). `webrain install` only downloads it. Other install paths: [Installation](/installation).
 
 ## Setup
 

@@ -29,11 +29,12 @@ is **detection, not bypass** — passing a gate still needs real Chrome + a
 persistent profile + a session (below).
 
 <Warning>
-  **obscura CANNOT pass interactive challenges.** Its stealth TLS is a fixed
-  `Chrome145` profile while the UA claims Chrome/143, `canvas.getContext('webgl')`
-  is null, and the challenge JS hangs (issue #389). lightpanda is in the same
-  boat. Only real Chrome works. (The render build does paint — the failure is
-  the challenge VM, not the layout engine.)
+  **obscura CANNOT pass interactive challenges.** Its stealth transport is a
+  fixed build profile (the browser UA version follows the installed build),
+  standard builds return `null` from `canvas.getContext('webgl')`, and the
+  challenge JS hangs (issue #389). lightpanda is in the same boat. Only real
+  Chrome works. (The render build does paint — the failure is the challenge VM,
+  not the layout engine.)
 </Warning>
 
 ## The native way (persistent profile + real Chrome + session)

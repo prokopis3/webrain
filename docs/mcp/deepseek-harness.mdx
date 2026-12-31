@@ -132,7 +132,7 @@ mcp-client instance`.
 | Install fails with `'pnpm' is not recognized` | the harness process has no `pnpm` | install pnpm for the user that runs the harness, then retry |
 | Install fails with `ERR_PNPM_ADDING_TO_ROOT` | the profile is a pnpm workspace root and pnpm refuses the add | add `ignore-workspace-root-check=true` to the profile's `.npmrc`, then retry |
 | Tool calls time out on heavy pages | the default call budget is below the page's cost | raise `toolCallTimeoutMs` on the `webrain-mcp` row |
-| Navigation fails with a missing browser/engine | `webrain install` never ran | run `webrain install`, then `webrain doctor` |
+| Navigation fails with a missing browser/engine | no CDP engine is running at `CDP_URL` | run `webrain install`, start one (`webrain launch <service> <profile> <url> --port 9222` or `webrain obscura --port 9224`), then `webrain doctor` |
 | `navigate` returns a `challenge` | the page is gated | use real Chrome: `webrain launch <service> <profile> <url>` then `webrain login`, or point `CDP_URL` at that Chrome |
 
 ## Related
