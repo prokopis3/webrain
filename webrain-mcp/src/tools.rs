@@ -2972,6 +2972,26 @@ pub async fn search_from_args(arguments: &Value) -> Value {
     .unwrap_or_else(|e| json!({"status":"error","message":format!("search task failed: {e}")}))
 }
 
+fn read_opts_from_args(args: &Value) -> webrain_core::read::ReadOpts {
+    webrain_core::read::ReadOpts {
+        outline_only: args
+            .get("outline")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        filter: args
+            .get("filter")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(String::from),
+        max_chars: args
+            .get("max_chars")
+            .and_then(|v| v.as_i64())
+            .map(|n| n.max(0) as usize)
+            .unwrap_or(0),
+        proxy: None,
+    }
+}
+
 /// Browserless batch ops (`scrape`, `read`): same engines and row shape as
 /// `webrain_batch`, callable before any CDP backend exists. Returns `None` for
 /// browser ops so the normal call_batch path handles them.
@@ -3040,23 +3060,7 @@ pub async fn batch_http_from_args(args: &Value) -> Option<Value> {
                 .and_then(|v| v.as_i64())
                 .map(|n| n.max(0) as usize)
                 .unwrap_or(0);
-            let read = webrain_core::read::ReadOpts {
-                outline_only: args
-                    .get("outline")
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(false),
-                filter: args
-                    .get("filter")
-                    .and_then(|v| v.as_str())
-                    .filter(|s| !s.is_empty())
-                    .map(String::from),
-                max_chars: args
-                    .get("max_chars")
-                    .and_then(|v| v.as_i64())
-                    .map(|n| n.max(0) as usize)
-                    .unwrap_or(0),
-                proxy: None,
-            };
+            let read = read_opts_from_args(args);
             batch_read(&urls, concurrency, proxy.as_deref(), &query, top_k, &read).await
         }
         _ => unreachable!(),
@@ -5037,23 +5041,7 @@ async fn call_batch(backend: &CdpBackend, name: &str, args: &Value) -> Value {
                             .unwrap_or(0);
                         // `--filter`/`--outline`/`--max` of the verb, per row: the
                         // caller should not have to re-implement the selection.
-                        let read = webrain_core::read::ReadOpts {
-                            outline_only: args
-                                .get("outline")
-                                .and_then(|v| v.as_bool())
-                                .unwrap_or(false),
-                            filter: args
-                                .get("filter")
-                                .and_then(|v| v.as_str())
-                                .filter(|s| !s.is_empty())
-                                .map(String::from),
-                            max_chars: args
-                                .get("max_chars")
-                                .and_then(|v| v.as_i64())
-                                .map(|n| n.max(0) as usize)
-                                .unwrap_or(0),
-                            proxy: None,
-                        };
+                        let read = read_opts_from_args(args);
                         batch_read(urls, concurrency, proxy.as_deref(), &query, top_k, &read).await
                     }
                     "interact" => {

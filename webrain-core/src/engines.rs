@@ -5139,14 +5139,8 @@ pub async fn batch_markdown(
     opts: &crate::backends::cdp::NavOpts,
 ) -> Vec<BatchResult> {
     let query = query.to_string();
-    let converter = std::sync::Arc::new(
-        htmd::HtmlToMarkdown::builder()
-            .skip_tags(vec!["script", "style", "noscript"])
-            .build(),
-    );
     batch_map(browser, urls, concurrency, opts, move |b, sid, _url| {
         let query = query.clone();
-        let converter = converter.clone();
         async move {
             let html = b
                 .eval_session(
@@ -5157,15 +5151,13 @@ pub async fn batch_markdown(
                 .as_str()
                 .unwrap_or("")
                 .to_string();
-            let mut md = converter
-                .convert(&html)
-                .map_err(|e| anyhow::anyhow!("htmd markdown conversion failed: {e}"))?;
+            let (title, mut md) = crate::markdown::html_to_markdown_with_title(&html);
             if !query.trim().is_empty() && top_k > 0 {
                 // ponytail: fence-aware chunk + existing bm25_filter (the same
                 // prune crawl4ai's fit_markdown does, zero LLM).
                 md = prune_md(&md, &query, top_k);
             }
-            Ok((String::new(), md, None))
+            Ok((title, md, None))
         }
     })
     .await
