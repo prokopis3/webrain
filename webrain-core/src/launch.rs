@@ -311,23 +311,12 @@ fn spawn_and_wait(
 /// removed — Chrome shows an "unsupported command-line flag" warning banner for
 /// them (a visible fingerprint) and they're detectable. All automation masking
 /// is CDP-level (attach_and_init's stealth_js).
-fn launch_chrome_opt(
-    service: &str,
-    profile: &str,
+fn chrome_launch_args(
     port: u16,
+    profile_dir: &std::path::Path,
     headed: bool,
     proxy: Option<&str>,
-) -> anyhow::Result<Launched> {
-    if port_open(port) {
-        anyhow::bail!("port {port} already has a CDP endpoint — another Chrome is running there");
-    }
-    // service/profile are user-supplied and joined into --user-data-dir: a
-    // name containing `/` or `..` would escape the profiles root.
-    validate_profile_component(service)?;
-    validate_profile_component(profile)?;
-    let profile_dir = profiles_dir().join(service).join(profile);
-    std::fs::create_dir_all(&profile_dir)?;
-
+) -> anyhow::Result<Vec<String>> {
     let mut args = vec![
         format!("--remote-debugging-port={port}"),
         "--remote-debugging-address=127.0.0.1".to_string(),
@@ -356,6 +345,30 @@ fn launch_chrome_opt(
         args.push("--headless=new".to_string());
     }
     args.push("about:blank".to_string());
+    Ok(args)
+}
+
+fn launch_chrome_opt(
+    service: &str,
+    profile: &str,
+    port: u16,
+    headed: bool,
+    proxy: Option<&str>,
+) -> anyhow::Result<Launched> {
+    if port_open(port) {
+        anyhow::bail!("port {port} already has a CDP endpoint — another Chrome is running there");
+    }
+    // service/profile are user-supplied and joined into --user-data-dir: a
+    // name containing `/` or `..` would escape the profiles root.
+    validate_profile_component(service)?;
+    validate_profile_component(profile)?;
+    let profile_dir = profiles_dir().join(service).join(profile);
+    std::fs::create_dir_all(&profile_dir)?;
+
+    // SERP relies on Target.createTarget for opaque redirects. Launching Chrome
+    // with --incognito made that call open a tab in the default context and pop
+    // a second, real-profile Chrome window; profile launches stay normal Chrome.
+    let args = chrome_launch_args(port, &profile_dir, headed, proxy)?;
     spawn_and_wait(
         &chrome_path(),
         &args,
@@ -606,7 +619,9 @@ pub fn launch_obscura(port: u16) -> anyhow::Result<Launched> {
 
 #[cfg(test)]
 mod tests {
-    use super::{loopback_cdp_port, reject_browser_proxy_auth, verify_by_cdp_signature};
+    use super::{
+        chrome_launch_args, loopback_cdp_port, reject_browser_proxy_auth, verify_by_cdp_signature,
+    };
 
     /// The caller spells it "Chrome"; the old case-sensitive compare skipped the
     /// CDP-signature check for exactly the engine that has one.
@@ -639,6 +654,22 @@ mod tests {
             loopback_cdp_port("wss://chrome.browserless.io?token=x"),
             None
         );
+    }
+
+    #[test]
+    fn profile_chrome_launch_args_never_request_incognito_or_guest() {
+        let profile = std::path::Path::new("profile-dir");
+        let headed = chrome_launch_args(9222, profile, true, None).expect("headed args");
+        assert!(headed.iter().any(|a| a == "--remote-debugging-port=9222"));
+        assert!(headed.iter().any(|a| a == "--user-data-dir=profile-dir"));
+        assert!(
+            !headed.iter().any(|a| a == "--incognito" || a == "--guest"),
+            "SERP profile Chrome must be normal Chrome, got {headed:?}"
+        );
+        assert!(!headed.iter().any(|a| a == "--headless=new"));
+
+        let headless = chrome_launch_args(9222, profile, false, None).expect("headless args");
+        assert!(headless.iter().any(|a| a == "--headless=new"));
     }
 
     // The extras are what the retry path keys on: an empty vec must mean "no
