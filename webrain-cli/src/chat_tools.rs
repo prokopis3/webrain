@@ -868,6 +868,11 @@ fn sessions() -> &'static Mutex<Sessions> {
     S.get_or_init(|| Mutex::new(Sessions::default()))
 }
 
+/// Recover a poisoned lock: one bad worker thread must not take the job registry down.
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
+
 /// Where a finished job is announced. This module has no bus of its own — one
 /// process has one event stream and it belongs to the server — so `chat serve`
 /// installs its publisher once, at boot.
@@ -891,7 +896,7 @@ fn announce_when_over(id: u64, label: String) {
         loop {
             std::thread::sleep(Duration::from_millis(400));
             let exit = {
-                let mut s = sessions().lock().unwrap();
+                let mut s = lock(sessions());
                 match s.all.get_mut(&id) {
                     Some(t) => t.exit(),
                     // Stopped from the page: that path already told the reader, and
@@ -924,9 +929,12 @@ fn terminal(
         "start" => term_start(command, cwd),
         "send" => {
             let (id, out) = {
-                let mut s = sessions().lock().unwrap();
+                let mut s = lock(sessions());
                 let id = which(&s, id)?;
-                let t = s.all.get_mut(&id).expect("which() returns a live id");
+                let t = s
+                    .all
+                    .get_mut(&id)
+                    .ok_or_else(|| format!("terminal {id} is gone"))?;
                 t.stdin
                     .write_all(format!("{input}\n").as_bytes())
                     .and_then(|_| t.stdin.flush())
@@ -940,9 +948,12 @@ fn terminal(
         }
         "read" => {
             let (out, exit) = {
-                let mut s = sessions().lock().unwrap();
+                let mut s = lock(sessions());
                 let id = which(&s, id)?;
-                let t = s.all.get_mut(&id).expect("which() returns a live id");
+                let t = s
+                    .all
+                    .get_mut(&id)
+                    .ok_or_else(|| format!("terminal {id} is gone"))?;
                 (t.out.clone(), t.exit())
             };
             let text = taken(&out);
@@ -955,9 +966,13 @@ fn terminal(
         }
         "stop" => {
             let (id, mut t) = {
-                let mut s = sessions().lock().unwrap();
+                let mut s = lock(sessions());
                 let id = which(&s, id)?;
-                (id, s.all.remove(&id).expect("which() returns a live id"))
+                let t = s
+                    .all
+                    .remove(&id)
+                    .ok_or_else(|| format!("terminal {id} is gone"))?;
+                (id, t)
             };
             let _ = t.child.kill();
             let _ = t.child.wait();
@@ -1033,16 +1048,16 @@ fn ended(code: Option<i32>) -> String {
 /// shows. Reading it consumes nothing, so a snapshot and a model read never
 /// race for the same bytes.
 pub(crate) fn jobs() -> Vec<Value> {
-    let mut s = sessions().lock().unwrap();
+    let mut s = lock(sessions());
     let mut ids: Vec<u64> = s.all.keys().copied().collect();
     ids.sort_unstable();
     ids.into_iter()
-        .map(|id| {
-            let t = s.all.get_mut(&id).expect("the id came from this map");
+        .filter_map(|id| {
+            let t = s.all.get_mut(&id)?;
             let exit = t.exit();
             let running = exit.is_none();
-            let log = t.out.lock().unwrap();
-            json!({
+            let log = lock(&t.out);
+            Some(json!({
                 "id": id,
                 "command": t.label,
                 "pid": t.child.id(),
@@ -1052,7 +1067,7 @@ pub(crate) fn jobs() -> Vec<Value> {
                 // anything", it is not a byte-accurate reader.
                 "bytes": log.text.len(),
                 "output": last(&log.text, TAIL),
-            })
+            }))
         })
         .collect()
 }
@@ -1062,9 +1077,11 @@ pub(crate) fn jobs() -> Vec<Value> {
 /// from the page must not eat bytes the model has not been shown.
 pub(crate) fn job_stop(id: u64) -> Result<String, String> {
     let mut t = {
-        let mut s = sessions().lock().unwrap();
+        let mut s = lock(sessions());
         let id = which(&s, Some(id))?;
-        s.all.remove(&id).expect("which() returns a live id")
+        s.all
+            .remove(&id)
+            .ok_or_else(|| format!("terminal {id} is gone"))?
     };
     let _ = t.child.kill();
     let _ = t.child.wait();
@@ -1101,7 +1118,7 @@ fn term_start(command: Option<&str>, cwd: &str) -> Result<String, String> {
     if let Some(pipe) = child.stderr.take() {
         drain(pipe, out.clone());
     }
-    let mut s = sessions().lock().unwrap();
+    let mut s = lock(sessions());
     // Finished jobs stay readable, but not forever: this process can run for
     // hours and every `start` would otherwise leave its log on the heap.
     let mut dead: Vec<u64> = s.all.keys().copied().collect();
@@ -1144,7 +1161,7 @@ fn drain<R: Read + Send + 'static>(mut pipe: R, out: Arc<Mutex<Log>>) {
             if n == 0 {
                 break;
             }
-            let mut log = out.lock().unwrap();
+            let mut log = lock(&out);
             log.text.push_str(&String::from_utf8_lossy(&buf[..n]));
             // shortcut: the last 100 KB of a chatty process, not the whole log;
             // a longer tail is heap nobody reads.
@@ -1168,7 +1185,7 @@ fn drain<R: Read + Send + 'static>(mut pipe: R, out: Arc<Mutex<Log>>) {
 /// the cursor, it does not drain — so the page can still read the tail after the
 /// model has seen everything.
 fn taken(out: &Arc<Mutex<Log>>) -> String {
-    let mut log = out.lock().unwrap();
+    let mut log = lock(&out);
     let new = log.text[log.shown..].to_string();
     log.shown = log.text.len();
     if new.is_empty() {
@@ -1362,6 +1379,20 @@ mod tests {
 
     fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
         ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    #[test]
+    fn poisoned_job_lock_is_recovered() {
+        let m = Mutex::new(1u32);
+        let _ = std::thread::scope(|s| {
+            s.spawn(|| {
+                let _guard = m.lock().unwrap();
+                panic!("poison the test lock");
+            })
+            .join()
+        });
+        assert!(m.is_poisoned());
+        assert_eq!(*lock(&m), 1);
     }
 
     #[test]

@@ -70,6 +70,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Runtime panic-safety hardening (Cloudflare outage methodology).** wreq
+  impersonation runtime/worker failures now return errors instead of panicking;
+  missing HTTP responses, empty drag paths, and missing local-vision stacks
+  become normal errors; download/chat shared locks recover from poison; token
+  accounting falls back to `chars / 4` if the bundled tokenizer fails. Added
+  ADR-010 and regression tests for the worker-panic and poisoned-lock paths.
 - **SERP single-browser launch guard and ADR.** Profile Chrome launch args are
   now built in one pure helper and covered by a regression test asserting
   normal Chrome (never `--incognito`/`--guest`) with the persistent

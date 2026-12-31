@@ -470,8 +470,10 @@ fn clear_jpgs(dir: &Path) {
 /// (showinfo emits one per written frame, in order).
 fn parse_frame_paths(dir: &Path, stderr: &[u8]) -> Vec<Frame> {
     let stderr = String::from_utf8_lossy(stderr);
-    let ts: Vec<f64> = regex::Regex::new(r"pts_time:([0-9.]+)")
-        .unwrap()
+    let Ok(pts_re) = regex::Regex::new(r"pts_time:([0-9.]+)") else {
+        return Vec::new();
+    };
+    let ts: Vec<f64> = pts_re
         .captures_iter(&stderr)
         .filter_map(|c| c[1].parse().ok())
         .collect();
@@ -1252,7 +1254,11 @@ fn describe_frames(frames: &[Frame]) -> Result<String> {
             post_vision(&agent, &endpoint, Some(&key), &body)
         }
         VisionTarget::Local { model, mmproj } => {
-            let (server, _, _) = local.as_ref().expect("local target implies local stack");
+            let Some((server, _, _)) = local.as_ref() else {
+                return Err(anyhow::anyhow!(
+                    "local vision target has no local llama-server stack"
+                ));
+            };
             let endpoint = llama_vision_endpoint(server, &model, &mmproj)?;
             post_vision(&agent, &endpoint, None, &body)
         }

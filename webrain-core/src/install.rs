@@ -882,7 +882,10 @@ fn install_nemo_speech(force: bool) -> Result<PathBuf> {
         if p.is_file() {
             // Propagate: a missing DLL would leave an install that reports ok
             // and cannot run.
-            std::fs::copy(&p, dir.join(p.file_name().unwrap()))?;
+            let name = p
+                .file_name()
+                .with_context(|| format!("install source has no file name: {}", p.display()))?;
+            std::fs::copy(&p, dir.join(name))?;
         }
     }
     let _ = std::fs::remove_dir_all(&work);
@@ -1195,7 +1198,10 @@ fn install_ffmpeg(force: bool) -> Result<(PathBuf, PathBuf)> {
         if p.is_file() {
             // Propagate: a failed DLL copy (Windows avcodec-*.dll) must not
             // silently produce a broken install reported as "ok".
-            std::fs::copy(&p, dir.join(p.file_name().unwrap()))?;
+            let name = p
+                .file_name()
+                .with_context(|| format!("install source has no file name: {}", p.display()))?;
+            std::fs::copy(&p, dir.join(name))?;
         }
     }
     let _ = std::fs::remove_dir_all(&work);
@@ -1249,7 +1255,10 @@ fn install_whisper_bin(force: bool) -> Result<PathBuf> {
         let p = e.path();
         if p.is_file() {
             // Propagate: whisper.dll/ggml-cpu-*.dll must land or the install fails.
-            std::fs::copy(&p, dir.join(p.file_name().unwrap()))?;
+            let name = p
+                .file_name()
+                .with_context(|| format!("install source has no file name: {}", p.display()))?;
+            std::fs::copy(&p, dir.join(name))?;
         }
     }
     let _ = std::fs::remove_dir_all(&work);
@@ -1690,9 +1699,9 @@ fn download_to_file(url: &str, dest: &Path) -> Result<()> {
         } else {
             let _ = std::fs::remove_file(&sidecar);
         }
-        *completed.lock().unwrap() = recovered_set;
+        *completed.lock().unwrap_or_else(|p| p.into_inner()) = recovered_set;
     }
-    let recovered = completed.lock().unwrap().len() as u64;
+    let recovered = completed.lock().unwrap_or_else(|p| p.into_inner()).len() as u64;
     done.store(recovered * chunk, Ordering::Relaxed);
 
     // The .part is pre-allocated so parallel chunks can write at any offset;
@@ -1709,7 +1718,12 @@ fn download_to_file(url: &str, dest: &Path) -> Result<()> {
     let fetch_url = final_url;
 
     let handles: Vec<_> = (0..workers)
-        .filter(|w| !completed.lock().unwrap().contains(&(*w as u64))) // skip recovered
+        .filter(|w| {
+            !completed
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .contains(&(*w as u64))
+        }) // skip recovered
         .map(|w| {
             let start = w as u64 * chunk;
             let end = (start + chunk - 1).min(total - 1);
@@ -1727,7 +1741,7 @@ fn download_to_file(url: &str, dest: &Path) -> Result<()> {
                     match fetch_chunk(&agent, &url, &part, start, end, &done) {
                         Ok(()) => {
                             // mark chunk done + persist, so a kill resumes here
-                            let mut c = completed.lock().unwrap();
+                            let mut c = completed.lock().unwrap_or_else(|p| p.into_inner());
                             c.insert(w as u64);
                             let body = c
                                 .iter()
@@ -1819,7 +1833,7 @@ fn download_to_file(url: &str, dest: &Path) -> Result<()> {
         }
         return Err(e);
     }
-    let completed_count = completed.lock().unwrap().len();
+    let completed_count = completed.lock().unwrap_or_else(|p| p.into_inner()).len();
     if completed_count < workers {
         anyhow::bail!("incomplete download: {completed_count}/{workers} chunks done for {name}");
     }

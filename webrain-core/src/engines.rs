@@ -3153,9 +3153,8 @@ impl SpiderEngine {
                         // supplied: a browserless crawl parses whatever HTML
                         // it got (links at least) instead of calling a short
                         // page an error.
-                        let shell = browser.is_some() && crate::render_need::needs_render(&body);
-                        if shell {
-                            let b = browser.expect("checked above");
+                        if let Some(b) = browser.filter(|_| crate::render_need::needs_render(&body))
+                        {
                             match b.navigate_opts(url, &self.nav_opts).await {
                                 Ok(st) if st.challenge.is_none() => {
                                     (Some(st.title), Some(st.text), st.links, None, None, false)
@@ -5488,24 +5487,26 @@ fn impersonate_client(proxy: Option<&str>) -> anyhow::Result<wreq::Client> {
 /// thread owns the block_on instead (no new runtime per call: the static one
 /// is shared and wreq keeps its own connection pool).
 #[cfg(not(target_env = "musl"))]
-fn block_on_impersonate<F, T>(future: F) -> T
+fn block_on_impersonate<F, T>(future: F) -> anyhow::Result<T>
 where
-    F: std::future::Future<Output = T> + Send,
+    F: std::future::Future<Output = anyhow::Result<T>> + Send,
     T: Send,
 {
-    static RT: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
+    static RT: std::sync::OnceLock<std::result::Result<tokio::runtime::Runtime, String>> =
+        std::sync::OnceLock::new();
     let rt = RT.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .worker_threads(2)
             .thread_name("webrain-impersonate")
             .build()
-            .expect("build wreq impersonation runtime")
+            .map_err(|e| format!("build wreq impersonation runtime: {e}"))
     });
+    let rt = rt.as_ref().map_err(|e| anyhow::anyhow!("{e}"))?;
     if tokio::runtime::Handle::try_current().is_ok() {
         std::thread::scope(|scope| match scope.spawn(|| rt.block_on(future)).join() {
             Ok(value) => value,
-            Err(_) => panic!("wreq impersonation worker panicked"),
+            Err(_) => Err(anyhow::anyhow!("wreq impersonation worker panicked")),
         })
     } else {
         rt.block_on(future)
@@ -7873,10 +7874,8 @@ pub fn download_files(urls: &[String], dir: &str, proxy: Option<&str>) -> Vec<Ba
                 let mut limited = std::io::Read::take(bytes.as_slice(), cap);
                 std::io::copy(&mut limited, &mut f)?
             } else {
-                let reader = resp
-                    .expect("ureq response present")
-                    .into_body()
-                    .into_reader();
+                let resp = resp.ok_or_else(|| anyhow::anyhow!("missing ureq response"))?;
+                let reader = resp.into_body().into_reader();
                 let mut limited = std::io::Read::take(reader, cap);
                 std::io::copy(&mut limited, &mut f)?
             };
@@ -7984,7 +7983,7 @@ impl PdfSource {
         let n = if let Some(bytes) = wreq_body {
             std::io::copy(&mut bytes.as_slice(), &mut f)?
         } else {
-            let resp = resp.expect("ureq response present");
+            let resp = resp.ok_or_else(|| anyhow::anyhow!("missing ureq response"))?;
             std::io::copy(&mut resp.into_body().into_reader(), &mut f)?
         };
         if n == 0 {
@@ -9243,5 +9242,27 @@ mod impersonation_helpers_tests {
             )
             .is_err()
         );
+    }
+
+    #[cfg(not(target_env = "musl"))]
+    #[test]
+    fn impersonation_worker_panic_becomes_error() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("test runtime");
+        rt.block_on(async {
+            let ok = super::block_on_impersonate(async { Ok::<u32, anyhow::Error>(7) });
+            assert_eq!(ok.expect("success result"), 7);
+
+            let failed: anyhow::Result<u32> = super::block_on_impersonate(async {
+                if std::hint::black_box(true) {
+                    panic!("simulated wreq panic");
+                }
+                Ok(7)
+            });
+            let err = failed.expect_err("worker panic must be returned as an error");
+            assert!(err.to_string().contains("worker panicked"), "{err}");
+        });
     }
 }
