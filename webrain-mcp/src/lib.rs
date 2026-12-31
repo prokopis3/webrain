@@ -1345,6 +1345,11 @@ pub async fn state_tool(tool_name: &str, arguments: &Value) -> Value {
     if service.is_empty() || profile.is_empty() {
         return json!({"status": "error", "message": "service and profile required"});
     }
+    for value in [service, profile] {
+        if let Err(e) = webrain_core::launch::validate_profile_component(value) {
+            return json!({"status": "error", "message": e.to_string()});
+        }
+    }
     let port: u16 = arguments
         .get("port")
         .and_then(|v| v.as_u64())
@@ -1678,6 +1683,9 @@ pub async fn run_stdio() -> anyhow::Result<()> {
 /// client's navigate→extract sequence persists across separate HTTP requests.
 /// ponytail: session = minted on initialize, reused via header, one backend each.
 struct SessionMeta {
+    /// Session id of the client that created (or was minted) this browser
+    /// profile. A caller may route to, replace, close or list only its own.
+    owner: String,
     backend: tokio::sync::Mutex<Option<CdpBackend>>,
     /// CDP_URL this session was opened with (None = inherited from env).
     cdp_url: Option<String>,
@@ -1693,6 +1701,7 @@ struct SessionMeta {
 impl Default for SessionMeta {
     fn default() -> Self {
         Self {
+            owner: String::new(),
             backend: tokio::sync::Mutex::new(None),
             cdp_url: None,
             proxy: None,
@@ -1727,9 +1736,10 @@ fn new_session_id() -> String {
 
 /// Which session id a request addresses. A management call stays on the header
 /// session; any other call may route via `arguments.session_id` (that is how
-/// `webrain_open_session(cdp_url=...)` switches navigate/batch). `"default"` is
-/// the header-less single-user session and is created on demand; every other id
-/// must already exist (see the rejection in `handle_http_conn`).
+/// `webrain_open_session(cdp_url=...)` switches navigate/batch). The caller
+/// header still owns the profile, so `handle_http_conn` checks ownership before
+/// serving it. `"default"` is the header-less single-user session and is created
+/// on demand; every other id must already exist.
 fn session_key_for(header: Option<&str>, arg: Option<&str>, is_management: bool) -> String {
     if is_management {
         header.unwrap_or("default").to_string()
@@ -1764,10 +1774,10 @@ fn bind_is_loopback(addr: &str) -> bool {
         .eq_ignore_ascii_case("localhost")
 }
 
-/// True when a `Host` header or `Origin` value names this machine: `localhost`, a
-/// loopback IP literal, or the opaque `null` a sandboxed page sends. A domain that
-/// merely starts with localhost (`localhost.evil.example`) is not loopback.
-fn authority_is_loopback(authority: &str) -> bool {
+/// True when a `Host` header or `Origin` value names this machine: `localhost` or
+/// a loopback IP literal. An opaque `null` origin (sandboxed/data: page) is NOT
+/// loopback. A domain that merely starts with localhost is not loopback either.
+pub fn authority_is_loopback(authority: &str) -> bool {
     let lower = authority.trim().to_ascii_lowercase();
     let authority = lower
         .split_once("://")
@@ -1779,8 +1789,7 @@ fn authority_is_loopback(authority: &str) -> bool {
         Some(rest) => rest.split(']').next().unwrap_or(""),
         None => authority.rsplit_once(':').map_or(authority, |(h, _)| h),
     };
-    host == "null"
-        || host == "localhost"
+    host == "localhost"
         || host
             .parse::<std::net::IpAddr>()
             .is_ok_and(|ip| ip.is_loopback())
@@ -2214,12 +2223,21 @@ async fn handle_http_conn(
                         map.remove(&stale);
                     }
                 }
-                map.insert(id.clone(), Arc::new(Default::default()));
+                map.insert(
+                    id.clone(),
+                    Arc::new(SessionMeta {
+                        owner: id.clone(),
+                        ..Default::default()
+                    }),
+                );
                 id
             } else {
                 // `default` is created on demand below; any other id must exist.
                 session_id.clone().unwrap_or_else(|| "default".to_string())
             };
+            // The client is the session id it presented (or the legacy
+            // header-less "default"). It may only address profiles it owns.
+            let caller = session_key.clone();
 
             // ── session management tools (no CDP connect, operate on HttpState) ──
             let method = msg.get("method").and_then(|v| v.as_str()).unwrap_or("");
@@ -2276,12 +2294,17 @@ async fn handle_http_conn(
             let session = {
                 let mut map = state.sessions.lock().await;
                 match map.get(&route_key).cloned() {
-                    Some(s) => s,
-                    None if route_key == "default" => map
+                    Some(s) if s.owner == caller => s,
+                    None if route_key == "default" && caller == "default" => map
                         .entry("default".to_string())
-                        .or_insert_with(|| Arc::new(Default::default()))
+                        .or_insert_with(|| {
+                            Arc::new(SessionMeta {
+                                owner: "default".to_string(),
+                                ..Default::default()
+                            })
+                        })
                         .clone(),
-                    None => {
+                    _ => {
                         let body = serde_json::to_string(&json!({
                             "jsonrpc": "2.0",
                             "id": id,
@@ -2330,80 +2353,93 @@ async fn handle_http_conn(
                             .and_then(|v| v.as_str())
                             .map(String::from)
                             .unwrap_or_else(new_session_id);
-                        let cdp = args
-                            .get("cdp_url")
-                            .and_then(|v| v.as_str())
-                            .map(String::from);
-                        let proxy = args.get("proxy").and_then(|v| v.as_str()).map(String::from);
-                        let meta = Arc::new(SessionMeta {
-                            backend: tokio::sync::Mutex::new(None),
-                            cdp_url: cdp.clone(),
-                            proxy: proxy.clone(),
-                            browser_context: tokio::sync::Mutex::new(None),
-                            used: std::sync::Mutex::new(std::time::Instant::now()),
-                        });
-                        // A proxy is a CONTEXT, not a flag: `--proxy-server` is fixed
-                        // for the Chrome process, so changing egress means a new
-                        // context and a new tab. Built here so a failure surfaces at
-                        // open rather than on the first page call.
-                        let keep_identity = args
-                            .get("keep_identity")
-                            .and_then(|v| v.as_bool())
-                            .unwrap_or(false);
-                        // Read the session we may be replacing BEFORE building the
-                        // context: its cookie jar is the identity that has to survive
-                        // the switch.
-                        let old = state.sessions.lock().await.get(&sid).cloned();
-                        let mut open_err: Option<String> = None;
-                        if let Some(p) = proxy.as_deref() {
-                            let conn = match cdp.as_deref() {
-                                Some(u) => CdpBackend::connect_with_url(u).await,
-                                None => CdpBackend::connect_default().await,
-                            };
-                            match conn {
-                                Ok(b) => match b.create_proxied_context(p).await {
-                                    Ok(ctx) => {
-                                        if keep_identity {
-                                            if let Some(prev) = old.as_ref() {
-                                                let from =
-                                                    prev.browser_context.lock().await.clone();
-                                                let _ = b
-                                                    .copy_context_cookies(from.as_deref(), &ctx)
-                                                    .await;
-                                            }
-                                        }
-                                        *meta.browser_context.lock().await = Some(ctx);
-                                        *meta.backend.lock().await = Some(b);
-                                    }
-                                    Err(e) => {
-                                        open_err = Some(format!(
-                                            "session {sid}: proxied context failed: {e}"
-                                        ))
-                                    }
-                                },
-                                Err(e) => {
-                                    open_err = Some(format!("session {sid}: cannot reach CDP: {e}"))
-                                }
-                            }
-                        }
-                        if let Some(message) = open_err {
-                            // Answered, not dropped: this function's tail writes the
-                            // reply, so an early `return` here would send nothing.
-                            json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":serde_json::to_string(&json!({"status":"error","message":message})).unwrap_or_default()}],"isError":true}})
+                        if state
+                            .sessions
+                            .lock()
+                            .await
+                            .get(&sid)
+                            .is_some_and(|s| s.owner != caller)
+                        {
+                            json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":r#"{"status":"error","message":"session id belongs to another caller"}"#}],"isError":true}})
                         } else {
-                            let existed = old.is_some();
-                            state.sessions.lock().await.insert(sid.clone(), meta);
-                            // Dispose the replaced session's context AFTER the insert, so
-                            // a failure here cannot leave the map without an entry. This is
-                            // the live switch: same session_id + a new proxy = new context.
-                            if let Some(prev) = old {
-                                let prev_ctx = prev.browser_context.lock().await.clone();
-                                let prev_backend = prev.backend.lock().await.take();
-                                if let (Some(c), Some(b)) = (prev_ctx, prev_backend) {
-                                    let _ = b.dispose_browser_context(&c).await;
+                            let cdp = args
+                                .get("cdp_url")
+                                .and_then(|v| v.as_str())
+                                .map(String::from);
+                            let proxy =
+                                args.get("proxy").and_then(|v| v.as_str()).map(String::from);
+                            let meta = Arc::new(SessionMeta {
+                                owner: caller.clone(),
+                                backend: tokio::sync::Mutex::new(None),
+                                cdp_url: cdp.clone(),
+                                proxy: proxy.clone(),
+                                browser_context: tokio::sync::Mutex::new(None),
+                                used: std::sync::Mutex::new(std::time::Instant::now()),
+                            });
+                            // A proxy is a CONTEXT, not a flag: `--proxy-server` is fixed
+                            // for the Chrome process, so changing egress means a new
+                            // context and a new tab. Built here so a failure surfaces at
+                            // open rather than on the first page call.
+                            let keep_identity = args
+                                .get("keep_identity")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false);
+                            // Read the session we may be replacing BEFORE building the
+                            // context: its cookie jar is the identity that has to survive
+                            // the switch.
+                            let old = state.sessions.lock().await.get(&sid).cloned();
+                            let mut open_err: Option<String> = None;
+                            if let Some(p) = proxy.as_deref() {
+                                let conn = match cdp.as_deref() {
+                                    Some(u) => CdpBackend::connect_with_url(u).await,
+                                    None => CdpBackend::connect_default().await,
+                                };
+                                match conn {
+                                    Ok(b) => match b.create_proxied_context(p).await {
+                                        Ok(ctx) => {
+                                            if keep_identity {
+                                                if let Some(prev) = old.as_ref() {
+                                                    let from =
+                                                        prev.browser_context.lock().await.clone();
+                                                    let _ = b
+                                                        .copy_context_cookies(from.as_deref(), &ctx)
+                                                        .await;
+                                                }
+                                            }
+                                            *meta.browser_context.lock().await = Some(ctx);
+                                            *meta.backend.lock().await = Some(b);
+                                        }
+                                        Err(e) => {
+                                            open_err = Some(format!(
+                                                "session {sid}: proxied context failed: {e}"
+                                            ))
+                                        }
+                                    },
+                                    Err(e) => {
+                                        open_err =
+                                            Some(format!("session {sid}: cannot reach CDP: {e}"))
+                                    }
                                 }
                             }
-                            json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":serde_json::to_string(&json!({"session_id":sid,"cdp_url":cdp,"proxied":proxy.is_some(),"identity":keep_identity,"created":!existed})).unwrap_or_default()}],"isError":false}})
+                            if let Some(message) = open_err {
+                                // Answered, not dropped: this function's tail writes the
+                                // reply, so an early `return` here would send nothing.
+                                json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":serde_json::to_string(&json!({"status":"error","message":message})).unwrap_or_default()}],"isError":true}})
+                            } else {
+                                let existed = old.is_some();
+                                state.sessions.lock().await.insert(sid.clone(), meta);
+                                // Dispose the replaced session's context AFTER the insert, so
+                                // a failure here cannot leave the map without an entry. This is
+                                // the live switch: same session_id + a new proxy = new context.
+                                if let Some(prev) = old {
+                                    let prev_ctx = prev.browser_context.lock().await.clone();
+                                    let prev_backend = prev.backend.lock().await.take();
+                                    if let (Some(c), Some(b)) = (prev_ctx, prev_backend) {
+                                        let _ = b.dispose_browser_context(&c).await;
+                                    }
+                                }
+                                json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":serde_json::to_string(&json!({"session_id":sid,"cdp_url":cdp,"proxied":proxy.is_some(),"identity":keep_identity,"created":!existed})).unwrap_or_default()}],"isError":false}})
+                            }
                         }
                     }
                     "webrain_close_session" => {
@@ -2414,7 +2450,14 @@ async fn handle_http_conn(
                         if sid.is_empty() || sid == "default" {
                             json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":r#"{"error":"cannot close default session"}"#}],"isError":true}})
                         } else {
-                            let removed = state.sessions.lock().await.remove(sid).is_some();
+                            let removed = {
+                                let mut map = state.sessions.lock().await;
+                                if map.get(sid).is_some_and(|s| s.owner == caller) {
+                                    map.remove(sid).is_some()
+                                } else {
+                                    false
+                                }
+                            };
                             json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":serde_json::to_string(&json!({"session_id":sid,"closed":removed})).unwrap_or_default()}],"isError":false}})
                         }
                     }
@@ -2422,6 +2465,7 @@ async fn handle_http_conn(
                         let map = state.sessions.lock().await;
                         let list: Vec<Value> = map
                             .iter()
+                            .filter(|(_, v)| v.owner == caller)
                             .map(|(k, v)| json!({"session_id":k,"cdp_url":v.cdp_url,"proxied":v.proxy.is_some()}))
                             .collect();
                         json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":serde_json::to_string(&json!({"sessions":list})).unwrap_or_default()}],"isError":false}})
@@ -2556,6 +2600,117 @@ mod tests {
         .await;
         assert!(bad.starts_with("HTTP/1.1 404"), "{bad}");
         assert!(bad.contains("unknown session"), "{bad}");
+    }
+
+    /// Session ids are per-client bearers: another caller's profile cannot be
+    /// listed, addressed via tool args, replaced by open, or closed.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn http_sessions_are_owned_and_not_enumerable() {
+        if std::env::var("WEBRAIN_HTTP_TOKEN").is_ok_and(|v| !v.trim().is_empty()) {
+            return;
+        }
+        let state = std::sync::Arc::new(HttpState {
+            sessions: tokio::sync::Mutex::new(Default::default()),
+            loopback: true,
+        });
+        fn request(body: &str, sid: Option<&str>) -> String {
+            let mut s = format!(
+                "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
+                body.len()
+            );
+            if let Some(sid) = sid {
+                s.push_str(&format!("Mcp-Session-Id: {sid}\r\n"));
+            }
+            s.push_str("\r\n");
+            s.push_str(body);
+            s
+        }
+        fn header(resp: &str) -> String {
+            resp.lines()
+                .find_map(|l| {
+                    l.strip_prefix("Mcp-Session-Id: ")
+                        .map(|s| s.trim().to_string())
+                })
+                .expect("initialize must hand out a session id")
+        }
+        fn body_of(resp: &str) -> String {
+            resp.split_once("\r\n\r\n")
+                .map(|(_, b)| b.to_string())
+                .unwrap_or_default()
+        }
+        async fn send(state: std::sync::Arc<HttpState>, body: &str, sid: Option<&str>) -> String {
+            http_exchange(state, request(body, sid), std::time::Duration::from_secs(5)).await
+        }
+        let init = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#;
+        let a = header(&send(state.clone(), init, None).await);
+        let b = header(&send(state.clone(), init, None).await);
+        assert_ne!(a, b);
+
+        let list = r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"session","arguments":{"op":"list"}}}"#;
+        let resp = send(state.clone(), list, Some(&a)).await;
+        assert!(resp.starts_with("HTTP/1.1 200"), "own list must work");
+        let body = body_of(&resp);
+        assert!(body.contains(&a), "own session must be listed");
+        assert!(
+            !body.contains(&b),
+            "another caller's session must not be listed"
+        );
+
+        let route = format!(
+            r#"{{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{{"name":"extract","arguments":{{"session_id":"{b}"}}}}}}"#
+        );
+        let resp = send(state.clone(), &route, Some(&a)).await;
+        assert!(
+            resp.starts_with("HTTP/1.1 404"),
+            "cross-session routing must be refused"
+        );
+
+        let reopen = format!(
+            r#"{{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{{"name":"session","arguments":{{"op":"open","session_id":"{b}","cdp_url":"http://127.0.0.1:1"}}}}}}"#
+        );
+        let resp = send(state.clone(), &reopen, Some(&a)).await;
+        assert!(
+            body_of(&resp).contains(r#""isError":true"#),
+            "replacing another caller's session must be refused"
+        );
+
+        let close = format!(
+            r#"{{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{{"name":"session","arguments":{{"op":"close","session_id":"{b}"}}}}}}"#
+        );
+        let resp = send(state.clone(), &close, Some(&a)).await;
+        let v: Value = serde_json::from_str(&body_of(&resp)).unwrap_or(Value::Null);
+        let text = v
+            .pointer("/result/content/0/text")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        assert!(
+            text.contains(r#""closed":false"#),
+            "closing another caller's session must be refused"
+        );
+
+        let own_child = r#"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"session","arguments":{"op":"open","session_id":"owned-child"}}}"#;
+        let resp = send(state.clone(), own_child, Some(&a)).await;
+        let v: Value = serde_json::from_str(&body_of(&resp)).unwrap_or(Value::Null);
+        assert_eq!(
+            v.pointer("/result/isError").and_then(|v| v.as_bool()),
+            Some(false)
+        );
+        let resp = send(state.clone(), list, Some(&a)).await;
+        assert!(
+            body_of(&resp).contains("owned-child"),
+            "owned child session must be listed"
+        );
+        let resp = send(state, list, Some(&b)).await;
+        let body = body_of(&resp);
+        assert!(
+            resp.starts_with("HTTP/1.1 200"),
+            "other caller's own session must remain usable"
+        );
+        assert!(
+            body.contains(&b),
+            "other caller's session must still belong to it"
+        );
+        assert!(!body.contains("owned-child"), "child session must not leak");
     }
 
     /// One raw HTTP exchange against `handle_http_conn`, with a client-side
@@ -2752,6 +2907,33 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn state_tool_rejects_path_like_service_and_profile() {
+        for (service, profile) in [
+            ("../x", "p"),
+            ("svc", "../../x"),
+            ("C:\\x", "p"),
+            ("a/b", "p"),
+            ("svc", "a:b"),
+            ("svc", "nul\0x"),
+        ] {
+            let v = state_tool(
+                "webrain_save_state",
+                &json!({"service": service, "profile": profile}),
+            )
+            .await;
+            assert_eq!(v["status"], "error");
+            assert!(
+                v["message"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("single path component"),
+                "unexpected error for {service:?}/{profile:?}: {}",
+                v["message"]
+            );
+        }
+    }
+
     #[test]
     fn vault_cdp_target_prefers_the_callers_endpoint() {
         let args = json!({"cdp_url": "wss://chrome.browserless.io?token=x"});
@@ -2927,7 +3109,7 @@ mod tests {
             Some("http://localhost:3080"),
             Some("localhost:9223")
         ));
-        assert!(request_authority_allowed(true, false, Some("null"), None));
+        assert!(!request_authority_allowed(true, false, Some("null"), None));
         assert!(authority_is_loopback("[::1]:9223"));
 
         // A remote page (or DNS rebinding) that routed its request to loopback is

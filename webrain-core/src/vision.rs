@@ -299,6 +299,14 @@ impl VectorStore {
     }
 }
 
+/// Reject a tag that could escape the vision store directory (or address a
+/// drive/stream) before it is joined into `{tag}.jsonl`.
+fn validate_tag(tag: &str) -> anyhow::Result<()> {
+    crate::launch::validate_profile_component(tag).map_err(|_| {
+        anyhow::anyhow!("invalid vision tag {tag:?} — must be a single path component")
+    })
+}
+
 /// Ask the bundled local Qwen3-VL about the current viewport (or a clip
 /// region) and return its text answer — the pixel workflow tool for captchas
 /// and visual QA: screenshot → local vision → answer. Unlike `describe_tiles`
@@ -710,6 +718,7 @@ pub async fn index_current_page(
     tile_h: f64,
     max_tiles: usize,
 ) -> anyhow::Result<Value> {
+    validate_tag(tag)?;
     let engine = crate::engines::TileEngine::new(tile_w, tile_h, max_tiles);
     let tiles = engine.tile(backend, None).await?;
     if tiles.is_empty() {
@@ -784,6 +793,7 @@ pub async fn index_current_page(
 
 /// Embed a text query and return the cosine top-k stored tile ids.
 pub fn retrieve(tag: &str, query: &str, k: usize) -> anyhow::Result<Value> {
+    validate_tag(tag)?;
     let mut store = VectorStore::new(tag, "vision");
     store.load()?;
     // Offline caption index (no embed backend): keyword-match over captions.
@@ -836,5 +846,15 @@ mod tests {
         assert!(top[0].1 > 0.99, "cosine score was {}", top[0].1);
 
         let _ = std::fs::remove_file(st2.path);
+    }
+
+    #[test]
+    fn vision_tag_is_a_single_safe_path_component() {
+        for bad in ["", ".", "..", "../x", "a/b", "a\\b", "C:tag", "nul\0tag"] {
+            assert!(validate_tag(bad).is_err(), "accepted unsafe tag {bad:?}");
+        }
+        for good in ["default", "page-1_v2", "site.example"] {
+            assert!(validate_tag(good).is_ok(), "rejected safe tag {good:?}");
+        }
     }
 }

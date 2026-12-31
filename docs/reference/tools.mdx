@@ -743,7 +743,7 @@ Destroy a named session pool and its browser backend. The `default` session cann
 </Accordion>
 
 <Accordion title="session(op=list)">
-List all active session pools with their session IDs and CDP URLs — discover sessions for subagent routing.
+List the active session pools owned by the calling client, with their session IDs and CDP URLs. Over HTTP, another caller's sessions are not listed and cannot be addressed, replaced or closed; named sub-sessions opened by the caller are owned by that caller.
 </Accordion>
 
 <Accordion title="session(op=close_launch)">

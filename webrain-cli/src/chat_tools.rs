@@ -284,6 +284,7 @@ pub(crate) fn within(root: &Path, p: &str) -> bool {
 
 /// The fence itself, with its reason — one implementation for both callers.
 fn resolved(root: &Path, p: &str) -> Result<PathBuf, String> {
+    let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let want = Path::new(if p.trim().is_empty() { "." } else { p });
     let joined = if want.is_absolute() {
         want.to_path_buf()
@@ -291,13 +292,28 @@ fn resolved(root: &Path, p: &str) -> Result<PathBuf, String> {
         root.join(want)
     };
     let norm = lexically(&joined);
-    if !norm.starts_with(root) {
+    if !norm.starts_with(&root) {
         return Err(format!("refusing {p}: outside {}", root.display()));
     }
-    match std::fs::canonicalize(&norm) {
-        Ok(real) if real.starts_with(root) => Ok(real),
-        Ok(real) => Err(format!("refusing {p}: resolves to {}", real.display())),
-        Err(_) => Ok(norm),
+    // The leaf may not exist yet (write/create). Walk up to the nearest existing
+    // ancestor, canonicalize it, and rebuild the suffix: a symlinked parent that
+    // leaves the root is refused instead of failing open on `canonicalize` error.
+    let mut probe = norm.as_path();
+    loop {
+        if let Ok(real) = std::fs::canonicalize(probe) {
+            if !real.starts_with(&root) {
+                return Err(format!("refusing {p}: resolves to {}", real.display()));
+            }
+            let suffix = norm.strip_prefix(probe).unwrap_or_else(|_| Path::new(""));
+            if suffix.as_os_str().is_empty() {
+                return Ok(real);
+            }
+            return Ok(real.join(suffix));
+        }
+        match probe.parent() {
+            Some(parent) if parent != probe => probe = parent,
+            _ => return Err(format!("refusing {p}: no existing ancestor inside root")),
+        }
     }
 }
 
@@ -1414,6 +1430,35 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_leaf_cannot_follow_a_symlinked_parent_out_of_root() {
+        let base = std::env::temp_dir().join(format!("webrain-fence-link-{}", std::process::id()));
+        let root = base.join("root");
+        let outside = base.join("outside");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let link = root.join("link");
+        #[cfg(windows)]
+        let made = std::os::windows::fs::symlink_dir(&outside, &link);
+        #[cfg(not(windows))]
+        let made = std::os::unix::fs::symlink(&outside, &link);
+        if made.is_ok() {
+            let target = link.join("sub").join("new.txt");
+            assert!(
+                resolved(&root, target.to_str().unwrap()).is_err(),
+                "a symlinked parent outside the root must be refused"
+            );
+        }
+        let ok = resolved(&root, "real/new.txt").unwrap();
+        assert!(
+            ok.starts_with(std::fs::canonicalize(&root).unwrap()),
+            "a missing leaf under a real directory stays inside root"
+        );
+        let _ = std::fs::remove_dir(&link);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn every_tool_asks_before_it_runs() {
         let tools = workspace_tools(None);
         assert_eq!(tools.len(), NAMES.len());
@@ -1532,11 +1577,8 @@ mod tests {
                 .unwrap_err()
                 .contains("empty")
         );
-        assert!(
-            edit("Cargo.toml", "zzzz-not-in-this-file", "x", false)
-                .unwrap_err()
-                .contains("no match")
-        );
+        let err = edit("Cargo.toml", "zzzz-not-in-this-file", "x", false).unwrap_err();
+        assert!(err.contains("no match"), "unexpected error: {err}");
         assert!(
             edit("Cargo.toml", "version", "x", false)
                 .unwrap_err()

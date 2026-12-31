@@ -108,7 +108,8 @@ fn refuse(tool: &str, args: &Value, root: &Path) -> Option<String> {
         return Some(format!(
             "`{name}` is disabled in `webrain chat`: it runs outside {} and skips the \
              fence. Use `run_shell` for one command, or `terminal` for a shell that \
-             stays open — both stay inside the directory and ask before they run.",
+             stays open — both start in the directory and ask before they run, but \
+             the commands themselves are not sandboxed.",
             root.display()
         ));
     }
