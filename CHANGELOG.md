@@ -70,6 +70,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **SERP single-browser launch guard and ADR.** Profile Chrome launch args are
+  now built in one pure helper and covered by a regression test asserting
+  normal Chrome (never `--incognito`/`--guest`) with the persistent
+  `--user-data-dir`; ADR-009 records the incognito `Target.createTarget`
+  second-window root cause and the v0.25.0 fix (stale v0.24.3 installs still
+  need an upgrade).
 - **Docker builder includes git and CMake for wreq/BoringSSL** — `btls-sys` runs git on its vendored BoringSSL tree and builds it with CMake; the Docker builder stage now installs `git`, `cmake`, `make`, `g++` and `libclang-dev`, fixing the v0.25.0 Engine image build.
 
 ## [0.25.0] - 2026-12-23
