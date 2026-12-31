@@ -8428,6 +8428,21 @@ pub fn pdf_render(
 const MAX_PDF_IMAGE_PIXELS: usize = 16 * 1024 * 1024;
 const MAX_PDF_DCT_BYTES: usize = 64 * 1024 * 1024;
 
+/// Decode a JPEG embedded image with explicit dimension and allocation limits.
+fn decode_pdf_jpeg(content: &[u8]) -> Option<image::DynamicImage> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(content))
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(16_384);
+    limits.max_image_height = Some(16_384);
+    limits.max_alloc = Some(MAX_PDF_IMAGE_PIXELS as u64 * 4);
+    reader.limits(limits);
+    let img = reader.decode().ok()?;
+    ((img.width() as usize).saturating_mul(img.height() as usize) <= MAX_PDF_IMAGE_PIXELS)
+        .then_some(img)
+}
+
 pub fn pdf_images(path: &str, pages: Option<&[u32]>, dir: Option<&str>) -> anyhow::Result<Value> {
     let src = PdfSource::open(path)?;
     let imgs = extract_images_lopdf(src.path(), pages, dir)?;
@@ -8545,7 +8560,7 @@ fn extract_images_lopdf(
                     };
                     let decoded: Option<image::DynamicImage> = match filter {
                         Some(b"DCTDecode") if content.len() <= MAX_PDF_DCT_BYTES => {
-                            image::load_from_memory(&content).ok()
+                            decode_pdf_jpeg(&content)
                         }
                         Some(b"FlateDecode") => {
                             let Some(dec) = inflate_bounded(&content, px.saturating_mul(4)) else {
