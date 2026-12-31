@@ -49,10 +49,11 @@ they are, when to create vs reuse, and how they carry authentication.
 - **Verify which engine you are actually on before diagnosing anything.** Session
   routing can silently leave you on the default browser; two handles then show the
   same page and you will "verify" the wrong engine. The tell:
-  `webgl: !!canvas.getContext('webgl')` -- **false + UA Chrome/143 = obscura**,
-  **true + UA Chrome/15x = real Chrome**. A Chrome/143 UA with `webgl: true`, or a
-  second handle reporting byte-identical page state, means the call did not go
-  where you think it did.
+  `webgl: !!canvas.getContext('webgl')` -- **false + a Chrome-shaped UA =
+  obscura** (standard build; the UA version follows the installed binary),
+  **true + UA Chrome/15x = real Chrome**. A Chrome-shaped UA with `webgl: true`,
+  or a second handle reporting byte-identical page state, means the call did not
+  go where you think it did.
 
 ## Auth state transfer (cross-browser cookies)
 1. Log in ONCE in real Chrome on a persistent profile (native login, vault+TOTP).
@@ -119,9 +120,12 @@ binary flags:
   debugging browser when the task ends — the profile retains login state.
   `0.0.0.0` is only acceptable inside a container where the network namespace is
   the boundary; obscura then requires `OBSCURA_CDP_TOKEN`.
-- `webrain obscura` passes **only** `--stealth` — no `--storage-dir`, no
-  `--user-agent`. For persistent identity or a UA override, launch the binary
-  directly: `%LOCALAPPDATA%/webrain/browsers/obscura-*/obscura.exe`.
+- `webrain obscura` forwards launch flags from `WEBRAIN_OBSCURA_PROXY`,
+  `WEBRAIN_OBSCURA_USER_AGENT`, `WEBRAIN_OBSCURA_STORAGE_DIR`,
+  `WEBRAIN_OBSCURA_WORKERS`, `WEBRAIN_OBSCURA_ALLOW_PRIVATE_NETWORK`,
+  `WEBRAIN_OBSCURA_OBEY_ROBOTS` and `WEBRAIN_OBSCURA_ARGS` (full table:
+  `docs/reference/environment.mdx`). Launch the binary directly only for a flag
+  this build does not model.
 - obscura refuses to serve CDP bound to `0.0.0.0` without `OBSCURA_CDP_TOKEN`
   (≥32 bytes). `webrain obscura` sidesteps it by binding 127.0.0.1; in Docker set
   the token or keep the bind on loopback.
@@ -141,11 +145,12 @@ Akamai bot manager active challenges. CAPTCHAs."* Stealth only covers *"basic bo
 detection that checks TLS fingerprint or User-Agent"*. Four hard reasons:
 
 1. **TLS is a fixed profile.** Stealth swaps in wreq/BoringSSL with
-   `Profile::Chrome145`, while `navigator.userAgent` reports Chrome/143 out of the
-   box. A `--user-agent` that does not match the minting Chrome only *widens* that
-   disagreement — upstream's own comment calls a TLS layer and JS layer that
-   disagree "a bot signal" — which is why even a clearance import is best-effort
-   (rule above), not a fix for an interactive gate.
+   `Profile::Chrome145`, while the browser UA follows the installed Obscura build
+   (older builds reported Chrome/143; 0.3.0 reports Chrome/145). A `--user-agent`
+   that does not match the minting Chrome only *widens* that disagreement —
+   upstream's own comment calls a TLS layer and JS layer that disagree "a bot
+   signal" — which is why even a clearance import is best-effort (rule above),
+   not a fix for an interactive gate.
 2. **No GPU.** `canvas.getContext('webgl')` returns `null` (verified). A browser
    claiming Windows Chrome with no WebGL context cannot be trusted; no flag fixes it.
 3. **The challenge VM doesn't run.** Turnstile's orchestrate VM broke on a stubbed

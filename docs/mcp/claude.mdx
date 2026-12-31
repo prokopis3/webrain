@@ -14,10 +14,11 @@ Install webrain and confirm the binary is on the PATH Claude will use:
 ```bash
 webrain --version
 webrain install     # once: downloads Chrome for Testing
-webrain doctor      # exit 0 = healthy
+webrain launch quickstart demo "https://example.com" --port 9222  # keep running in another terminal
+webrain doctor      # exit 0 = a CDP browser is reachable
 ```
 
-Static pages work through `scrape` with no browser; JS-rendered pages and logins need the engine from `webrain install`. Install options: [Installation](/installation).
+Static pages work through `scrape` with no browser; JS-rendered pages and logins need a running engine (`webrain launch ... --port 9222`, or `CDP_URL` pointing at an existing CDP server). `webrain install` only downloads it. Install options: [Installation](/installation).
 
 ## Claude Desktop
 

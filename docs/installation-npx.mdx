@@ -43,9 +43,13 @@ Then use the plain command:
 ```bash
 webrain --version
 webrain install          # first run: downloads Chrome for Testing
-webrain doctor
 webrain mcp --http 9223
 ```
+
+`webrain install` only downloads the engine; start one in another terminal
+before browser tool calls (`webrain launch quickstart demo "https://example.com" --port 9222`,
+or `webrain obscura --port 9224` with `CDP_URL=http://127.0.0.1:9224`). Then
+`webrain doctor` exits 0 when a CDP browser is reachable.
 
 ## Run without installing
 

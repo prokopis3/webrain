@@ -31,8 +31,9 @@ using the `mcp_webrain-*` tools.
    there. Detail: `docs/guides/agent-decision-guide.mdx` §2b.
 
 8. **Know which engine answered, and bridge cookies in-session.** Probe identity
-   before diagnosing: `webgl:false` + UA Chrome/143 = obscura, `webgl:true` +
-   Chrome/15x = real Chrome. Two `session_id`s showing identical page state are
+   before diagnosing: `webgl:false` + a Chrome-shaped UA = obscura (standard
+   build; the UA version follows the binary), `webgl:true` + Chrome/15x = real
+   Chrome. Two `session_id`s showing identical page state are
    one browser, not a working bridge. A cookie import fills the jar of the
    connection that wrote it, so import on the session that navigates and verify
    with an authenticated endpoint (200 vs 403) - never with `set: N / readback: N`.
@@ -61,6 +62,12 @@ Cursor, …). Follow `docs/guides/agent-decision-guide.mdx` — or just call the
 - **Docker:** published as `ghcr.io/prokopis3/webrain:latest` + version tags (linux/amd64);
   local `docker build -f docker/Dockerfile -t webrain .`; compose file owns loopback HTTP
   (`WEBRAIN_HTTP_ADDR`, `WEBRAIN_ALLOW_UNAUTHENTICATED`) and persistent volumes.
+- **Harness layer (opt-in, ADR-008):** the default 19 tools stay unchanged.
+  `WEBRAIN_MCP_MODE=exec` exposes one `exec` schema for sequential steps on one
+  routed session; `WEBRAIN_CDP=1` adds gated raw `cdp` on the routed page.
+  The bundled `webrain-harness` skill teaches the CLI-first helpers workflow
+  (`webrain install skills`, `guide(topic="skill:webrain-harness")`). Docs:
+  `docs/guides/harness.mdx`; reference: `docs/guides/agent-decision-guide.mdx`.
 - **Docs/landing changes:** run `cd docs && mintlify validate` before committing. Landing
   custom markup is sanitizer-limited (no canvas/circle/line/script); code text that must keep
   straight quotes or avoid auto-links goes through JSX expressions, not raw MDX text.

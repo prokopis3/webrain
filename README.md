@@ -54,7 +54,8 @@ Paste this into Claude Code, Cursor, Copilot, Codex, DeepSeek Harness, or any ag
 
 ```text
 Install webrain from https://docs.webrain.sh/installation, run `webrain install` once,
-register `webrain mcp` as a stdio MCP server in my client, then verify with `webrain doctor`
+start a browser engine (for example `webrain launch quickstart demo "https://example.com" --port 9222`
+in another terminal), register `webrain mcp` as a stdio MCP server in my client, then verify with `webrain doctor`
 and call navigate + extract on https://example.com. Report both results.
 ```
 
@@ -81,9 +82,14 @@ irm https://raw.githubusercontent.com/prokopis3/webrain/main/scripts/install.ps1
 
 ```bash
 webrain install          # downloads Chrome for Testing once
-webrain doctor           # proves the install end to end
+webrain doctor           # after starting an engine: exit 0 when a CDP browser is reachable
 claude mcp add webrain -- webrain mcp            # stdio; --http 9223 also supported
 ```
+
+`webrain install` only downloads the engine. Start one in another terminal before
+browser tool calls: `webrain launch quickstart demo "https://example.com" --port 9222`
+(real Chrome, persistent profile), or install Obscura and run
+`webrain obscura --port 9224` with `CDP_URL=http://127.0.0.1:9224`.
 
 Or run the published container (GHCR, linux/amd64 — pulls automatically; pin a tag such as `0.25.0`, or build locally with `docker build -f docker/Dockerfile -t webrain .`):
 

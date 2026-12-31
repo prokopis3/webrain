@@ -33,9 +33,10 @@ Highest-priority operational rules. Follow these before anything else.
     only describes the writer's jar. Measured 2026-11-21: same cookies, same
     engine, 403 on one connection and 200 on the other.
 12. **Know which engine answered before diagnosing.** Probe identity in the page:
-    `webgl:false` + UA Chrome/143 = obscura, `webgl:true` + Chrome/15x = real
-    Chrome. Two `session_id`s returning identical page state are ONE browser, not
-    two - that is a routing bug, not a working bridge.
+    `webgl:false` + a Chrome-shaped UA = obscura (standard build; the UA version
+    follows the binary), `webgl:true` + Chrome/15x = real Chrome. Two
+    `session_id`s returning identical page state are ONE browser, not two - that
+    is a routing bug, not a working bridge.
 13. **One retry, then diagnose.** A call that fails twice is a state bug (wedged
     engine, jar on another connection, unattached target), not bad luck. Wedged
     obscura signature: `/json/version` + `/json/list` answer, `Target.getTargets`

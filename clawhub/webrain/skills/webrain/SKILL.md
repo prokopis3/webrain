@@ -406,7 +406,7 @@ the old one and the change looks ignored.
 | `WEBRAIN_CDP=1` | Opt-in raw CDP escape hatch on the routed session: allowlisted domains, denied Browser/process methods, redacted replies, audit-logged. CLI `webrain tool cdp` needs a routed page — pair it with `navigate` in one `exec` program. Default off. |
 | `WEBRAIN_OBSCURA_PROXY` / `_USER_AGENT` / `_WORKERS` / `_STORAGE_DIR` | Passed to `obscura serve` at launch. CDP cannot set these later — a `cf_clearance` transfer needs `_USER_AGENT` to match the Chrome that minted it. |
 | `WEBRAIN_OBSCURA_ALLOW_PRIVATE_NETWORK=1` | Obscura blocks loopback/RFC1918 by default (SSRF guard); set it to hit a local dev server. |
-| `WEBRAIN_OBSCURA_ARGS` | Extra `obscura serve` flags this build does not model (`--font-dir`, `--quiet`). |
+| `WEBRAIN_OBSCURA_ARGS` | Extra `obscura serve` flags this build does not model (`--font-dir`, `--quiet`, `--platform android`, `--identity NAME`). |
 
 Full table with defaults: `docs/reference/environment.mdx`. The same list ships in
 the binary as `guide(topic="env")`.

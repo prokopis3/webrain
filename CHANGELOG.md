@@ -70,6 +70,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Docs and agent-guide accuracy pass.** Quickstart and installation now start a
+  CDP engine before browser calls (`webrain install` only downloads), the MCP
+  client configs use each client's real schema, `webrain doctor` exit semantics
+  and Cargo install paths are corrected, and the embedded `guide` plus skill
+  references now describe the opt-in harness layer, Obscura launch env vars and
+  version-following UA. `webrain help env` now shows the real
+  `WEBRAIN_FETCH_TIMEOUT_SECS` default (60).
 - **Runtime panic-safety hardening (Cloudflare outage methodology).** wreq
   impersonation runtime/worker failures now return errors instead of panicking;
   missing HTTP responses, empty drag paths, and missing local-vision stacks

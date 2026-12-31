@@ -1,7 +1,7 @@
 ---
 title: Agent Decision Guide
-description: "Which webrain MCP tool should your agent use? Map tasks — navigate, observe, interact, extract, crawl, batch, PDF, video, sessions — to 19 webrain tools."
-keywords: ["agent decision guide","which MCP tool to use","webrain tools","browser automation workflow","scraping decision table"]
+description: "Which webrain MCP tool should your agent use? Map tasks — navigate, observe, interact, extract, crawl, batch, PDF, video, sessions — to 19 webrain tools plus the opt-in harness."
+keywords: ["agent decision guide","which MCP tool to use","webrain tools","browser automation workflow","scraping decision table","webrain-harness","WEBRAIN_MCP_MODE=exec","raw CDP"]
 ---
 
 webrain exposes **19 intent-based MCP tools**. This page is a decision table:
@@ -32,6 +32,26 @@ runtime by `guide`.
 | Run arbitrary JavaScript in the page (or in a cross-origin iframe via `eval_in_frame`) | `eval` | — |
 | Run JS inside a specific cross-origin iframe (isolated world, reCAPTCHA/Turnstile frames) | `eval_in_frame` | `url_contains` + `js` |
 | Get this guide from the LLM at runtime | `guide` | — |
+
+## Opt-in harness layer
+
+The 19-tool surface is the default. For multi-step or site-specific work, the
+opt-in harness layer is additive:
+
+- **CLI + skill:** `webrain install skills` installs the bundled
+  `webrain-harness` skill; read it with `guide(topic="skill:webrain-harness")`.
+  Keep helpers under `helpers/` and run them with `webrain tool`.
+- **`exec` (`WEBRAIN_MCP_MODE=exec`):** advertises one schema,
+  `{steps:[{op,args}], stop_on_error?}`, running normal tool steps sequentially
+  on the call's routed session (64-step cap; no nested `exec` or session
+  management). Browserless `scrape` and PDF extract/render/images steps work
+  without a CDP connection.
+- **`cdp` (`WEBRAIN_CDP=1`):** adds one gated raw CDP call `{method,params}` on
+  the routed page (allowlisted domains, denied dangerous methods, redacted
+  replies, audit-logged). From the CLI, pair `navigate` then `cdp` in one
+  `exec` program.
+- See [Scraping Harness](/guides/harness) for recipes, benchmark details and
+  safety boundaries.
 
 ## Decision tree
 
@@ -164,3 +184,4 @@ Read the reply's `stats` before re-running. `challenged`, `retries` and the
 - [Structured Extraction](/guides/structured-extraction)
 - [Scraping at Scale](/guides/scrape-at-scale)
 - [Auth & Login](/guides/auth-and-login)
+- [Scraping Harness](/guides/harness)

@@ -26,6 +26,18 @@ Logs go to **stderr** — never redirect stderr into the MCP stream.
 webrain mcp --http 9223   # endpoint: http://127.0.0.1:9223/mcp
 ```
 
+Browser tools (`navigate`, `observe`, `interact`, `extract`) need a running CDP
+engine. Start one in another terminal before registering:
+
+```bash
+webrain launch quickstart demo "https://example.com" --port 9222  # real Chrome; keep running in another terminal
+# or: webrain install --engine obscura && webrain obscura --port 9224
+```
+
+`webrain launch` uses `CDP_URL`'s default endpoint `http://127.0.0.1:9222`; for
+Obscura set `CDP_URL=http://127.0.0.1:9224`. Static `scrape` and `read` need no
+engine.
+
 ## Register it in a client
 
 ```jsonc
@@ -59,7 +71,8 @@ webrain mcp --http 9223   # endpoint: http://127.0.0.1:9223/mcp
 }
 ```
 
-Point `CDP_URL` at a running engine to reuse an already-open browser:
+`CDP_URL` selects the engine (default `http://127.0.0.1:9222`); set it to reuse
+an already-open browser:
 
 ```jsonc
 {

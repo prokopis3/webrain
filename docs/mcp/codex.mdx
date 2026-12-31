@@ -15,11 +15,13 @@ no API key or hosted account.
 ```bash
 webrain --version
 webrain install     # once: Chrome for Testing for JS pages and logins
-webrain doctor      # exit 0 = healthy, 2 = broken
+webrain launch quickstart demo "https://example.com" --port 9222  # keep running in another terminal
+webrain doctor      # exit 0 = a CDP browser is reachable, 2 = broken
 ```
 
 Static pages work with `scrape` and no browser; JS-rendered pages and logins
-need the engine from `webrain install`. Other install paths:
+need a running engine (`webrain launch ... --port 9222`, or `CDP_URL` pointing at
+an existing CDP server); `webrain install` only downloads it. Other install paths:
 [Installation](/installation).
 
 ## Add with the CLI

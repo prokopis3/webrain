@@ -23,11 +23,13 @@ The listing lives at [lobehub.com/mcp/prokopis3-webrain](https://lobehub.com/mcp
 
 ## LobeHub Desktop — stdio
 
-Install webrain first (`webrain install` once, `webrain doctor` to verify), then in LobeHub:
+Install webrain and start a browser engine first (`webrain install`, then
+`webrain launch quickstart demo "https://example.com" --port 9222` in another
+terminal, or `webrain obscura --port 9224` with `CDP_URL` set), then in LobeHub:
 
 1. **Settings → Connectors (MCP) → Add custom connector → STDIO**
 2. Command `webrain`, args `mcp`
-3. Optional environment: `CDP_URL=http://127.0.0.1:9222` to reuse an open Chrome, `WEBRAIN_STEALTH_NOISE=0`
+3. Optional environment: `CDP_URL=http://127.0.0.1:9222` to reuse an open Chrome (or `:9224` for Obscura), `WEBRAIN_STEALTH_NOISE=0`
 4. **Test connection** — 19 tools should be listed — **Install**, then enable the connector on your agent
 
 The same connector from the command line:
