@@ -787,7 +787,8 @@ async fn price_join(base: &str, models: &mut [Value]) {
 
 /// Where a provider id points and which key reaches it. `env` is the running
 /// session's own provider, a catalog row resolves its aliases, and a saved row
-/// resolves the variable it named. A base url from the client is never trusted.
+/// resolves only the key stored for that row's id. A base url from the client
+/// is never trusted with the process environment or the generic key.
 ///
 /// Order is the row's own variables first, then this provider's vault key, then
 /// `WEBRAIN_CHAT_API_KEY`: an exported variable keeps working, a key pasted into
@@ -837,8 +838,18 @@ fn provider_target(state: &State, id: &str) -> Option<(String, Option<String>, &
         .providers()
         .into_iter()
         .find(|p| p["id"].as_str() == Some(id))?;
-    let env = row["key_env"].as_str().unwrap_or_default();
-    Some((row["base_url"].as_str()?.to_string(), key(&[env]), "openai"))
+    Some((
+        row["base_url"].as_str()?.to_string(),
+        saved_provider_key(id),
+        "openai",
+    ))
+}
+
+/// Custom rows have a caller-chosen base_url. Reading `key_env` (or the generic
+/// WEBRAIN_CHAT_API_KEY fallback) here would let a row exfiltrate an unrelated
+/// process secret to that URL; only the row's own vault key is eligible.
+fn saved_provider_key(id: &str) -> Option<String> {
+    vault_key(id)
 }
 
 /// A session plus everything that must die with it.
@@ -1893,20 +1904,71 @@ async fn refuse_sampling(session: &Arc<Session>, data: Value, out: &Bus) {
 
 async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Result<()> {
     let (head, body) = read_request(&mut stream).await?;
+    if !request_authority_allowed(&head) {
+        return respond(
+            &mut stream,
+            403,
+            "text/plain; charset=utf-8",
+            "cross-origin request refused\n",
+        )
+        .await;
+    }
     let mut lines = head.lines();
     let request_line = lines.next().unwrap_or_default();
     let mut parts = request_line.split_whitespace();
     let method = parts.next().unwrap_or_default();
     let target = parts.next().unwrap_or_default();
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let upload = path == "/attach" || path == "/transcribe";
+    if matches!(method, "POST" | "PATCH" | "PUT") && !upload {
+        if !body.is_empty()
+            && !header(&head, "content-type")
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase()
+                .starts_with("application/json")
+        {
+            return respond(
+                &mut stream,
+                415,
+                "application/json",
+                r#"{"error":"content-type"}"#,
+            )
+            .await;
+        }
+        if let Ok(v) = serde_json::from_slice::<Value>(&body)
+            && let Some(c) = v
+                .get("convo")
+                .and_then(|c| c.as_str())
+                .filter(|c| !c.is_empty())
+            && !valid_convo_id(c)
+        {
+            return respond(
+                &mut stream,
+                400,
+                "application/json",
+                r#"{"error":"conversation id"}"#,
+            )
+            .await;
+        }
+    }
 
     // Which conversation this request is about. A turn and a claim name it; every
     // other route means "the one the page last opened", which is the conversation
     // the tab that calls them is showing. One name for the chat here is what keeps
     // the ninety routes below reading exactly as they did with a single session.
-    let convo = match param(query, "convo") {
-        Some(c) if !c.is_empty() => c,
-        _ => shared.current().await,
+    let convo = match param(query, "convo").filter(|c| !c.is_empty()) {
+        Some(c) if valid_convo_id(&c) => c,
+        Some(_) => {
+            return respond(
+                &mut stream,
+                400,
+                "application/json",
+                r#"{"error":"conversation id"}"#,
+            )
+            .await;
+        }
+        None => shared.current().await,
     };
     let state = shared.chat(&convo).await;
 
@@ -5237,6 +5299,22 @@ fn local_image(root: &std::path::Path, rel: &str) -> Option<PathBuf> {
 /// One path segment of a stored upload. No slash, no `..`, and a dot only where
 /// a file extension belongs — the upload route's names are `{stamp}-{stem}.{ext}`,
 /// so anything else is not a file this server wrote.
+fn valid_convo_id(raw: &str) -> bool {
+    !raw.is_empty()
+        && raw.len() <= 96
+        && raw
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// Host/Origin gate for the loopback chat UI. A local client sends no Origin;
+/// a same-origin page sends a loopback Origin. A remote page, an opaque `null`
+/// origin, or a non-loopback Host (DNS rebinding) is refused.
+fn request_authority_allowed(head: &str) -> bool {
+    header(head, "host").is_none_or(webrain_mcp::authority_is_loopback)
+        && header(head, "origin").is_none_or(webrain_mcp::authority_is_loopback)
+}
+
 fn stored_segment(raw: &str, dotted: bool) -> Option<String> {
     let ok = !raw.is_empty()
         && raw.len() <= 96
@@ -5316,28 +5394,165 @@ fn session_mode_of(name: &str) -> SessionMode {
     }
 }
 
-/// Whether a GET path is a conversation id rather than a route. Our ids are/// `c<millis>` and forks are `fork-<millis>`; a prefix test alone would swallow
+/// A preview target must be a web URL whose literal or resolved addresses are
+/// all public: metadata, loopback, private, link-local and multicast networks
+/// are refused (the page calls this automatically for links it shows).
+fn preview_ip_is_public(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match ip {
+        IpAddr::V4(v4) => {
+            let octets = v4.octets();
+            let cgnat = octets[0] == 100 && (64..=127).contains(&octets[1]);
+            !(v4.is_private()
+                || v4.is_loopback()
+                || v4.is_link_local()
+                || v4.is_broadcast()
+                || v4.is_documentation()
+                || v4.is_multicast()
+                || v4.is_unspecified()
+                || cgnat)
+        }
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => preview_ip_is_public(IpAddr::V4(v4)),
+            None => {
+                !(v6.is_loopback()
+                    || v6.is_unspecified()
+                    || v6.is_multicast()
+                    || v6.is_unique_local()
+                    || v6.is_unicast_link_local()
+                    || (v6.segments()[0] == 0x2001 && v6.segments()[1] == 0x0db8))
+            }
+        },
+    }
+}
+
+fn preview_url(raw: &str) -> Result<(url::Url, Vec<std::net::SocketAddr>), String> {
+    use std::net::ToSocketAddrs;
+    webrain_core::engines::guard_url(raw).map_err(|e| e.to_string())?;
+    let parsed = url::Url::parse(raw).map_err(|e| e.to_string())?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("only http(s) urls can be previewed".to_string());
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("refusing a preview url with credentials".to_string());
+    }
+    let host = parsed.host().ok_or("preview url has no host")?;
+    let port = parsed
+        .port_or_known_default()
+        .ok_or("preview url has no port")?;
+    let addrs: Vec<std::net::SocketAddr> = match host {
+        url::Host::Ipv4(ip) => vec![std::net::SocketAddr::from((ip, port))],
+        url::Host::Ipv6(ip) => vec![std::net::SocketAddr::new(std::net::IpAddr::V6(ip), port)],
+        url::Host::Domain(d) => (d, port)
+            .to_socket_addrs()
+            .map_err(|e| format!("preview host did not resolve: {e}"))?
+            .collect(),
+    };
+    if addrs.is_empty() {
+        return Err("preview host did not resolve".to_string());
+    }
+    if let Some(addr) = addrs.iter().find(|s| !preview_ip_is_public(s.ip())) {
+        return Err(format!(
+            "refusing preview to non-public address {}",
+            addr.ip()
+        ));
+    }
+    Ok((parsed, addrs))
+}
+
+/// Resolver that returns only the already-vetted addresses for one preview hop,
+/// closing the DNS-rebinding TOCTOU between validation and connect.
+#[derive(Debug)]
+struct PinnedResolver {
+    host: String,
+    addrs: Vec<std::net::SocketAddr>,
+}
+
+impl ureq::unversioned::resolver::Resolver for PinnedResolver {
+    fn resolve(
+        &self,
+        uri: &ureq::http::Uri,
+        _config: &ureq::config::Config,
+        _timeout: ureq::unversioned::transport::NextTimeout,
+    ) -> Result<ureq::unversioned::resolver::ResolvedSocketAddrs, ureq::Error> {
+        let host = uri
+            .host()
+            .unwrap_or("")
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .to_ascii_lowercase();
+        if host != self.host {
+            return Err(ureq::Error::HostNotFound);
+        }
+        let mut out = ureq::unversioned::resolver::ResolvedSocketAddrs::from_fn(|_| self.addrs[0]);
+        for addr in &self.addrs {
+            out.push(*addr);
+        }
+        Ok(out)
+    }
+}
+
 /// The one-line summary of a page: what a link is worth showing before it is
 /// clicked. Fetched here because a browser cannot read another origin's HTML.
 ///
-/// Only `http`/`https` is followed — the URL arrives from the page, and a
-/// `file:` or `data:` preview would turn a link into a local read.
+/// Only public `http`/`https` targets are followed; redirects are re-vetted by
+/// hand and the response body is bounded.
 async fn link_preview(url: &str) -> Value {
-    let Some(owned) = http_url(url) else {
-        return json!({ "url": url, "error": "not an http(s) url" });
-    };
+    const MAX_BYTES: usize = 512 * 1024;
+    const MAX_REDIRECTS: usize = 4;
+    let raw = url.to_string();
     let got = tokio::task::spawn_blocking(move || -> Result<String, String> {
-        let body = ureq::get(&owned)
-            .header("accept", "text/html,application/xhtml+xml")
-            .header("user-agent", "Mozilla/5.0 (webrain chat link preview)")
-            .call()
-            .map_err(|e| e.to_string())?
-            .into_body()
-            .read_to_vec()
-            .map_err(|e| e.to_string())?;
-        // 512 KB is more than any `<head>`; a 50 MB page is not a preview.
-        let cut = body.len().min(512 * 1024);
-        Ok(String::from_utf8_lossy(&body[..cut]).to_string())
+        let config = ureq::config::Config::builder()
+            .timeout_global(Some(Duration::from_secs(8)))
+            .max_redirects(0)
+            .build();
+        let (mut current, mut addrs) = preview_url(&raw)?;
+        for _ in 0..=MAX_REDIRECTS {
+            let host = current
+                .host_str()
+                .unwrap_or("")
+                .trim_start_matches('[')
+                .trim_end_matches(']')
+                .to_ascii_lowercase();
+            let agent = ureq::Agent::with_parts(
+                config.clone(),
+                ureq::unversioned::transport::DefaultConnector::default(),
+                PinnedResolver { host, addrs },
+            );
+            let reply = agent
+                .get(current.as_str())
+                .header("accept", "text/html,application/xhtml+xml")
+                .header("user-agent", "Mozilla/5.0 (webrain chat link preview)")
+                .config()
+                .http_status_as_error(false)
+                .build()
+                .call()
+                .map_err(|e| e.to_string())?;
+            let status = reply.status().as_u16();
+            if matches!(status, 301 | 302 | 303 | 307 | 308) {
+                let loc = reply
+                    .headers()
+                    .get("location")
+                    .and_then(|v| v.to_str().ok())
+                    .ok_or_else(|| "redirect without a location".to_string())?;
+                let next = current.join(loc).map_err(|e| e.to_string())?;
+                let (next_url, next_addrs) = preview_url(next.as_str())?;
+                current = next_url;
+                addrs = next_addrs;
+                continue;
+            }
+            if !(200..300).contains(&status) {
+                return Err(format!("preview returned HTTP {status}"));
+            }
+            let body = reply
+                .into_body()
+                .into_with_config()
+                .limit(MAX_BYTES as u64)
+                .read_to_vec()
+                .map_err(|e| e.to_string())?;
+            return Ok(String::from_utf8_lossy(&body).into_owned());
+        }
+        Err("too many preview redirects".to_string())
     })
     .await;
     let html = match got {
@@ -6731,5 +6946,75 @@ mod tests {
         assert_eq!(http_url("file:///etc/passwd"), None);
         assert_eq!(http_url("javascript:alert(1)"), None);
         assert_eq!(http_url("x.dev/a"), None);
+    }
+
+    #[test]
+    fn authority_gate_refuses_cross_origin_and_opaque_null() {
+        assert!(request_authority_allowed(
+            "GET / HTTP/1.1\r\nHost: 127.0.0.1:8787"
+        ));
+        assert!(request_authority_allowed(
+            "POST /turn HTTP/1.1\r\nHost: localhost:8787\r\nOrigin: http://localhost:8787"
+        ));
+        assert!(!request_authority_allowed(
+            "POST /turn HTTP/1.1\r\nHost: 127.0.0.1:8787\r\nOrigin: https://evil.example"
+        ));
+        assert!(!request_authority_allowed(
+            "POST /turn HTTP/1.1\r\nHost: 127.0.0.1:8787\r\nOrigin: null"
+        ));
+        assert!(!request_authority_allowed(
+            "GET / HTTP/1.1\r\nHost: evil.example:8787"
+        ));
+        assert!(!request_authority_allowed(
+            "GET / HTTP/1.1\r\nHost: localhost.evil.example"
+        ));
+    }
+
+    #[test]
+    fn conversation_ids_are_single_safe_segments() {
+        for bad in [
+            "", ".", "..", "../x", "a/b", "a\\b", "c:1", "a.b", "a b", "nul\0x",
+        ] {
+            assert!(!valid_convo_id(bad), "accepted unsafe convo id {bad:?}");
+        }
+        assert!(!valid_convo_id(&"a".repeat(97)));
+        for good in ["c1700000000000", "fork-123", "default_1"] {
+            assert!(valid_convo_id(good), "rejected safe convo id {good:?}");
+        }
+    }
+
+    #[test]
+    fn preview_blocks_private_and_metadata_targets() {
+        for bad in [
+            "http://127.0.0.1:8787/x",
+            "http://localhost/x",
+            "http://169.254.169.254/latest/meta-data",
+            "http://10.0.0.1/",
+            "http://192.168.1.1/",
+            "http://[::1]/",
+            "http://[::ffff:127.0.0.1]/",
+            "file:///etc/passwd",
+            "https://user:pass@example.com/",
+        ] {
+            assert!(preview_url(bad).is_err(), "accepted preview target {bad}");
+        }
+        assert!(preview_ip_is_public("8.8.8.8".parse().unwrap()));
+        assert!(!preview_ip_is_public("169.254.169.254".parse().unwrap()));
+        assert!(!preview_ip_is_public(
+            "::ffff:169.254.169.254".parse().unwrap()
+        ));
+    }
+
+    #[test]
+    fn custom_provider_key_is_not_read_from_the_environment() {
+        let name = format!("WEBRAIN_TEST_PROVIDER_SECRET_{}", std::process::id());
+        let sentinel = "test-sentinel-not-a-real-key";
+        unsafe { std::env::set_var(&name, sentinel) };
+        let got = saved_provider_key(&format!("custom-{}", std::process::id()));
+        unsafe { std::env::remove_var(&name) };
+        assert!(
+            got.as_deref() != Some(sentinel),
+            "a saved custom provider must not resolve an environment variable"
+        );
     }
 }

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **Security audit remediation.** Hardened loopback listeners with Host/Origin
+  and JSON content-type gates, bound MCP HTTP sessions to their owning caller,
+  validated session/vision/conversation path inputs, closed the chat path-fence
+  symlink gap, rejected yt-dlp option-shaped targets, bounded PDF/gzip
+  decompression and download filenames, and blocked preview/custom-provider
+  SSRF and environment-key exfiltration paths.
+
 ### Added
 
 - **Harness benchmark runner and local results (ADR-008 step 6).**

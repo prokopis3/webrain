@@ -198,9 +198,15 @@ fn cdp_ready(port: u16) -> bool {
 }
 
 /// A service/profile name is a single path component — anything containing a
-/// path separator or `..` would escape the profiles root via --user-data-dir.
-fn validate_profile_component(name: &str) -> anyhow::Result<()> {
-    if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\']) {
+/// path separator, a drive/ADS colon, control character or `..` would escape the
+/// profiles root via `--user-data-dir` or a sibling `state.json` path.
+pub fn validate_profile_component(name: &str) -> anyhow::Result<()> {
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.contains(['/', '\\', ':', '\0'])
+        || name.chars().any(char::is_control)
+    {
         anyhow::bail!("invalid profile/service name {name:?} — must be a single path component");
     }
     Ok(())

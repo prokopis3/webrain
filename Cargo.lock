@@ -4511,6 +4511,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "ureq",
+ "url",
  "webrain-core",
  "webrain-mcp",
 ]

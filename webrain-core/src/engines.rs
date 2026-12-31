@@ -7227,7 +7227,7 @@ pub fn sitemap_urls_limited(
     // A closure, not a nested fn: it needs the exit, and `http_agent` pools one
     // agent per proxy URL so the whole sitemap walk reuses one connection.
     let get_text = |url: &str| -> anyhow::Result<String> {
-        use std::io::Read;
+        guard_url(url)?;
         let first = (|| -> anyhow::Result<(u16, Vec<u8>)> {
             let resp = browser_req(http_agent(proxy)?.get(url))
                 .config()
@@ -7256,9 +7256,7 @@ pub fn sitemap_urls_limited(
         // sniff them instead of trusting the suffix. Without this the walk found
         // no <loc> and reported "site may not expose a sitemap".
         let bytes = if bytes.starts_with(&[0x1f, 0x8b]) {
-            let mut out = Vec::new();
-            flate2::read::GzDecoder::new(bytes.as_slice()).read_to_end(&mut out)?;
-            out
+            gunzip_bounded(&bytes, MAX_HTTP_BODY as usize)?
         } else {
             bytes
         };
@@ -7514,6 +7512,9 @@ pub fn validate_urls(urls: &[String], proxy: Option<&str>) -> Vec<Value> {
     };
     urls.iter()
         .map(|u| {
+            if let Err(e) = guard_url(u) {
+                return json!({"url": u, "alive": false, "error": e.to_string()});
+            }
             // Status as data (ureq's default turns 4xx/5xx into an error), so the
             // caller can see that a 403/429 is blocked/throttled, not gone.
             let head = browser_req(agent.head(u).config().http_status_as_error(false).build())
@@ -7562,19 +7563,43 @@ const YTDLP_ALLOWED: &[&str] = &[
     "--user-agent",
 ];
 
-/// Reject anything outside `YTDLP_ALLOWED`. A bare token (not a flag) is also
-/// refused: URLs come from `urls[]`, and a stray argument would be treated by
-/// yt-dlp as another target or, worse, as a flag in disguise.
+/// Flags that consume the following argv entry as their value.
+const YTDLP_VALUE_FLAGS: &[&str] = &[
+    "--cookies",
+    "--proxy",
+    "--max-filesize",
+    "--sub-langs",
+    "--playlist-items",
+    "--rate-limit",
+    "--retries",
+    "--socket-timeout",
+    "--user-agent",
+];
+
+/// Reject anything outside `YTDLP_ALLOWED`, bare tokens (URLs come from
+/// `urls[]`, validated and placed after `--`), and option-smuggled values.
 fn check_ytdlp_args(extra: &[String]) -> Result<(), String> {
-    for arg in extra {
+    let mut i = 0;
+    while i < extra.len() {
+        let arg = &extra[i];
         if !arg.starts_with('-') {
-            continue; // value of the preceding flag
+            return Err(format!(
+                "yt-dlp extra argument {arg:?} is not a flag; pass targets in urls[]"
+            ));
         }
         if !YTDLP_ALLOWED.contains(&arg.as_str()) {
             return Err(format!(
                 "yt-dlp flag {arg} is not allowed; permitted: {}",
                 YTDLP_ALLOWED.join(" ")
             ));
+        }
+        if YTDLP_VALUE_FLAGS.contains(&arg.as_str()) {
+            match extra.get(i + 1) {
+                Some(value) if !value.starts_with('-') => i += 2,
+                _ => return Err(format!("yt-dlp flag {arg} requires a value")),
+            }
+        } else {
+            i += 1;
         }
     }
     Ok(())
@@ -7673,7 +7698,9 @@ fn legacy_ipv4(host: &str) -> Option<std::net::Ipv4Addr> {
 
 #[cfg(test)]
 mod url_guard_tests {
-    use super::guard_url;
+    use super::{
+        guard_url, gunzip_bounded, inflate_bounded, safe_download_name, validate_download_url,
+    };
 
     #[test]
     fn refuses_metadata_and_odd_schemes_but_allows_local_targets() {
@@ -7733,6 +7760,153 @@ mod url_guard_tests {
         // Loopback stays a documented local target, in short form too.
         assert!(guard_url("http://127.1:9222/json").is_ok());
     }
+
+    #[test]
+    fn download_targets_reject_options_and_non_web_schemes() {
+        for bad in [
+            "--exec=id",
+            "-o/tmp/x",
+            "",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "http://169.254.169.254/latest/meta-data",
+        ] {
+            assert!(validate_download_url(bad).is_err(), "accepted {bad:?}");
+        }
+        assert!(validate_download_url("https://example.com/file.pdf").is_ok());
+    }
+
+    #[test]
+    fn download_names_cannot_escape_the_destination_directory() {
+        for bad in [
+            "http://attacker/x\\..\\..\\evil.bat",
+            "http://attacker/x/..%5C..%5Cevil.bat?y=1",
+            "http://attacker/..\\..\\evil.bat#frag",
+            "http://attacker/C:%5Cevil.bat",
+        ] {
+            let name = safe_download_name(bad, "download");
+            assert!(!name.is_empty(), "empty name for {bad:?}");
+            assert!(
+                name != "." && name != ".." && !name.contains(['/', '\\', ':', '\0']),
+                "unsafe name {name:?} for {bad:?}"
+            );
+        }
+        assert_eq!(
+            safe_download_name("http://attacker/a/..", "download"),
+            "download"
+        );
+        assert_eq!(
+            safe_download_name("http://attacker/a/report.pdf?sig=1", "download"),
+            "report.pdf"
+        );
+    }
+
+    #[test]
+    fn compressed_bodies_are_bounded() {
+        use std::io::Write;
+        let mut plain = vec![0u8; 1 << 20];
+        plain[0] = b'x';
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        gz.write_all(&plain).unwrap();
+        let gz = gz.finish().unwrap();
+        assert!(gunzip_bounded(&gz, 1024).is_err());
+        assert_eq!(gunzip_bounded(&gz, plain.len()).unwrap().len(), plain.len());
+
+        let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        z.write_all(&plain).unwrap();
+        let z = z.finish().unwrap();
+        assert!(inflate_bounded(&z, 1024).is_none());
+        assert!(inflate_bounded(&z, plain.len()).is_some());
+    }
+
+    #[test]
+    fn ytdlp_extra_args_reject_bare_tokens_and_option_values() {
+        let ok = vec![
+            "--write-subs".to_string(),
+            "--sub-langs".to_string(),
+            "en".to_string(),
+            "--no-playlist".to_string(),
+        ];
+        assert!(super::check_ytdlp_args(&ok).is_ok());
+        for bad in [
+            vec!["http://169.254.169.254/latest/meta-data/".to_string()],
+            vec!["--write-subs".to_string(), "bare".to_string()],
+            vec!["--cookies".to_string()],
+            vec!["--cookies".to_string(), "--exec=id".to_string()],
+            vec!["--exec=id".to_string()],
+        ] {
+            assert!(super::check_ytdlp_args(&bad).is_err(), "accepted {bad:?}");
+        }
+    }
+}
+
+/// A download target must be an absolute http(s) URL. The leading-dash check
+/// keeps option-shaped strings out of subprocess argv (yt-dlp parses flags
+/// anywhere), and `guard_url` blocks metadata and non-web schemes.
+fn validate_download_url(url: &str) -> anyhow::Result<()> {
+    if url.is_empty() || url.starts_with('-') {
+        anyhow::bail!("refusing download target {url:?}: expected an http(s) URL");
+    }
+    let parsed = url::Url::parse(url)?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        anyhow::bail!("refusing download target {url:?}: only http and https are supported");
+    }
+    guard_url(url)
+}
+
+/// Derive one safe filename component from a URL. Callers prefix an index or
+/// timestamp, so Windows device names (`CON`, `NUL`, ...) cannot be reached.
+fn safe_download_name(url: &str, fallback: &str) -> String {
+    let raw = url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(url)
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("");
+    let mut name: String = raw
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    while name.ends_with('.') || name.ends_with(' ') {
+        name.pop();
+    }
+    if name.is_empty() || name == "." || name == ".." {
+        fallback.to_string()
+    } else {
+        name
+    }
+}
+
+/// Inflate a gzip body up to `cap` uncompressed bytes, refusing a stream that
+/// expands past the cap instead of growing the heap without bound.
+fn gunzip_bounded(bytes: &[u8], cap: usize) -> anyhow::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut out = Vec::new();
+    flate2::read::GzDecoder::new(bytes)
+        .take(cap.saturating_add(1) as u64)
+        .read_to_end(&mut out)?;
+    if out.len() > cap {
+        anyhow::bail!("gzip body expands past the {cap}-byte cap");
+    }
+    Ok(out)
+}
+
+/// Decompress one zlib image sample stream with an explicit byte cap.
+fn inflate_bounded(data: &[u8], cap: usize) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let mut out = Vec::new();
+    flate2::read::ZlibDecoder::new(data)
+        .take(cap.saturating_add(1) as u64)
+        .read_to_end(&mut out)
+        .ok()?;
+    (out.len() <= cap).then_some(out)
 }
 
 /// Download URLs to `dir` over plain HTTP (no browser). For session-bound files
@@ -7755,6 +7929,11 @@ pub fn download_ytdlp(
     proxy: Option<&str>,
 ) -> Value {
     std::fs::create_dir_all(dir).ok();
+    for url in urls {
+        if let Err(e) = validate_download_url(url) {
+            return json!({"status": "error", "message": e.to_string()});
+        }
+    }
     // ponytail: reuse install::find_tool so the bundled yt-dlp (`webrain install
     // watch`) wins before PATH — same resolution `webrain watch` uses.
     let bin = crate::install::find_tool("yt-dlp").unwrap_or_else(|| "yt-dlp".into());
@@ -7777,6 +7956,8 @@ pub fn download_ytdlp(
     for a in extra {
         cmd.arg(a);
     }
+    // `--` ends option parsing even if a target somehow resembles a flag.
+    cmd.arg("--");
     cmd.args(urls);
     match cmd.output() {
         Ok(o) => {
@@ -7823,6 +8004,7 @@ pub fn download_files(urls: &[String], dir: &str, proxy: Option<&str>) -> Vec<Ba
     let mut out = Vec::with_capacity(urls.len());
     for (i, url) in urls.iter().enumerate() {
         let res = (|| -> anyhow::Result<BatchResult> {
+            validate_download_url(url)?;
             // Per file, but `http_agent` pools one agent per proxy URL, so this is
             // a lock + clone. A malformed proxy therefore fails THIS file instead
             // of silently downloading direct from an exit we never advertised.
@@ -7848,21 +8030,16 @@ pub fn download_files(urls: &[String], dir: &str, proxy: Option<&str>) -> Vec<Ba
                     (reply.content_type.clone(), Some(reply.body), None)
                 }
             };
-            // ponytail: CDN URLs carry ?sig&params — drop query/fragment or the
-            // derived filename is invalid on Windows (os error 123).
-            let name = url
-                .rsplit('/')
-                .next()
-                .filter(|s| !s.is_empty())
-                .map(|s| s.split(['?', '#']).next().unwrap_or(s))
-                .unwrap_or("download");
+            // CDN URLs carry ?sig&params and may contain backslashes; derive one
+            // sanitized component instead of writing directly from the URL.
+            let name = safe_download_name(url, "download");
             // An extensionless link (`arxiv.org/pdf/2408.09869`) saves a file no
             // pdf tool will accept by name, so take the type from the RESPONSE.
             let mut name = name.to_string();
             if !name.to_ascii_lowercase().ends_with(".pdf") && content_type.contains("pdf") {
                 name.push_str(".pdf");
             }
-            let path = format!("{dir}/{i}_{name}");
+            let path = std::path::Path::new(dir).join(format!("{i}_{name}"));
             let mut f = std::fs::File::create(&path)?;
             // ponytail: bound the write. `Read::take` stops the READ, so the
             // excess is never written -- the file on disk is short, not
@@ -7881,7 +8058,7 @@ pub fn download_files(urls: &[String], dir: &str, proxy: Option<&str>) -> Vec<Ba
             };
             Ok(BatchResult {
                 url: url.clone(),
-                title: path,
+                title: path.display().to_string(),
                 text: if n == cap {
                     format!("{n} bytes (capped at WEBRAIN_DOWNLOAD_MAX_BYTES)")
                 } else {
@@ -7944,6 +8121,7 @@ impl PdfSource {
                 temp: false,
             });
         }
+        validate_download_url(src)?;
         let (wreq_body, resp) = match browser_req(http_agent(None)?.get(src)).call() {
             Ok(resp) => (None, Some(resp)),
             Err(e) => {
@@ -7962,13 +8140,7 @@ impl PdfSource {
         // Same filename hygiene as `download_files`: a CDN link carries
         // `?sig&params`, and an extensionless link (`arxiv.org/pdf/2408.09869`)
         // would otherwise save a file no pdf tool can identify.
-        let mut name = src
-            .rsplit('/')
-            .next()
-            .filter(|s| !s.is_empty())
-            .map(|s| s.split(['?', '#']).next().unwrap_or(s))
-            .unwrap_or("download")
-            .to_string();
+        let mut name = safe_download_name(src, "download");
         if !name.to_ascii_lowercase().ends_with(".pdf") {
             name.push_str(".pdf");
         }
@@ -7980,12 +8152,25 @@ impl PdfSource {
             .unwrap_or(0);
         let path = dir.join(format!("{stamp}-{name}"));
         let mut f = std::fs::File::create(&path)?;
+        let cap = download_max_bytes();
         let n = if let Some(bytes) = wreq_body {
-            std::io::copy(&mut bytes.as_slice(), &mut f)?
+            std::io::copy(
+                &mut std::io::Read::take(bytes.as_slice(), cap.saturating_add(1)),
+                &mut f,
+            )?
         } else {
             let resp = resp.ok_or_else(|| anyhow::anyhow!("missing ureq response"))?;
-            std::io::copy(&mut resp.into_body().into_reader(), &mut f)?
+            std::io::copy(
+                &mut std::io::Read::take(resp.into_body().into_reader(), cap.saturating_add(1)),
+                &mut f,
+            )?
         };
+        if n > cap {
+            let _ = std::fs::remove_file(&path);
+            anyhow::bail!(
+                "pdf download too large for {src} (capped at WEBRAIN_DOWNLOAD_MAX_BYTES)"
+            );
+        }
         if n == 0 {
             let _ = std::fs::remove_file(&path);
             anyhow::bail!("{src} returned an empty body (not a PDF)");
@@ -8282,6 +8467,26 @@ pub fn pdf_render(
 /// Skips JPEG2000/CCITT/JBIG2 — use `webrain_pdf_render` (pdfium) for those.
 /// `path` is a local file or an `http(s)` URL.
 /// Returns `[{page, index, width, height, image_b64}]`.
+/// Ceiling for one decoded image: 16M pixels (~64 MiB as RGBA) keeps a hostile
+/// PDF `/Width /Height` or FlateDecode stream from exhausting memory.
+const MAX_PDF_IMAGE_PIXELS: usize = 16 * 1024 * 1024;
+const MAX_PDF_DCT_BYTES: usize = 64 * 1024 * 1024;
+
+/// Decode a JPEG embedded image with explicit dimension and allocation limits.
+fn decode_pdf_jpeg(content: &[u8]) -> Option<image::DynamicImage> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(content))
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(16_384);
+    limits.max_image_height = Some(16_384);
+    limits.max_alloc = Some(MAX_PDF_IMAGE_PIXELS as u64 * 4);
+    reader.limits(limits);
+    let img = reader.decode().ok()?;
+    ((img.width() as usize).saturating_mul(img.height() as usize) <= MAX_PDF_IMAGE_PIXELS)
+        .then_some(img)
+}
+
 pub fn pdf_images(path: &str, pages: Option<&[u32]>, dir: Option<&str>) -> anyhow::Result<Value> {
     let src = PdfSource::open(path)?;
     let imgs = extract_images_lopdf(src.path(), pages, dir)?;
@@ -8294,9 +8499,7 @@ fn extract_images_lopdf(
     pages: Option<&[u32]>,
     dir: Option<&str>,
 ) -> anyhow::Result<Vec<Value>> {
-    use flate2::read::ZlibDecoder;
     use lopdf::Document;
-    use std::io::Read;
 
     let doc = Document::load(path)?;
     let all_pages = doc.get_pages();
@@ -8383,9 +8586,12 @@ fn extract_images_lopdf(
                         .ok()
                         .and_then(|v| v.as_i64().ok())
                         .unwrap_or(0) as u32;
-                    if w == 0 || h == 0 {
+                    let Some(px) = (w as usize)
+                        .checked_mul(h as usize)
+                        .filter(|p| *p > 0 && *p <= MAX_PDF_IMAGE_PIXELS)
+                    else {
                         continue;
-                    }
+                    };
                     // /Filter is a name OR an array — pdfTeX writes `[/FlateDecode]`,
                     // which `as_name()` cannot read, so every image in those PDFs was
                     // silently skipped (5 arXiv papers, 0 images).
@@ -8397,15 +8603,13 @@ fn extract_images_lopdf(
                         _ => None,
                     };
                     let decoded: Option<image::DynamicImage> = match filter {
-                        Some(b"DCTDecode") => image::load_from_memory(&content).ok(),
+                        Some(b"DCTDecode") if content.len() <= MAX_PDF_DCT_BYTES => {
+                            decode_pdf_jpeg(&content)
+                        }
                         Some(b"FlateDecode") => {
-                            let mut dec = Vec::new();
-                            if ZlibDecoder::new(&content[..])
-                                .read_to_end(&mut dec)
-                                .is_err()
-                            {
+                            let Some(dec) = inflate_bounded(&content, px.saturating_mul(4)) else {
                                 continue;
-                            }
+                            };
                             flate_to_image(w, h, dec)
                         }
                         _ => None,
