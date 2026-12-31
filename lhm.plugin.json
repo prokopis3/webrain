@@ -1106,7 +1106,7 @@
     },
     {
       "name": "search",
-      "description": "Search the web and navigate to the results page. engine: duckduckgo (default, scrape-friendly) | google | bing | brave (needs a browser — SPA). Returns the results page state.",
+      "description": "Browserless HTTP search: fetch a search-results page over plain HTTP (no browser, no navigation) and return its text. engine: duckduckgo (default, scrape-friendly) | google | bing | brave (SPA shell — use serp for real rows).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1121,7 +1121,7 @@
             "type": "string"
           },
           "proxy": {
-            "description": "HTTP(S)/SOCKS proxy URL for the fetch. Omit to use the WEBRAIN_PROXIES rotation pool. This tool fetches over HTTP with no browser, so the exit applies per call -- a launched browser's exit is set at launch (`--proxy-server`) instead.",
+            "description": "HTTP(S)/SOCKS proxy URL for the fetch. Omit to use the WEBRAIN_PROXIES rotation pool. This tool always fetches over HTTP with no browser, so the exit applies per call.",
             "type": "string"
           },
           "q": {
@@ -1139,18 +1139,18 @@
     },
     {
       "name": "serp",
-      "description": "STRUCTURED search results as typed JSON (position/title/url/domain/snippet) — a SERP API for any LLM. engine: duckduckgo (default) | bing | google | brave | yahoo | baidu | yandex | auto | all. duckduckgo|bing|yahoo|baidu|yandex|auto are pure HTTP (no browser; yahoo needs the client cookie jar). baidu/yandex are captcha-walled on many IPs, so a refused HTTP attempt is retried in a browser (attached, else auto-launched normal Chrome) before falling back; a wall is never reported as an empty result. google|brave are JS-gated and use the connected CDP engine (CDP_URL or default 9222), or launch a persistent-profile Chrome on the configured loopback endpoint when none is attached, then paginate the results page for more than 10. auto fetches duckduckgo+bing concurrently, then tops up from baidu, yandex and yahoo (yahoo last — it is the one that pages to a deep limit) until `limit` is met; google/brave join via the browser when one is attached, sequential. Relevance-filters junk pages, fuses engines with Reciprocal Rank Fusion over canonicalized URLs (tracking params stripped, AMP/mobile twins folded, `?v=` kept distinct). `engines: [..]` runs that set at once — HTTP engines on the pooled agent, browser engines in their own tabs — instead of one engine or the `auto` ladder; `[\"all\"]` means every concrete engine. limit 1..=100. Features: provider fallback (fallback, default true), pagination (page), safe search (safe), region/locale (region, e.g. us-en/gb-en/gr-el), request_id + ms + per_engine breakdown + source (actual provider after a fallback) in the reply, retry with backoff. Returns {status, query, engine, source, results[], per_engine[], request_id, ms, skipped[]}.",
+      "description": "STRUCTURED search results as typed JSON (position/title/url/domain/snippet) — a SERP API for any LLM. engine: duckduckgo (default) | bing | google | brave | yahoo | baidu | yandex | auto | all. duckduckgo|bing|yahoo|auto are pure HTTP (no browser; yahoo needs the client cookie jar). baidu/yandex are captcha-walled on many IPs: HTTP first, then a normal-Chrome fallback when no browser is attached, before any provider fallback; a wall is never reported as an empty result. google and unkeyed brave are JS-gated: they attach to CDP_URL or default 9222, or launch a normal-Chrome per-endpoint profile on the loopback endpoint when none is attached, then paginate for more than 10; keyed brave uses the Brave API. `http:true` never touches a browser. auto fetches duckduckgo+bing concurrently, then tops up from baidu, yandex and yahoo (yahoo last — it is the one that pages to a deep limit) until `limit` is met; google/brave join via the browser when one is attached. Relevance-filters junk pages, fuses engines with Reciprocal Rank Fusion over canonicalized URLs (tracking params stripped, AMP/mobile twins folded, `?v=` kept distinct). `engines: [..]` runs that set at once — HTTP engines on the pooled agent, browser engines in their own tabs — instead of one engine or the `auto` ladder; `[\"all\"]` means every concrete engine. limit 1..=100. Features: provider fallback (fallback, default true), pagination (page), safe search (safe), region/locale (region, e.g. us-en/gb-en/gr-el), request_id + ms + per_engine breakdown + source (actual provider after a fallback) in the reply, retry with backoff. Returns {status, query, engine, source, results[], per_engine[], request_id, ms, skipped[]}.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "browser": {
             "default": false,
-            "description": "bing only: true attaches/launches Chrome and paginates its results page for more than ~10 results. Default false keeps the pure-HTTP path (measured 2026-10-10: 11 results for duckduckgo, 10 for bing at limit=50). google always needs a browser; brave needs one only when BRAVE_API_KEY is unset. Both ignore this flag.",
+            "description": "bing only: true attaches/launches Chrome and paginates its results page for more than ~10 results. Default false keeps the pure-HTTP path (measured 2026-10-10: 11 results for duckduckgo, 10 for bing at limit=50). google always needs a browser; brave needs one only when BRAVE_API_KEY is unset; yandex/baidu fall back to a browser on a wall. `http:true` disables all browser use.",
             "type": "boolean"
           },
           "engine": {
             "default": "duckduckgo",
-            "description": "duckduckgo|bing|yahoo|baidu|yandex|auto = HTTP (no browser); yahoo pages on b=11,21,...; baidu serves ~7 organic rows then a security check; yandex serves SmartCaptcha from datacenter IPs. brave = keyed API when BRAVE_API_KEY is set, else browser flow; google = browser flow; all = every concrete engine in one fused set.",
+            "description": "duckduckgo|bing|yahoo = HTTP (no browser); yahoo pages on b=11,21,...; baidu and yandex are HTTP-first with a normal-Chrome fallback on a wall unless http:true; auto = HTTP with optional attached-browser join. brave = keyed API when BRAVE_API_KEY is set, else browser flow; google = browser flow; all = every concrete engine in one fused set.",
             "enum": [
               "duckduckgo",
               "bing",
@@ -1202,7 +1202,7 @@
             "type": "integer"
           },
           "proxy": {
-            "description": "HTTP(S)/SOCKS proxy URL (e.g. http://user:pass@host:port) for the HTTP engines (duckduckgo/bing/auto) and baked into the auto-launched Chrome for google/brave. Omit to use the WEBRAIN_PROXIES rotation pool instead (round-robin across exits, auto-rotating off a 403/429/503 wall); an explicit URL here is honored as-is and never rotates.",
+            "description": "HTTP(S)/SOCKS proxy URL (e.g. http://user:pass@host:port) for the HTTP engines (duckduckgo/bing/auto) and baked into any auto-launched SERP Chrome (google/brave/yandex/baidu fallback). Omit to use the WEBRAIN_PROXIES rotation pool instead (round-robin across exits, auto-rotating off a 403/429/503 wall); an explicit URL here is honored as-is and never rotates.",
             "type": "string"
           },
           "q": {

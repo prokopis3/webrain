@@ -1550,7 +1550,7 @@ fn parse_http_date_epoch(s: &str) -> Option<u64> {
         "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
     ]
     .iter()
-    .position(|m| m.eq_ignore_ascii_case(&parts[2]))? as u32
+    .position(|m| m.eq_ignore_ascii_case(parts[2]))? as u32
         + 1;
     let year: i64 = parts[3].parse().ok()?;
     let mut hms = parts[4].split(':');
@@ -5567,7 +5567,7 @@ async fn impersonated_reply(resp: wreq::Response) -> anyhow::Result<Impersonated
 }
 
 /// HTTP through the BoringSSL Chrome fingerprint (TLS JA3/JA4 + HTTP/2 settings
-/// + original header case). Returns raw bytes so every caller shares the same
+/// and original header case). Returns raw bytes so every caller shares the same
 /// `encoding_rs` decode and body bound as the ureq path.
 #[cfg(not(target_env = "musl"))]
 fn impersonate_request(
@@ -5881,10 +5881,10 @@ pub(crate) fn serp_http_get_allow_error(
         let bytes = resp.into_body().read_to_vec()?;
         Ok((status, String::from_utf8_lossy(&bytes).into_owned()))
     })();
-    let retry = match &first {
-        Ok((status, body)) if !should_impersonate(*status, body) => false,
-        _ => true,
-    };
+    let retry = !matches!(
+        &first,
+        Ok((status, body)) if !should_impersonate(*status, body)
+    );
     if !retry {
         return first;
     }
@@ -5916,10 +5916,10 @@ pub(crate) fn serp_http_get_auth(
         let bytes = resp.into_body().read_to_vec()?;
         Ok((status, String::from_utf8_lossy(&bytes).into_owned()))
     })();
-    let retry = match &first {
-        Ok((status, body)) if !should_impersonate(*status, body) => false,
-        _ => true,
-    };
+    let retry = !matches!(
+        &first,
+        Ok((status, body)) if !should_impersonate(*status, body)
+    );
     if retry {
         if let Ok(reply) = impersonate_get_headers(url, headers, proxy) {
             let (status, body) = impersonated_status_text(&reply);
@@ -6065,10 +6065,10 @@ pub(crate) fn serp_http_post(
         let text = String::from_utf8_lossy(&bytes).into_owned();
         Ok((status, text))
     })();
-    let retry = match &first {
-        Ok((status, body)) if !should_impersonate(*status, body) => false,
-        _ => true,
-    };
+    let retry = !matches!(
+        &first,
+        Ok((status, body)) if !should_impersonate(*status, body)
+    );
     if !retry {
         return first;
     }
@@ -6108,10 +6108,10 @@ pub(crate) fn serp_http_post_json(
         let bytes = resp.into_body().read_to_vec()?;
         Ok((status, String::from_utf8_lossy(&bytes).into_owned()))
     })();
-    let retry = match &first {
-        Ok((status, text)) if !should_impersonate(*status, text) => false,
-        _ => true,
-    };
+    let retry = !matches!(
+        &first,
+        Ok((status, text)) if !should_impersonate(*status, text)
+    );
     if !retry {
         return first;
     }

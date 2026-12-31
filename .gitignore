@@ -17,3 +17,4 @@ reamd_owasp.md
 deploy/
 .webrain/
 .dsh-tmp/
+/target-harness

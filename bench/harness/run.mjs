@@ -262,8 +262,6 @@ function skillText() {
   try { return fs.readFileSync(SKILL_PATH, 'utf8'); } catch { return ''; }
 }
 
-function mcpToolName(tool) { return tool.function.name; }
-
 // ---------------------------------------------------------------------------
 // One agent run.
 // ---------------------------------------------------------------------------
