@@ -109,6 +109,27 @@ fn tool_result(id: Option<Value>, result: Value) -> Value {
     })
 }
 
+/// MCP SERP browser pre-flight: `(browser_required, needs_browser)`.
+///
+/// `browser_required` is true when some requested engine cannot answer over
+/// plain HTTP at all (so a failed launch must error). `needs_browser` is the
+/// launch/attach decision and always false for `http: true`, the hard opt-out;
+/// `bing` is only browser-required when the caller explicitly opts in.
+fn serp_browser_preflight(
+    engine: &str,
+    set_engines: &[String],
+    http_only: bool,
+    wants_browser: bool,
+) -> (bool, bool) {
+    let set_empty = set_engines.is_empty();
+    let browser_required = (set_empty
+        && (engine == "all" || webrain_core::serp::engine_needs_browser(engine)))
+        || webrain_core::serp::engine_set_needs_browser(set_engines);
+    let needs_browser =
+        !http_only && (browser_required || (set_empty && engine == "bing" && wants_browser));
+    (browser_required, needs_browser)
+}
+
 /// Shared-instance mode. A container serving many anonymous users must not offer
 /// tools that write PROCESS-GLOBAL state: the credential vault and browser
 /// profiles are per-process, not per-session, so one caller's login would hand
@@ -377,29 +398,7 @@ async fn handle_tools_call(
     // `webrain_guide` because both answer before a CDP backend exists — which
     // is exactly when "why is this box unresponsive" gets asked.
     if tool_name == "webrain_stats" {
-        // On a pooled worker these numbers describe a box other tenants run in,
-        // so the platform already refuses this tool there. The engine has to
-        // agree: a direct MCP client holding the pool token would otherwise read
-        // the host's /proc regardless of what TypeScript allows.
-        if no_state() {
-            return tool_error(
-                id,
-                "webrain_stats is disabled on this instance: WEBRAIN_NO_STATE is set",
-            );
-        }
-        let mut out = tools::host_stats();
-        // Per-command CDP latency: the metric any change to the command
-        // path has to justify itself against. Empty until a browser
-        // command has run.
-        out["cdp_latency"] = webrain_core::backends::cdp::cdp_latency();
-        return json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "result": {
-                "content": [{"type": "text", "text": serde_json::to_string(&out).unwrap_or_else(|_| "{}".into())}],
-                "isError": false
-            }
-        });
+        return tool_result(id, tools::stats_value());
     }
     // ponytail: fetch_http uses ureq (no browser), so skip CDP connect too.
     if tool_name == "webrain_fetch_http" {
@@ -579,10 +578,14 @@ async fn handle_tools_call(
         // browserless path is the DEFAULT: measured 2026-10-10, `limit=50`
         // returned 11 results for duckduckgo and 10 for bing without a
         // browser, so a caller who wants depth opts IN with
-        // `browser: true` rather than paying for a guest Chrome by default.
+        // `browser: true` rather than paying for an auto-launched Chrome by default.
         // Absent/unparseable `browser` means false — the cheap path.
         let wants_browser = arguments
             .get("browser")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let http_only = arguments
+            .get("http")
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
         // brave stops being browser-only once BRAVE_API_KEY is set (its
@@ -600,18 +603,20 @@ async fn handle_tools_call(
             .unwrap_or_default();
         let set_engines = webrain_core::serp::normalize_engine_set(&raw_set_engines);
         let set_empty = set_engines.is_empty();
-        let needs_browser = (set_empty
-            && (engine == "google"
-                || engine == "all"
-                || (engine == "brave" && !webrain_core::serp::brave_api_ready())
-                || (engine == "bing" && wants_browser)))
-            || webrain_core::serp::engine_set_needs_browser(&set_engines);
+        // Engines that cannot answer over plain HTTP (Google, unkeyed Brave,
+        // `all`, or a set containing either) need a browser even before the
+        // first attempt. `http: true` is the hard opt-out: never attach or
+        // launch for it, and let the core report browser engines as skipped.
+        let (browser_required, needs_browser) =
+            serp_browser_preflight(&engine, &set_engines, http_only, wants_browser);
+        let google_needs_no_stealth = (set_empty && (engine == "google" || engine == "all"))
+            || set_engines.iter().any(|e| e == "google");
         if !needs_browser {
             // `auto` also runs HTTP-only, but when a backend is already
             // attached it joins google/brave into the merge (the core's
             // browser-join path) — pass it through and mark it trusted
             // (no stealth injection for the google render).
-            let backend_ref = if engine == "auto" {
+            let backend_ref = if engine == "auto" && !http_only {
                 backend.as_ref()
             } else {
                 None
@@ -625,7 +630,7 @@ async fn handle_tools_call(
             // browser retry below never fired). Force `fallback: false` for THIS
             // attempt only; the browser retry re-reads the caller's own arguments.
             let mut first_args = arguments.clone();
-            if matches!(engine.as_str(), "yandex" | "baidu") {
+            if !http_only && webrain_core::serp::engine_has_captcha_wall(&engine) {
                 if let Some(o) = first_args.as_object_mut() {
                     o.insert("fallback".into(), serde_json::json!(false));
                 }
@@ -652,19 +657,25 @@ async fn handle_tools_call(
             // retries a walled engine in a tab, but it needs a backend to do it,
             // so without one the whole set must fall through to the launch/attach
             // path rather than report the engine skipped.
-            let walled_in_set = set_engines.iter().any(|e| e == "yandex" || e == "baidu")
+            let walled_in_set = set_engines
+                .iter()
+                .any(|e| webrain_core::serp::engine_has_captcha_wall(e))
                 && result
                     .get("skipped")
                     .and_then(|v| v.as_array())
                     .map(|a| {
-                        a.iter()
-                            .filter_map(|x| x.as_str())
-                            .any(|s| s.starts_with("yandex") || s.starts_with("baidu"))
+                        a.iter().filter_map(|x| x.as_str()).any(|s| {
+                            set_engines.iter().any(|e| {
+                                webrain_core::serp::engine_has_captcha_wall(e)
+                                    && (s == e || s.starts_with(&format!("{e} (")))
+                            })
+                        })
                     })
                     .unwrap_or(false);
-            if !((matches!(engine.as_str(), "yandex" | "baidu") && (is_err || empty))
-                || walled_in_set)
-            {
+            let needs_wall_retry = !http_only
+                && ((webrain_core::serp::engine_has_captcha_wall(&engine) && (is_err || empty))
+                    || walled_in_set);
+            if !needs_wall_retry {
                 return json!({
                     "jsonrpc": "2.0", "id": id,
                     "result": {
@@ -678,33 +689,12 @@ async fn handle_tools_call(
                 "HTTP SERP was empty or refused; retrying in a browser"
             );
         }
-        // A brave search without BRAVE_API_KEY is one HTML render, and that
-        // render's guest Chrome used to stay alive as a warm session — a CDP
-        // endpoint (and a Chrome process) running for a search that already
-        // finished. Attach-only, like the CLI: with a browser already up brave
-        // renders; with none, the HTTP fallback chain answers instead of
-        // leaving a browser behind.
-        if backend.is_none()
-            && set_empty
-            && engine == "brave"
-            && !webrain_core::serp::brave_api_ready()
-        {
-            let result = crate::tools::serp_from_args(&arguments, None).await;
-            let is_err = result.get("status").and_then(|v| v.as_str()) == Some("error");
-            return json!({
-                "jsonrpc": "2.0", "id": id,
-                "result": {
-                    "content": [{"type": "text", "text": serde_json::to_string(&result).unwrap_or_else(|_| "{}".into())}],
-                    "isError": is_err
-                }
-            });
-        }
-        // google|brave → guest-browser flow (mirrors the CLI). google
+        // google|brave → normal-Chrome flow (mirrors the CLI). google
         // disables the stealth_js injection on ITS backend
         // (trusted-commands-only) — per-backend, not a process-global
         // set_var (that's an edition-2024 data race from a concurrent
         // handler and leaks to every session). Then ensure a backend:
-        // attach to CDP_URL/9222 if one is up, else guest-launch Chrome
+        // attach to CDP_URL/9222 if one is up, else launch normal Chrome
         // (warm session kept alive between calls).
         if backend.is_none() {
             let _launch_guard = SERP_LAUNCH_LOCK.lock().await;
@@ -720,7 +710,7 @@ async fn handle_tools_call(
             match res {
                 Ok(b) => *backend = Some(b),
                 Err(connect_err) => {
-                    // Guest-launch on the port the CALLER's endpoint is on.
+                    // Launch on the port the CALLER's endpoint is on.
                     // Hardcoding 9222 made every routed session that points
                     // anywhere else die with "port 9222 already has a CDP
                     // endpoint" — a Chrome the caller never asked for,
@@ -760,9 +750,9 @@ async fn handle_tools_call(
                         "google"
                     } else if engine == "bing" {
                         "bing"
-                    } else if engine == "yandex" {
+                    } else if engine == "yandex" || set_engines.iter().any(|e| e == "yandex") {
                         "yandex"
-                    } else if engine == "baidu" {
+                    } else if engine == "baidu" || set_engines.iter().any(|e| e == "baidu") {
                         "baidu"
                     } else {
                         "brave"
@@ -793,10 +783,10 @@ async fn handle_tools_call(
                             let url = l.cdp_url.clone();
                             match CdpBackend::connect_with_url(&url).await {
                                 Ok(b) => {
-                                    // Attach succeeded — keep the guest alive
+                                    // Attach succeeded — keep the browser alive
                                     // between calls (warm session). Only forget
                                     // AFTER attach, so a failed attach drops the
-                                    // guard and the guest Chrome is killed
+                                    // guard and the launched Chrome is killed
                                     // (no orphan process).
                                     std::mem::forget(l);
                                     *backend = Some(b);
@@ -809,15 +799,14 @@ async fn handle_tools_call(
                                 }
                             }
                         }
-                        // bing has a working pure-HTTP path — no Chrome →
-                        // run serp_from_args(None) HERE: the shared dispatch
-                        // below re-attempts the browser connect and would
-                        // hard-error (serp_from_args with None is never
-                        // reached from the needs_browser branch otherwise).
-                        // google/brave NEED a browser, so they error out.
-                        Err(e) if matches!(engine.as_str(), "bing" | "yandex" | "baidu") => {
+                        // No Chrome: run the shared no-browser path HERE for
+                        // engines that have a working HTTP fallback (or the
+                        // single-engine brave HTTP chain). Google and a set
+                        // whose browser-bound engines cannot answer without a
+                        // page still error below.
+                        Err(e) if !browser_required || (set_empty && engine == "brave") => {
                             tracing::debug!(
-                                "no Chrome for bing browser path ({e}); running pure HTTP"
+                                "no Chrome for {engine} browser path ({e}); running pure HTTP"
                             );
                             let result = crate::tools::serp_from_args(&arguments, None).await;
                             let is_err =
@@ -844,7 +833,7 @@ async fn handle_tools_call(
         }
         // Stealth-off is per-backend: mark the resolved backend so
         // attach_and_init skips the anti-bot injection for this session.
-        if engine == "google" {
+        if google_needs_no_stealth {
             if let Some(b) = backend.as_ref() {
                 b.set_no_stealth(true);
                 serp_no_stealth = true;
@@ -853,127 +842,16 @@ async fn handle_tools_call(
         // google|brave → continue to the shared backend connect + call_tool
         // (webrain_serp dispatches to serp_from_args with the backend).
     }
-    // A non-empty pdf `op` outside page|extract|render|images is a caller typo:
-    // it used to skip every sub-op intercept, stay `webrain_pdf`, and save the
-    // current page as a PDF. Answer it before any CDP connect; the offline CLI
-    // gets the same check in `tools::browserless_tool` and `pdf_surface`.
-    if tool_name == "webrain_pdf" {
-        if let Some(message) = tools::pdf_op_error(&arguments) {
-            return tool_error(id, &message);
+    // PDF extract/render/images need no browser. Serve them through the same
+    // `browserless_tool` -> `pdf_surface` path as the CLI, so fields such as
+    // `ocr_needed` and render options stay identical on both transports.
+    if matches!(
+        tool_name.as_str(),
+        "webrain_pdf" | "webrain_pdf_render" | "webrain_pdf_images" | "webrain_pdf_extract"
+    ) {
+        if let Some(result) = tools::browserless_tool(&tool_name, &arguments).await {
+            return tool_result(id, result);
         }
-    }
-    // ponytail: pdf_render uses pdfium (no browser), so skip CDP connect too.
-    if tool_name == "webrain_pdf_render" {
-        let path = arguments.get("path").and_then(|v| v.as_str()).unwrap_or("");
-        if path.is_empty() {
-            return json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":r#"{"status":"error","message":"path required"}"#}],"isError":true}});
-        }
-        #[cfg(feature = "pdfium")]
-        {
-            let pages: Option<Vec<u32>> =
-                arguments.get("pages").and_then(|v| v.as_array()).map(|a| {
-                    a.iter()
-                        .filter_map(|x| x.as_u64().map(|n| n as u32))
-                        .collect()
-                });
-            let dpi = arguments
-                .get("dpi")
-                .and_then(|v| v.as_f64())
-                .map(|f| f as f32);
-            let tile_size = arguments
-                .get("tile_size")
-                .and_then(|v| v.as_u64())
-                .map(|n| n as u32);
-            let dir = arguments.get("dir").and_then(|v| v.as_str());
-            let sheet = arguments
-                .get("sheet")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
-            let result = match webrain_core::engines::pdf_render(
-                path,
-                pages.as_deref(),
-                dpi,
-                tile_size,
-                dir,
-                sheet,
-            ) {
-                Ok(v) => json!({"status":"ok","result":v}),
-                Err(e) => json!({"status":"error","message":e.to_string()}),
-            };
-            return json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":serde_json::to_string(&result).unwrap_or_default()}],"isError":result.get("status").and_then(|v|v.as_str())==Some("error")}});
-        }
-        #[cfg(not(feature = "pdfium"))]
-        let result = json!({"status":"error","message":"pdf_render needs a build with --features pdfium and pdfium.dll/libpdfium.so in PATH (prebuilt: https://github.com/bblanchon/pdfium-binaries). Without that build use op=extract for text/tables, or open the PDF in Chrome and observe what=screenshot for a raster."});
-        #[cfg(not(feature = "pdfium"))]
-        return json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":serde_json::to_string(&result).unwrap_or_default()}],"isError":result.get("status").and_then(|v|v.as_str())==Some("error")}});
-    }
-    // ponytail: pdf_images uses lopdf (no browser), so skip CDP connect too.
-    if tool_name == "webrain_pdf_images" {
-        let path = arguments.get("path").and_then(|v| v.as_str()).unwrap_or("");
-        if path.is_empty() {
-            return json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":r#"{"status":"error","message":"path required"}"#}],"isError":true}});
-        }
-        let pages: Option<Vec<u32>> = arguments.get("pages").and_then(|v| v.as_array()).map(|a| {
-            a.iter()
-                .filter_map(|x| x.as_u64().map(|n| n as u32))
-                .collect()
-        });
-        let path = path.to_string();
-        let dir = arguments.get("dir").and_then(|v| v.as_str());
-        let dir = dir.map(|s| s.to_string());
-        let result = match tokio::task::spawn_blocking(move || {
-            webrain_core::engines::pdf_images(&path, pages.as_deref(), dir.as_deref())
-        })
-        .await
-        {
-            Ok(v) => match v {
-                Ok(v) => json!({"status":"ok","result":v}),
-                Err(e) => json!({"status":"error","message":e.to_string()}),
-            },
-            Err(e) => {
-                json!({"status":"error","message":format!("pdf_images task failed: {e}")})
-            }
-        };
-        return json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":serde_json::to_string(&result).unwrap_or_default()}],"isError":result.get("status").and_then(|v|v.as_str())==Some("error")}});
-    }
-    if tool_name == "webrain_pdf_extract" {
-        let results = if let Some(paths) = arguments.get("paths").and_then(|v| v.as_array()) {
-            let p: Vec<String> = paths
-                .iter()
-                .filter_map(|x| x.as_str().map(String::from))
-                .collect();
-            // ponytail: PDF parsing is CPU-bound — run the parallel batch
-            // on the blocking pool so a huge batch never stalls a tokio worker.
-            tokio::task::spawn_blocking(move || webrain_core::engines::pdf_extract_batch(&p))
-                .await
-                .unwrap_or_default()
-        } else if let Some(path) = arguments.get("path").and_then(|v| v.as_str()) {
-            let path = path.to_string();
-            tokio::task::spawn_blocking(move || {
-                vec![
-                    webrain_core::engines::pdf_extract(&path)
-                        .unwrap_or_else(|e| json!({"error": e.to_string()})),
-                ]
-            })
-            .await
-            .unwrap_or_default()
-        } else {
-            return json!({
-                "jsonrpc": "2.0", "id": id,
-                "result": {
-                    "content": [{"type": "text", "text": serde_json::to_string(&json!({"status": "error", "message": "path or paths required"})).unwrap_or_else(|_| "{}".into())}],
-                    "isError": true
-                }
-            });
-        };
-        let result = json!({"status": "ok", "count": results.len(), "results": results});
-        return json!({
-            "jsonrpc": "2.0", "id": id,
-            "result": {
-                "content": [{"type": "text", "text": serde_json::to_string(&result).unwrap_or_else(|_| "{}".into())}],
-                "isError": false
-            }
-        });
     }
     // A PDF batch needs no browser. `op:"pdf"` is the same engine as
     // webrain_pdf_extract (fetch → pure-Rust parse), so serve it BEFORE
@@ -1377,7 +1255,7 @@ async fn handle_tools_call(
 /// Port of a LOOPBACK http CDP URL (`http://127.0.0.1:9226` -> Some(9226)).
 ///
 /// `None` means "not an endpoint on this machine" (hosted/remote CDP), and the
-/// serp guest-launch must then not fire at all rather than start a Chrome the
+/// serp browser launch must then not fire at all rather than start a Chrome the
 /// caller's endpoint will never use.
 fn parse_loopback_port(u: &str) -> Option<u16> {
     webrain_core::launch::loopback_cdp_port(u)
@@ -3207,5 +3085,134 @@ mod tests {
             "token is a prefix of the expected"
         );
         assert!(!token_eq(b"", b"a"), "empty vs non-empty");
+    }
+
+    fn blank_pdf() -> Vec<u8> {
+        let objects = [
+            "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+            "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+            "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> /Contents 4 0 R >>\nendobj\n",
+            "4 0 obj\n<< /Length 0 >>\nstream\n\nendstream\nendobj\n",
+        ];
+        let mut out = b"%PDF-1.4\n".to_vec();
+        let mut offsets = Vec::new();
+        for object in objects {
+            offsets.push(out.len());
+            out.extend_from_slice(object.as_bytes());
+        }
+        let xref = out.len();
+        out.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+        );
+        for offset in offsets {
+            out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+                objects.len() + 1
+            )
+            .as_bytes(),
+        );
+        out
+    }
+
+    #[tokio::test]
+    async fn mcp_pdf_extract_marks_scanned_pdf_for_ocr() {
+        let dir = std::env::temp_dir().join(format!("webrain-mcp-pdf-ocr-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("blank.pdf");
+        std::fs::write(&path, blank_pdf()).unwrap();
+        let msg = json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "pdf",
+                "arguments": {"op": "extract", "path": path.to_string_lossy()}
+            }
+        });
+        let mut backend = None;
+        let reply = handle_tools_call(&msg, &mut backend, None).await;
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+        let out: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(out["status"], "ok", "{out}");
+        assert_eq!(out["results"][0]["ocr_needed"], true, "{out}");
+        assert_eq!(reply["result"]["isError"], json!(false), "{reply}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn mcp_pdf_unknown_op_is_still_an_error() {
+        let msg = json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {"name": "pdf", "arguments": {"op": "extractt"}}
+        });
+        let mut backend = None;
+        let reply = handle_tools_call(&msg, &mut backend, None).await;
+        assert_eq!(reply["result"]["isError"], json!(true), "{reply}");
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("unknown pdf op"), "{text}");
+    }
+
+    #[test]
+    fn serp_preflight_respects_http_opt_out_and_bing_opt_in() {
+        // Google and `all` cannot answer over plain HTTP: require a browser.
+        assert_eq!(
+            serp_browser_preflight("google", &[], false, false),
+            (true, true)
+        );
+        assert_eq!(
+            serp_browser_preflight("all", &[], false, false),
+            (true, true)
+        );
+        // `http: true` is the hard opt-out, even for a page-only engine.
+        assert_eq!(
+            serp_browser_preflight("google", &[], true, false),
+            (true, false)
+        );
+        assert_eq!(
+            serp_browser_preflight("all", &[], true, false),
+            (true, false)
+        );
+        // Bing is HTTP unless the caller opts into its browser pager.
+        assert_eq!(
+            serp_browser_preflight("bing", &[], false, false),
+            (false, false)
+        );
+        assert_eq!(
+            serp_browser_preflight("bing", &[], false, true),
+            (false, true)
+        );
+        assert_eq!(
+            serp_browser_preflight("bing", &[], true, true),
+            (false, false)
+        );
+        // Wall-prone engines are HTTP-first: no pre-flight launch, but the
+        // floor of "browser_required" stays false so a failed launch falls back.
+        assert_eq!(
+            serp_browser_preflight("yandex", &[], false, false),
+            (false, false)
+        );
+        assert_eq!(
+            serp_browser_preflight("baidu", &[], false, false),
+            (false, false)
+        );
+        let google_set = vec!["google".to_string(), "bing".to_string()];
+        assert_eq!(
+            serp_browser_preflight("duckduckgo", &google_set, false, false),
+            (true, true)
+        );
+        assert_eq!(
+            serp_browser_preflight("duckduckgo", &google_set, true, false),
+            (true, false)
+        );
+        let wall_set = vec!["yandex".to_string(), "bing".to_string()];
+        assert_eq!(
+            serp_browser_preflight("duckduckgo", &wall_set, false, false),
+            (false, false)
+        );
     }
 }

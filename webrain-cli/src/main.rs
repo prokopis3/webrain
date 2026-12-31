@@ -285,7 +285,7 @@ const HELP: &[(&str, &str, &str, &str)] = &[
         "serp",
         "webrain serp \"query\" [--engine duckduckgo|bing|google|brave|yahoo|baidu|yandex|auto|all]\n    [--engines a,b,c|all] [--limit N] [--page N] [--safe] [--region R] [--http]\n    [--no-fallback] [--json] [--proxy URL] [--headless] [--fresh] [--pipe] [--hold]",
         "Structured SERP JSON: one query per call, pages fetched sequentially.",
-        "duckduckgo|bing|yahoo|baidu|yandex|auto need no browser. brave uses its keyed\n  API when BRAVE_API_KEY is set, else a browser. google and browser-bound sets attach\n  to CDP_URL (default http://127.0.0.1:9222); when no usable CDP endpoint is there,\n  the CLI launches Chrome on CDP_URL's loopback port (or 9222 / a free 9230+ port if\n  9222 is busy). Single-engine google stays alive as a warm session; brave and engine\n  sets are one-shot. Each endpoint/profile pair is distinct, so multiple CDP_URL\n  Chromes never share a profile. --fresh starts a new profile on a free port every\n  run; --pipe makes that launch use --remote-debugging-pipe (no open debugging port);\n  --hold keeps a one-shot launch open afterwards. --http never touches a browser at\n  all: no render, no launch, whatever is attached — the plain-HTML engines answer in\n  under a second each that way. --engine all or --engines all runs every concrete\n  engine in one fused RRF result; --engines a,b,c runs a custom parallel set\n  (HTTP engines on the pooled agent, browser engines in their own tabs) and retries\n  walled baidu/yandex in the attached or auto-launched browser before fallback.",
+        "duckduckgo|bing|yahoo|auto need no browser (auto joins an attached browser).\n  brave uses its keyed API when BRAVE_API_KEY is set, else a browser. google and\n  unkeyed brave attach to CDP_URL (default http://127.0.0.1:9222); when no usable CDP\n  endpoint is there, the CLI launches normal Chrome on CDP_URL's loopback port (or\n  9222 / a free 9230+ port if 9222 is busy) with a per-endpoint profile. Single-engine\n  google stays alive as a warm session; brave, engine sets and baidu/yandex wall\n  fallbacks are one-shot. baidu and yandex try plain HTTP first; if the reply is\n  empty or a captcha wall, and --http was not used, they launch one normal Chrome\n  and retry (matching google's auto-launch). Each endpoint/profile pair is distinct,\n  so multiple CDP_URL Chromes never share a profile. --fresh starts a new profile on\n  a free port every run; --pipe makes that launch use --remote-debugging-pipe (no\n  open debugging port); --hold keeps a one-shot launch open afterwards. --http never\n  touches a browser at all: no render, no launch, whatever is attached — the\n  plain-HTML engines answer in under a second each that way. --engine all or\n  --engines all runs every concrete engine in one fused RRF result; --engines a,b,c\n  runs a custom parallel set (HTTP engines on the pooled agent, browser engines in\n  their own tabs) and retries walled baidu/yandex in the browser before fallback.",
     ),
     (
         "watch",
@@ -1664,11 +1664,10 @@ fn main() -> anyhow::Result<()> {
             // webrain serp "query"
             //   [--engine duckduckgo|bing|google|brave|yahoo|baidu|yandex|auto]
             //   [--limit N] [--page N] [--safe] [--region R] [--no-fallback] [--json]
-            // Structured SERP JSON. duckduckgo/bing/yahoo/baidu/yandex/auto work
-            // over plain HTTP (no browser); google/brave render in the connected
-            // CDP engine (CDP_URL / --remote-debugging-port=9222, google
-            // auto-launches guest Chrome). baidu/yandex fall back to a browser
-            // render only when their HTTP reply is a challenge page.
+            // Structured SERP JSON. duckduckgo/bing/yahoo/auto work over plain
+            // HTTP (auto joins an attached browser); google and unkeyed brave
+            // are browser-first. baidu/yandex are HTTP-first and launch a
+            // one-shot normal Chrome on a wall/empty reply unless --http.
             let query = args.get(2).cloned().unwrap_or_default();
             if query.trim().is_empty() {
                 print!("{}", help_page("serp"));
@@ -1741,55 +1740,65 @@ fn main() -> anyhow::Result<()> {
             };
             // google: trusted-commands-only flow — no injected stealth JS
             // (WEBRAIN_NO_STEALTH, set before the runtime at the top of main)
-            // and no Runtime.evaluate in the page. Other engines (bing/ddg HTTP,
-            // brave attached browser) are untouched.
-            // google is JS-gated (consent/JS shell over plain HTTP) — same as
-            // brave, it needs a real browser. If none is attached, auto-launch
-            // Chrome on the configured loopback endpoint; single-engine google
-            // stays alive as a warm session, while engine sets/brave are one-shot.
-            // --hold keeps the FRESH browser alive past the search so you can
-            // watch it; only fresh holds — the warm 9222 guest keeps its session.
+            // and no Runtime.evaluate in the page. Other engines are untouched.
+            // google and unkeyed brave are JS-gated; baidu/yandex only launch a
+            // one-shot browser after their HTTP attempt walls. --hold keeps a
+            // one-shot launch alive past the search so you can inspect it.
             let hold = args.contains(&"--hold".to_string());
             let mut _launched: Option<webrain_core::launch::Launched> = None;
             let brave_key = webrain_core::serp::brave_api_ready();
             let single_engine_only = engine_set.is_empty();
-            let single_browser_engine = single_engine_only
-                && (opts.engine == "google"
-                    // Brave only needs a page when the keyed API is not
-                    // configured. With BRAVE_API_KEY the search is one HTTPS
-                    // call, and connecting/launching a browser for it left a
-                    // CDP endpoint running after the command exited.
-                    || (opts.engine == "brave" && !brave_key));
+            let single_browser_engine =
+                single_engine_only && webrain_core::serp::engine_needs_browser(&opts.engine);
             let set_wants_browser =
                 !single_engine_only && webrain_core::serp::engine_set_needs_browser(&engine_set);
             let needs_browser = !http_only && (single_browser_engine || set_wants_browser);
             let base = if opts.engine == "google" || engine_set.iter().any(|e| e == "google") {
                 "google"
+            } else if engine_set.iter().any(|e| e == "yandex")
+                || (single_engine_only && opts.engine == "yandex")
+            {
+                "yandex"
+            } else if engine_set.iter().any(|e| e == "baidu")
+                || (single_engine_only && opts.engine == "baidu")
+            {
+                "baidu"
             } else {
                 "brave"
             };
-            let backend = if needs_browser && fresh {
-                // --fresh: a brand-new profile dir + unique port every run —
-                // zero cookies, so the consent modal always renders. Never
-                // touches a running 9222 chrome.
-                if pipe {
-                    if proxy.is_some() {
-                        anyhow::bail!(
-                            "--fresh --pipe does not support --proxy (pipe Chrome can't bake --proxy-server here)"
-                        );
+            // One place for attach-or-launch so the browser-first engines and the
+            // lazy Baidu/Yandex wall fallback cannot drift into different Chrome
+            // profiles, ports, or flag handling.
+            let launch_backend = |attach_first: bool,
+                                  warm: bool|
+             -> anyhow::Result<(
+                CdpBackend,
+                Option<webrain_core::launch::Launched>,
+            )> {
+                if fresh {
+                    // --fresh: a brand-new profile dir + unique port every run —
+                    // zero cookies, so the consent modal always renders. Never
+                    // touches a running 9222 chrome.
+                    if pipe {
+                        if proxy.is_some() {
+                            anyhow::bail!(
+                                "--fresh --pipe does not support --proxy (pipe Chrome can't bake --proxy-server here)"
+                            );
+                        }
+                        let prof_name =
+                            format!("{base}_fresh_{}_{}", chrono_now(), std::process::id());
+                        let child = rt.block_on(webrain_core::launch::launch_chrome_pipe(
+                            "serp", &prof_name, !headless,
+                        ))?;
+                        if !json_out {
+                            println!(
+                                "launched FRESH chrome via --remote-debugging-pipe (no debugging port -> no open-debugger fingerprint): profile serp/{}",
+                                prof_name
+                            );
+                        }
+                        let b = rt.block_on(CdpBackend::connect_pipe(child))?;
+                        return Ok((b, None));
                     }
-                    let prof_name = format!("{base}_fresh_{}_{}", chrono_now(), std::process::id());
-                    let child = rt.block_on(webrain_core::launch::launch_chrome_pipe(
-                        "serp", &prof_name, !headless,
-                    ))?;
-                    if !json_out {
-                        println!(
-                            "launched FRESH chrome via --remote-debugging-pipe (no debugging port -> no open-debugger fingerprint): profile serp/{}",
-                            prof_name
-                        );
-                    }
-                    Some(rt.block_on(CdpBackend::connect_pipe(child))?)
-                } else {
                     let prof_name = format!("{base}_fresh_{}_{}", chrono_now(), std::process::id());
                     let port = webrain_core::launch::pick_free_port(9230);
                     let launched = webrain_core::launch::launch_chrome(
@@ -1807,93 +1816,106 @@ fn main() -> anyhow::Result<()> {
                         );
                     }
                     let url = launched.cdp_url.clone();
-                    // Keep it alive for the whole run (+ --hold) so the headed
-                    // window stays visible; dropping `Launched` kills Chrome.
-                    _launched = Some(launched);
-                    Some(rt.block_on(CdpBackend::connect_with_url(&url))?)
+                    let b = rt.block_on(CdpBackend::connect_with_url(&url))?;
+                    // Hold it for the whole run (+ --hold) so the headed window
+                    // stays visible; dropping `Launched` kills Chrome.
+                    return Ok((b, Some(launched)));
                 }
-            } else if needs_browser {
-                match rt.block_on(CdpBackend::connect_default()) {
-                    Ok(b) => Some(b),
-                    Err(e) => {
-                        let explicit = std::env::var("CDP_URL")
-                            .ok()
-                            .map(|s| s.trim().to_string())
-                            .filter(|s| !s.is_empty());
-                        let port = if let Some(url) = explicit {
-                            match webrain_core::launch::loopback_cdp_port(&url) {
-                                Some(p) => {
-                                    if std::net::TcpStream::connect(("127.0.0.1", p)).is_ok() {
-                                        anyhow::bail!(
-                                            "cannot attach to CDP_URL {url}: {e} (port {p} is already in use)"
-                                        );
-                                    }
-                                    p
-                                }
-                                None => anyhow::bail!(
-                                    "cannot connect to CDP_URL {url}: {e}; refusing to launch a local Chrome for a non-loopback endpoint"
-                                ),
+                let mut attach_err: Option<anyhow::Error> = None;
+                if attach_first {
+                    match rt.block_on(CdpBackend::connect_default()) {
+                        Ok(b) => return Ok((b, None)),
+                        Err(e) => attach_err = Some(e),
+                    }
+                }
+                let explicit = std::env::var("CDP_URL")
+                    .ok()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty());
+                let port = if let Some(url) = explicit {
+                    match webrain_core::launch::loopback_cdp_port(&url) {
+                        Some(p) => {
+                            if std::net::TcpStream::connect(("127.0.0.1", p)).is_ok() {
+                                let detail = attach_err
+                                    .as_ref()
+                                    .map(|e| format!(": {e}"))
+                                    .unwrap_or_default();
+                                anyhow::bail!(
+                                    "cannot attach to CDP_URL {url}{detail} (port {p} is already in use)"
+                                );
                             }
-                        } else if std::net::TcpStream::connect(("127.0.0.1", 9222)).is_ok() {
-                            webrain_core::launch::pick_free_port(9230)
-                        } else {
-                            9222
-                        };
-                        // One profile per endpoint: Chrome hands a second launch
-                        // off to the process owning the same user-data-dir.
-                        let prof = if port == 9222 {
-                            base.to_string()
-                        } else {
-                            format!("{base}-{port}")
-                        };
-                        match webrain_core::launch::launch_chrome(
-                            "serp",
-                            &prof,
-                            port,
-                            !headless,
-                            proxy.as_deref(),
-                        ) {
-                            Ok(launched) => {
-                                if !json_out {
-                                    println!(
-                                        "launched chrome: {} (CDP_URL={})",
-                                        launched.profile_dir.display(),
-                                        launched.cdp_url
-                                    );
-                                }
-                                let url = launched.cdp_url.clone();
-                                let warm = opts.engine == "google" && engine_set.is_empty();
-                                let b = rt.block_on(CdpBackend::connect_with_url(&url))?;
-                                if warm {
-                                    // WARM SESSION — google's Chrome stays alive
-                                    // on its endpoint between runs (its in-memory
-                                    // session carries the consent clearance).
-                                    std::mem::forget(launched);
-                                } else {
-                                    // One-shot engines/sets are held so Drop::kill
-                                    // runs at the end (and `--hold` can inspect).
-                                    _launched = Some(launched);
-                                }
-                                Some(b)
-                            }
-                            Err(e) if opts.engine == "brave" && engine_set.is_empty() => {
-                                if !json_out {
-                                    eprintln!(
-                                        "no Chrome for the brave render ({e}); falling back to the HTTP chain"
-                                    );
-                                }
-                                None
-                            }
-                            Err(e) => return Err(e),
+                            p
+                        }
+                        None => {
+                            let detail = attach_err
+                                .as_ref()
+                                .map(|e| format!(": {e}"))
+                                .unwrap_or_default();
+                            anyhow::bail!(
+                                "cannot connect to CDP_URL {url}{detail}; refusing to launch a local Chrome for a non-loopback endpoint"
+                            );
                         }
                     }
+                } else if std::net::TcpStream::connect(("127.0.0.1", 9222)).is_ok() {
+                    webrain_core::launch::pick_free_port(9230)
+                } else {
+                    9222
+                };
+                // One profile per endpoint: Chrome hands a second launch
+                // off to the process owning the same user-data-dir.
+                let prof = if port == 9222 {
+                    base.to_string()
+                } else {
+                    format!("{base}-{port}")
+                };
+                let launched = webrain_core::launch::launch_chrome(
+                    "serp",
+                    &prof,
+                    port,
+                    !headless,
+                    proxy.as_deref(),
+                )?;
+                if !json_out {
+                    println!(
+                        "launched chrome: {} (CDP_URL={})",
+                        launched.profile_dir.display(),
+                        launched.cdp_url
+                    );
+                }
+                let url = launched.cdp_url.clone();
+                let b = rt.block_on(CdpBackend::connect_with_url(&url))?;
+                if warm {
+                    // WARM SESSION — google's Chrome stays alive on its endpoint
+                    // between runs (its session carries the consent clearance).
+                    std::mem::forget(launched);
+                    Ok((b, None))
+                } else {
+                    // One-shot engines/sets/fallbacks are held so Drop::kill
+                    // runs at the end (and `--hold` can inspect).
+                    Ok((b, Some(launched)))
+                }
+            };
+            let mut backend: Option<CdpBackend> = None;
+            if needs_browser {
+                match launch_backend(true, opts.engine == "google" && engine_set.is_empty()) {
+                    Ok((b, launched)) => {
+                        backend = Some(b);
+                        _launched = launched;
+                    }
+                    Err(e) if opts.engine == "brave" && engine_set.is_empty() => {
+                        if !json_out {
+                            eprintln!(
+                                "no Chrome for the brave render ({e}); falling back to the HTTP chain"
+                            );
+                        }
+                    }
+                    Err(e) => return Err(e),
                 }
             } else if http_only {
                 // --http: pure ureq HTTP — NEVER launch/connect a browser.
                 if !json_out {
                     println!("engine {}: pure HTTP — no browser launched", opts.engine);
                 }
-                None
             } else if opts.engine == "auto" || !engine_set.is_empty() {
                 // auto / --engines: the HTTP engines need no browser, but when one
                 // is already attached (CDP_URL / 9222) the browser engines in the
@@ -1910,27 +1932,21 @@ fn main() -> anyhow::Result<()> {
                         );
                     }
                 }
-                rt.block_on(CdpBackend::connect_default()).ok()
+                backend = rt.block_on(CdpBackend::connect_default()).ok();
             } else if opts.engine == "brave" && brave_key {
                 // Keyed brave is one HTTPS call: no attach, no launch, no CDP
                 // URL opened for a search the API answers headless.
-                None
             } else {
-                // HTTP-first engines (duckduckgo/yandex/yahoo/baidu) still join
-                // an ATTACHED browser (CDP_URL). yandex answers a SmartCaptcha
-                // wall over plain HTTP and only a real tab — carrying the
-                // profile's solved-cookie session — returns rows; without a
-                // backend the wall-retry in `serp_search` can never run and the
-                // call silently borrows bing instead. ATTACH only, never
-                // guest-launch: a wall must stay visible in the browser you
-                // control, not be answered by a throwaway profile. `--http` is
-                // the explicit opt-out.
+                // HTTP-first engines still join an ATTACHED browser (CDP_URL).
+                // A walled yandex/baidu gets its one-shot launch below, after
+                // the cheap HTTP attempt, so a working HTTP reply never pays for
+                // Chrome. `--http` is the hard opt-out.
                 match rt.block_on(CdpBackend::connect_default()) {
                     Ok(b) => {
                         if !json_out {
                             println!("engine {}: attached to the CDP_URL browser", opts.engine);
                         }
-                        Some(b)
+                        backend = Some(b);
                     }
                     Err(e) => {
                         if !json_out {
@@ -1939,19 +1955,70 @@ fn main() -> anyhow::Result<()> {
                                 opts.engine
                             );
                         }
-                        None
                     }
                 }
-            };
-            let outcome = if engine_set.is_empty() {
-                rt.block_on(webrain_core::serp::serp_search(&opts, backend.as_ref()))
-            } else {
-                rt.block_on(webrain_core::serp::serp_search_set(
-                    &opts,
-                    backend.as_ref(),
+            }
+            let wall_retry_possible = !http_only
+                && if engine_set.is_empty() {
+                    webrain_core::serp::engine_has_captcha_wall(&opts.engine)
+                } else {
+                    engine_set
+                        .iter()
+                        .any(|e| webrain_core::serp::engine_has_captcha_wall(e))
+                };
+            // With no browser yet, the first wall-prone single-engine attempt
+            // must not consume the fallback before the browser retry gets its
+            // chance; an attached browser lets the core run its full chain.
+            let mut first_opts = opts.clone();
+            if wall_retry_possible && engine_set.is_empty() && backend.is_none() {
+                first_opts.fallback = false;
+            }
+            let run_search =
+                |backend: Option<&CdpBackend>, search_opts: &webrain_core::serp::SerpOpts| {
+                    if engine_set.is_empty() {
+                        rt.block_on(webrain_core::serp::serp_search(search_opts, backend))
+                    } else {
+                        rt.block_on(webrain_core::serp::serp_search_set(
+                            search_opts,
+                            backend,
+                            &engine_set,
+                        ))
+                    }
+                };
+            let mut outcome = run_search(backend.as_ref(), &first_opts);
+            if wall_retry_possible
+                && backend.is_none()
+                && webrain_core::serp::serp_needs_wall_fallback(
+                    &opts.engine,
                     &engine_set,
-                ))
-            };
+                    outcome.as_ref().ok(),
+                )
+            {
+                if !json_out {
+                    println!(
+                        "{}: HTTP SERP was empty or refused; retrying in Chrome",
+                        opts.engine
+                    );
+                }
+                match launch_backend(true, false) {
+                    Ok((b, launched)) => {
+                        backend = Some(b);
+                        _launched = launched;
+                        outcome = run_search(backend.as_ref(), &opts);
+                    }
+                    Err(e) => {
+                        if !json_out {
+                            eprintln!(
+                                "no Chrome for the {} browser fallback ({e}); keeping the HTTP result",
+                                opts.engine
+                            );
+                        }
+                        if first_opts.fallback != opts.fallback {
+                            outcome = run_search(None, &opts);
+                        }
+                    }
+                }
+            }
             match outcome {
                 Ok(r) => {
                     if json_out {

@@ -1185,7 +1185,7 @@ fn drain<R: Read + Send + 'static>(mut pipe: R, out: Arc<Mutex<Log>>) {
 /// the cursor, it does not drain — so the page can still read the tail after the
 /// model has seen everything.
 fn taken(out: &Arc<Mutex<Log>>) -> String {
-    let mut log = lock(&out);
+    let mut log = lock(out);
     let new = log.text[log.shown..].to_string();
     log.shown = log.text.len();
     if new.is_empty() {
@@ -1210,8 +1210,10 @@ const UNDO_MAX: usize = 20;
 
 /// The pre-image of every change this process made, newest last. `None` means
 /// the file did not exist, so putting it back means removing it.
-fn undo_stack() -> &'static Mutex<Vec<(PathBuf, Option<String>)>> {
-    static STACK: OnceLock<Mutex<Vec<(PathBuf, Option<String>)>>> = OnceLock::new();
+type UndoStack = Mutex<Vec<(PathBuf, Option<String>)>>;
+
+fn undo_stack() -> &'static UndoStack {
+    static STACK: OnceLock<UndoStack> = OnceLock::new();
     STACK.get_or_init(|| Mutex::new(Vec::new()))
 }
 

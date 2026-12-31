@@ -76,12 +76,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   become normal errors; download/chat shared locks recover from poison; token
   accounting falls back to `chars / 4` if the bundled tokenizer fails. Added
   ADR-010 and regression tests for the worker-panic and poisoned-lock paths.
+- **MCP PDF extraction keeps `ocr_needed`; `exec` PDF steps run offline.**
+  The MCP `tools/call` path now uses the same `pdf_surface` implementation as
+  the CLI, so scanned PDFs return `ocr_needed` and the duplicate MCP handlers
+  are gone. Offline `webrain tool exec` preflight now treats PDF
+  extract/render/images steps as browserless, and the `exec`/stats shared
+  paths were deduplicated.
+- **Drag jitter precedence and Rust lint cleanup.** The `drag_path`
+  inter-point delay now applies the intended 10–13 ms jitter instead of
+  0–3 ms, and the remaining clippy lints in `webrain-core`, `webrain-mcp` and
+  the `chat` feature are cleared.
 - **SERP single-browser launch guard and ADR.** Profile Chrome launch args are
   now built in one pure helper and covered by a regression test asserting
   normal Chrome (never `--incognito`/`--guest`) with the persistent
   `--user-data-dir`; ADR-009 records the incognito `Target.createTarget`
   second-window root cause and the v0.25.0 fix (stale v0.24.3 installs still
   need an upgrade).
+- **SERP browser lifecycle parity across CLI and MCP.** Core now exposes shared
+  browser-required and captcha-wall predicates, and every fallback path honors
+  the HTTP-only opt-out. MCP `http:true` no longer attaches or launches Chrome;
+  unkeyed `brave` auto-launches a normal-Chrome per-endpoint profile like
+  `google`; CLI and MCP both retry walled/empty `baidu`/`yandex` (single engine
+  or engine set) in an attached or one-shot auto-launched normal Chrome before
+  provider fallback unless `--http`/`http:true` is used. The stale `search` tool
+  schema now matches its documented browserless HTTP behavior.
 - **Docker builder includes git and CMake for wreq/BoringSSL** — `btls-sys` runs git on its vendored BoringSSL tree and builds it with CMake; the Docker builder stage now installs `git`, `cmake`, `make`, `g++` and `libclang-dev`, fixing the v0.25.0 Engine image build.
 
 ## [0.25.0] - 2026-12-23

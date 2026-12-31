@@ -33,12 +33,15 @@ behaviour; `webrain --version` distinguishes it from the fixed 0.25.0+ builds.
    persistent `--user-data-dir`, standard automation flags, optional
    `--headless=new`/`--proxy-server`, and `about:blank`. It never emits
    `--incognito` or `--guest`.
-2. **One browser per SERP run.** `webrain serp --engine google` attaches to a
-   live `CDP_URL`/9222 endpoint when available; otherwise it launches on the
-   loopback endpoint with a per-endpoint profile (`serp/google`,
-   `serp/google-<port>`). Single-engine Google stays warm between runs;
-   one-shot brave/engine sets hold and kill their launch; `--fresh` uses a new
-   profile and free port; `--http` never touches a browser.
+2. **One browser per SERP run, from one engine policy.** CLI and MCP share
+   `engine_needs_browser` and `engine_has_captcha_wall`. Google and unkeyed
+   Brave attach to a live `CDP_URL`/9222 endpoint when available; otherwise they
+   launch normal Chrome on the loopback endpoint with a per-endpoint profile
+   (`serp/google`, `serp/google-<port>`, `serp/brave`). Baidu and Yandex are
+   HTTP-first: only an empty/walled reply triggers a one-shot normal-Chrome
+   fallback (attach first, then launch). Single-engine Google stays warm between
+   runs; CLI one-shot launches hold and kill at exit. `--fresh` uses a new
+   profile and free port; `--http` / MCP `http: true` never touches a browser.
 3. **Scratch tabs stay in the same normal-profile browser.** Opaque Google
    redirects use `Target.createTarget` in the default context — no separate
    browser context or second browser process.
@@ -48,6 +51,10 @@ behaviour; `webrain --version` distinguishes it from the fixed 0.25.0+ builds.
 5. **Regression coverage pins the launch args.** The unit test
    `profile_chrome_launch_args_never_request_incognito_or_guest` fails if a
    future change reintroduces transient-profile flags into profile Chrome.
+6. **Engine/fallback decisions are shared.** Core exposes the browser-required
+   and captcha-wall predicates; CLI and MCP both honor the `http` opt-out,
+   fall back to HTTP only for engines that have an HTTP path, and rely on the
+   serialized launch lock / loopback port check to avoid a second Chrome.
 
 ## Consequences
 

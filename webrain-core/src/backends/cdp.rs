@@ -4463,10 +4463,7 @@ impl BrowserBackend for CdpBackend {
             )
             .await?;
             // Jitter, not a metronome: a perfectly even interval is itself a signal.
-            tokio::time::sleep(std::time::Duration::from_millis(
-                10 + ((x as u64) ^ (y as u64)) & 3,
-            ))
-            .await;
+            tokio::time::sleep(std::time::Duration::from_millis(stroke_delay_ms(x, y))).await;
         }
         self.send_cmd(
             "Input.dispatchMouseEvent",
@@ -5253,6 +5250,11 @@ fn stroke_positions(points: &[(i64, i64)]) -> Vec<(i64, i64)> {
     out
 }
 
+/// Inter-point pause for a held stroke: 10 ms plus 0–3 ms of coordinate jitter.
+fn stroke_delay_ms(x: i64, y: i64) -> u64 {
+    10 + (((x as u64) ^ (y as u64)) & 3)
+}
+
 /// CSS-safe id: plain [A-Za-z0-9_-] as-is, otherwise an attribute selector.
 fn css_escape(id: &str) -> String {
     if id
@@ -5324,6 +5326,19 @@ mod tests {
         // A short segment still moves (one step), so a press-and-drag of a few
         // pixels registers instead of being swallowed by the interpolation.
         assert_eq!(super::stroke_positions(&[(0, 0), (6, 0)]).len(), 1);
+    }
+
+    #[test]
+    fn drag_stroke_jitter_is_ten_to_thirteen_ms() {
+        let mut seen = std::collections::BTreeSet::new();
+        for x in 0..16 {
+            for y in 0..16 {
+                let delay = super::stroke_delay_ms(x, y);
+                assert!((10..=13).contains(&delay), "delay {delay} for ({x}, {y})");
+                seen.insert(delay);
+            }
+        }
+        assert_eq!(seen.into_iter().collect::<Vec<_>>(), vec![10, 11, 12, 13]);
     }
 
     /// Header validation is a security boundary, not cosmetics: a CR/LF in a

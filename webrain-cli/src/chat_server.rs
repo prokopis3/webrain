@@ -1145,6 +1145,8 @@ impl RuntimeSettings {
 /// turn that was running (`reseed` replaced the only session there was). The
 /// process-wide half now lives on `Shared` and is reached through `Deref`, so
 /// every `state.bus` / `state.store` / `state.ui` below reads unchanged.
+type UsageSnapshot = (i64, i64, i64, i64, f64, i64);
+
 struct State {
     /// Swappable: a provider change makes a new session, and the turn handler
     /// reads whichever one is current.
@@ -1157,7 +1159,7 @@ struct State {
     /// `usage.get_metrics` is session-cumulative, so the closing line has to
     /// subtract this to describe the turn — otherwise the page showed a session
     /// total next to a per-turn panel and both said "this turn".
-    usage_at: Mutex<Option<(i64, i64, i64, i64, f64, i64)>>,
+    usage_at: Mutex<Option<UsageSnapshot>>,
     /// This conversation's id, and the key the store is written under.
     convo: Mutex<String>,
     /// The provider this conversation's session runs, kept here because
@@ -1580,7 +1582,7 @@ impl PermissionHandler for WebPermission {
         // managed one, where the runtime is saying a policy requires a human. The
         // note keeps the grant visible: silence would hide a standing permission.
         let key = approval_key(&card);
-        if !managed && self.gate.approved.lock().await.iter().any(|k| *k == key) {
+        if !managed && self.gate.approved.lock().await.contains(&key) {
             let note = json!({ "text": format!(
                 "{key} approved without asking — you saved this approval; remove it in settings to be asked again"
             ) });
@@ -3787,9 +3789,10 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
                 let body = json!({ "mode": want, "applied": false, "session": false }).to_string();
                 return respond(&mut stream, 200, "application/json", &body).await;
             };
-            // A crate-private field, so `Default` then assign.
-            let mut req = ModeSetRequest::default();
-            req.mode = session_mode_of(want);
+            let req = ModeSetRequest {
+                mode: session_mode_of(want),
+                ..Default::default()
+            };
             let live = chat.live.read().await.clone();
             let reply = match live.session.rpc().mode().set(req).await {
                 Ok(r) => json!({
@@ -4780,9 +4783,11 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
                 return respond(&mut stream, 400, "application/json", r#"{"error":"name"}"#).await;
             }
             let input = v["input"].as_str().unwrap_or_default().to_string();
-            let mut req = CommandsInvokeRequest::default();
-            req.name = name.clone();
-            req.input = (!input.is_empty()).then_some(input);
+            let req = CommandsInvokeRequest {
+                name: name.clone(),
+                input: (!input.is_empty()).then_some(input),
+                ..Default::default()
+            };
             let live = state.live.read().await.clone();
             let reply = match live.session.rpc().commands().invoke(req).await {
                 Ok(SlashCommandInvocationResult::Text(t)) => {
@@ -4911,7 +4916,7 @@ async fn serve_conn(mut stream: TcpStream, shared: Arc<Shared>) -> anyhow::Resul
                         &mut stream,
                         200,
                         mime_of(&path),
-                        &[(&"Content-Disposition", &cd)],
+                        &[("Content-Disposition", cd.as_str())],
                         &bytes,
                     )
                     .await

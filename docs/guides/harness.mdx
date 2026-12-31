@@ -126,7 +126,8 @@ sequentially on the call's routed session (`Mcp-Session-Id` or the top-level
 session open/close/list are also rejected. `stop_on_error` defaults to `true`;
 per-step results and errors are returned, oversized replies use the existing
 response-budget markers, and a program is capped at 64 steps. Browserless
-`scrape` steps work in an offline program without a CDP connection.
+`scrape` and PDF extract/render/images steps work in an offline program without
+a CDP connection.
 
 ```bash
 WEBRAIN_MCP_MODE=exec webrain tool

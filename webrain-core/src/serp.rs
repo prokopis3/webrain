@@ -107,7 +107,7 @@ pub struct SerpOpts {
     /// the CDP engine was launched with one (CLI `--proxy` bakes it into `--proxy-server`
     /// on google auto-launch; an attached browser keeps whatever proxy it was started with).
     pub proxy: Option<String>,
-    /// Never touch a browser: no render, no guest launch, whatever is attached.
+    /// Never touch a browser: no render, no browser launch, whatever is attached.
     /// The no-browser engines (duckduckgo, bing) answer in well under a second
     /// each, so a caller who only wants them should not pay a Chrome startup.
     pub http_only: bool,
@@ -679,10 +679,9 @@ fn google_opaque_redirect_url(href: &str) -> Option<String> {
     }
     if href.starts_with("http://") || href.starts_with("https://") {
         Some(href.to_string())
-    } else if let Some(rest) = href.strip_prefix('/') {
-        Some(format!("https://www.google.com/{rest}"))
     } else {
-        None
+        href.strip_prefix('/')
+            .map(|rest| format!("https://www.google.com/{rest}"))
     }
 }
 
@@ -1785,7 +1784,7 @@ async fn browser_search<B: BrowserBackend>(
         engine,
         "google" | "brave" | "bing" | "yahoo" | "baidu" | "yandex"
     ) {
-        // Direct search-URL + pagination (the guest-browser flow): navigate
+        // Direct search-URL + pagination (the browser flow): navigate
         // straight to engine_url's search URL (google /search?q=..&start=..,
         // brave /search?q=..&offset=.., yahoo ..&b=.., baidu ..&pn=..,
         // yandex ..&p=..) instead of homepage→type→submit, and merge those pages
@@ -1989,7 +1988,7 @@ async fn search_in_tab<B: BrowserBackend>(
     engine: &str,
     opts: &SerpOpts,
 ) -> anyhow::Result<Vec<SerpResult>> {
-    let out = async {
+    async {
         let mut all: Vec<SerpResult> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
         for page in opts.page..opts.page + browser_pages(engine, opts.limit) {
@@ -2036,8 +2035,7 @@ async fn search_in_tab<B: BrowserBackend>(
         all.truncate(opts.limit);
         Ok::<_, anyhow::Error>(all)
     }
-    .await;
-    out
+    .await
 }
 /// Own-tab wrapper: open a tab, page through it inside a single document
 /// sequence, and close it even when the search errors.
@@ -2085,7 +2083,7 @@ async fn wait_for_results<B: BrowserBackend>(backend: &B, engine: &str) -> anyho
     // streams results in; the >= 10 early exit keeps a full page fast.
     //
     // Brave's PoW captcha ("Verify you're not a bot") auto-resolves in a real
-    // browser — a fresh guest profile gets re-captcha'd every launch, and the
+    // browser — a fresh profile gets re-captcha'd every launch, and the
     // hash can take ~10-20s, so the budget is generous (21s).
     let mut last = 0u64;
     let mut stable = 0u8;
@@ -2848,7 +2846,7 @@ async fn fallback_chain<B: BrowserBackend>(
             Err(err) => skipped.push(format!("{exclude} (serpapi: {err})")),
         }
     }
-    if let Some(b) = backend {
+    if let Some(b) = backend.filter(|_| !opts.http_only) {
         match browser_search_isolated(b, exclude, opts).await {
             Ok(rs) if !rs.is_empty() => {
                 // The requested engine's browser render succeeded after all —
@@ -3262,7 +3260,7 @@ pub async fn serp_search<B: BrowserBackend>(
                 }
             };
             if rs.is_empty() {
-                match backend {
+                match backend.filter(|_| !opts.http_only) {
                     Some(b) => rs = browser_search_isolated(b, "brave", opts).await?,
                     // Nothing can run brave (no key, no browser). With fallback on,
                     // answer the query from another engine instead of erroring —
@@ -3385,14 +3383,48 @@ pub async fn serp_search<B: BrowserBackend>(
     })
 }
 
-/// Does this engine need a rendered page rather than a plain HTTP fetch?
+/// Does this engine need a rendered page on its primary path?
 ///
 /// `google` sits in `HTTP_ENGINES` for the FALLBACK chain (it is a valid http
-/// target there, it just answers a JS shell), so the set path cannot use list
-/// membership to decide — a `--engines google` that went down the HTTP branch
-/// returned zero rows in 4.6 s.
-fn browser_engine(engine: &str) -> bool {
+/// target there, it just answers a JS shell), so callers cannot use list
+/// membership to decide. An unkeyed `brave` needs the page; with
+/// `BRAVE_API_KEY` its paid JSON API answers without a browser.
+pub fn engine_needs_browser(engine: &str) -> bool {
     is_browser_engine(engine, brave_api_ready())
+}
+
+/// HTTP-first engines whose captcha wall is retried in a browser: `baidu` and
+/// `yandex` are repeatedly challenged on datacenter IPs. The CLI and MCP
+/// auto-launch a one-shot normal Chrome for these when no browser is attached
+/// (unless `--http`/`http: true`). `yahoo` keeps its attached-browser retry in
+/// `specific_engine`, but does not auto-launch.
+pub fn engine_has_captcha_wall(engine: &str) -> bool {
+    matches!(engine, "baidu" | "yandex")
+}
+
+/// True when an HTTP-first search should be retried in a browser instead of
+/// returning its wall/empty result or consuming a provider fallback first.
+///
+/// `response` is `None` when the HTTP attempt itself errored. A single walled
+/// engine retries on no rows; an engine set retries when one of its wall-prone
+/// engines is reported in `skipped` (the core's set path records the wall there
+/// and does not cross-engine fall back).
+pub fn serp_needs_wall_fallback(
+    engine: &str,
+    engines: &[String],
+    response: Option<&SerpResponse>,
+) -> bool {
+    let set = normalize_engine_set(engines);
+    if set.is_empty() {
+        return engine_has_captcha_wall(engine) && response.is_none_or(|r| r.results.is_empty());
+    }
+    set.iter().filter(|e| engine_has_captcha_wall(e)).any(|e| {
+        response.is_none_or(|r| {
+            r.skipped
+                .iter()
+                .any(|s| s == e || s.starts_with(&format!("{e} (")))
+        })
+    })
 }
 
 /// Pure form of `browser_engine`, so the keyed-API rule is testable without
@@ -3468,7 +3500,7 @@ pub async fn serp_search_set<B: BrowserBackend>(
     // expands here so CLI and MCP callers get the same set.
     let wanted = normalize_engine_set(engines);
     let (http_engines, browser_engines): (Vec<String>, Vec<String>) =
-        wanted.into_iter().partition(|e| !browser_engine(e));
+        wanted.into_iter().partition(|e| !engine_needs_browser(e));
 
     // HTTP engines: one pooled request each, all at once. A keyed brave is an
     // HTTP call too, but it is the paid API, not the HTML page (which parses to
@@ -3502,7 +3534,7 @@ pub async fn serp_search_set<B: BrowserBackend>(
                 // serve a JS captcha that only a real tab clears (the caller's
                 // solved-cookie profile). Retry there before reporting a wall —
                 // the same rule the single-engine path follows.
-                let retried = if matches!(e.as_str(), "yandex" | "baidu") {
+                let retried = if engine_has_captcha_wall(&e) {
                     match backend.filter(|_| !opts.http_only) {
                         Some(b) if b.multi_tab() => {
                             match tokio::time::timeout(
@@ -4778,7 +4810,7 @@ mod tests {
 
     /// A keyed brave is an HTTP (paid API) engine. Scheduling it as a browser
     /// engine made the caller open a CDP connection for a search that never
-    /// needed one, and the guest Chrome then outlived the command.
+    /// needed one, and the launched Chrome then outlived the command.
     #[test]
     fn brave_is_a_browser_engine_only_when_unkeyed() {
         assert!(
@@ -4790,6 +4822,68 @@ mod tests {
         assert!(is_browser_engine("google", false));
         assert!(!is_browser_engine("yahoo", false));
         assert!(!is_browser_engine("auto", false));
+    }
+
+    #[test]
+    fn wall_prone_engines_are_baidu_and_yandex() {
+        assert!(engine_has_captcha_wall("baidu"));
+        assert!(engine_has_captcha_wall("yandex"));
+        for engine in ["google", "brave", "bing", "duckduckgo", "yahoo", "auto"] {
+            assert!(!engine_has_captcha_wall(engine), "{engine}");
+        }
+    }
+
+    #[test]
+    fn http_first_wall_fallback_only_triggers_for_missing_wall_results() {
+        let mk_response = |engine: &str, rows: usize, skipped: &[&str]| SerpResponse {
+            query: "q".to_string(),
+            engine: engine.to_string(),
+            results: (0..rows)
+                .map(|i| SerpResult {
+                    position: i + 1,
+                    title: "t".to_string(),
+                    url: format!("https://example.com/{i}"),
+                    domain: "example.com".to_string(),
+                    snippet: String::new(),
+                })
+                .collect(),
+            request_id: String::new(),
+            ms: 0,
+            skipped: skipped.iter().map(|s| (*s).to_string()).collect(),
+            per_engine: Vec::new(),
+            source: String::new(),
+        };
+
+        let empty = mk_response("yandex", 0, &[]);
+        let found = mk_response("yandex", 1, &[]);
+        assert!(serp_needs_wall_fallback("yandex", &[], Some(&empty)));
+        assert!(!serp_needs_wall_fallback("yandex", &[], Some(&found)));
+        assert!(!serp_needs_wall_fallback("duckduckgo", &[], None));
+        // An errored HTTP attempt has no response and retries for wall engines.
+        assert!(serp_needs_wall_fallback("baidu", &[], None));
+
+        let walled_set = mk_response(
+            "set",
+            1,
+            &["bing (captcha)", "yandex (captcha wall)", "duckduckgo"],
+        );
+        let clean_set = mk_response("set", 2, &["bing (captcha)"]);
+        let engines = vec!["yandex".to_string(), "bing".to_string()];
+        assert!(serp_needs_wall_fallback(
+            "auto",
+            &engines,
+            Some(&walled_set)
+        ));
+        assert!(!serp_needs_wall_fallback(
+            "auto",
+            &engines,
+            Some(&clean_set)
+        ));
+        assert!(!serp_needs_wall_fallback(
+            "auto",
+            &["bing".to_string()],
+            Some(&mk_response("set", 0, &["bing (captcha)"]))
+        ));
     }
 
     /// The top-up merge is where a deep `limit` is actually honoured: it must
