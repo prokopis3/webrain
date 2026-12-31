@@ -4426,7 +4426,7 @@ impl BrowserBackend for CdpBackend {
         let (x0, y0) = *points
             .first()
             .ok_or_else(|| anyhow::anyhow!("drag_path: no points"))?;
-        let (x_last, y_last) = *points.last().unwrap();
+        let (x_last, y_last) = points.last().copied().unwrap_or((x0, y0));
         // Approach the start so the page has a live pointer over the widget.
         for _ in 0..2 {
             self.send_cmd(

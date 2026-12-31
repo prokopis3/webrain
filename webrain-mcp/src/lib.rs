@@ -1306,7 +1306,13 @@ async fn handle_tools_call(
             }
         }
     }
-    let mut result = tools::call_tool(backend.as_ref().unwrap(), &tool_name, &arguments).await;
+    let Some(backend_ref) = backend.as_ref() else {
+        return json!({
+            "jsonrpc": "2.0", "id": id,
+            "error": {"code": -32000, "message": "Cannot connect to browser: no backend available."}
+        });
+    };
+    let mut result = tools::call_tool(backend_ref, &tool_name, &arguments).await;
     // Scoped no-stealth: the google serp arm armed set_no_stealth on the
     // shared session backend — clear it now so later browse/batch/scrape
     // calls in this session don't inherit the google-only no-stealth mode.
@@ -1724,7 +1730,7 @@ fn hoist_screenshot(result: &mut Value) {
 fn with_token_cost(mut resp: Value, start: std::time::Instant) -> Value {
     // ponytail: build the BPE once, reuse for every response (~2MB vocab, don't
     // re-parse per call). encode_with_special_tokens handles <|...|> literally.
-    static BPE: std::sync::OnceLock<tiktoken_rs::CoreBPE> = std::sync::OnceLock::new();
+    static BPE: std::sync::OnceLock<Option<tiktoken_rs::CoreBPE>> = std::sync::OnceLock::new();
     if let Some(result) = resp.get_mut("result") {
         hoist_screenshot(result);
         let mut text = String::new();
@@ -1741,12 +1747,14 @@ fn with_token_cost(mut resp: Value, start: std::time::Instant) -> Value {
         // on. Above the cap, report the chars/4 estimate the field name already
         // promises. shortcut: 32 KiB, raise it if exact counts for huge payloads
         // ever matter.
+        let estimate = chars / 4;
         let est_tokens = if text.len() > 32 * 1024 {
-            chars / 4
+            estimate
         } else {
-            BPE.get_or_init(|| tiktoken_rs::cl100k_base().expect("bundled cl100k_base vocab"))
-                .encode_with_special_tokens(&text)
-                .len()
+            BPE.get_or_init(|| tiktoken_rs::cl100k_base().ok())
+                .as_ref()
+                .map(|bpe| bpe.encode_with_special_tokens(&text).len())
+                .unwrap_or(estimate)
         };
         result["tokens"] = json!({"chars": chars, "est_tokens": est_tokens});
         result["ms"] = json!(start.elapsed().as_millis() as u64);
