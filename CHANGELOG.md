@@ -70,6 +70,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Hidden `<textarea>` CSS no longer leaks into Markdown.** HTML5 parses
+  `<textarea>` contents as text, so a hidden `<style>` inside it bypassed
+  `htmd`'s `skip_tags`; the shared sanitizer detaches the element and other
+  non-rendered/hidden nodes before conversion.
 - **Runtime panic-safety hardening (Cloudflare outage methodology).** wreq
   impersonation runtime/worker failures now return errors instead of panicking;
   missing HTTP responses, empty drag paths, and missing local-vision stacks

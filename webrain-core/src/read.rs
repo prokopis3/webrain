@@ -124,11 +124,7 @@ pub fn llms_candidates(base: &str) -> Vec<String> {
 /// Relative links stay as the page wrote them: a conversion cannot know the
 /// base, and `fetched_url` tells the caller what to resolve them against.
 pub fn html_to_markdown(html: &str) -> String {
-    htmd::HtmlToMarkdown::builder()
-        .skip_tags(vec!["script", "style", "noscript", "template", "svg"])
-        .build()
-        .convert(html)
-        .unwrap_or_default()
+    crate::markdown::html_to_markdown(html)
 }
 
 // ------------------------------------------------------------------- outline
@@ -231,15 +227,10 @@ fn finish(
     let bytes = f.body.chars().count();
     // Before the body moves into the converter: the title is a document fact, and on
     // a page the host refuses to markdown-negotiate it is the only cheap identity.
-    let title = if f.source == "html" || f.source == "browser" {
-        crate::engines::title_of(&f.body)
+    let (title, full) = if f.source == "html" || f.source == "browser" {
+        crate::markdown::html_to_markdown_with_title(&f.body)
     } else {
-        String::new()
-    };
-    let full = if f.source == "html" || f.source == "browser" {
-        html_to_markdown(&f.body)
-    } else {
-        f.body
+        (String::new(), f.body)
     };
 
     let mut out = json!({
