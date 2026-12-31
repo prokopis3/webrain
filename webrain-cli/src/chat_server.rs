@@ -5426,7 +5426,7 @@ fn preview_ip_is_public(ip: std::net::IpAddr) -> bool {
     }
 }
 
-fn preview_url(raw: &str) -> Result<url::Url, String> {
+fn preview_url(raw: &str) -> Result<(url::Url, Vec<std::net::SocketAddr>), String> {
     use std::net::ToSocketAddrs;
     webrain_core::engines::guard_url(raw).map_err(|e| e.to_string())?;
     let parsed = url::Url::parse(raw).map_err(|e| e.to_string())?;
@@ -5440,22 +5440,56 @@ fn preview_url(raw: &str) -> Result<url::Url, String> {
     let port = parsed
         .port_or_known_default()
         .ok_or("preview url has no port")?;
-    let addrs: Vec<std::net::IpAddr> = match host {
-        url::Host::Ipv4(ip) => vec![std::net::IpAddr::V4(ip)],
-        url::Host::Ipv6(ip) => vec![std::net::IpAddr::V6(ip)],
+    let addrs: Vec<std::net::SocketAddr> = match host {
+        url::Host::Ipv4(ip) => vec![std::net::SocketAddr::from((ip, port))],
+        url::Host::Ipv6(ip) => vec![std::net::SocketAddr::new(std::net::IpAddr::V6(ip), port)],
         url::Host::Domain(d) => (d, port)
             .to_socket_addrs()
             .map_err(|e| format!("preview host did not resolve: {e}"))?
-            .map(|s| s.ip())
             .collect(),
     };
     if addrs.is_empty() {
         return Err("preview host did not resolve".to_string());
     }
-    if let Some(ip) = addrs.into_iter().find(|ip| !preview_ip_is_public(*ip)) {
-        return Err(format!("refusing preview to non-public address {ip}"));
+    if let Some(addr) = addrs.iter().find(|s| !preview_ip_is_public(s.ip())) {
+        return Err(format!(
+            "refusing preview to non-public address {}",
+            addr.ip()
+        ));
     }
-    Ok(parsed)
+    Ok((parsed, addrs))
+}
+
+/// Resolver that returns only the already-vetted addresses for one preview hop,
+/// closing the DNS-rebinding TOCTOU between validation and connect.
+#[derive(Debug)]
+struct PinnedResolver {
+    host: String,
+    addrs: Vec<std::net::SocketAddr>,
+}
+
+impl ureq::unversioned::resolver::Resolver for PinnedResolver {
+    fn resolve(
+        &self,
+        uri: &ureq::http::Uri,
+        _config: &ureq::config::Config,
+        _timeout: ureq::unversioned::transport::NextTimeout,
+    ) -> Result<ureq::unversioned::resolver::ResolvedSocketAddrs, ureq::Error> {
+        let host = uri
+            .host()
+            .unwrap_or("")
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .to_ascii_lowercase();
+        if host != self.host {
+            return Err(ureq::Error::HostNotFound);
+        }
+        let mut out = ureq::unversioned::resolver::ResolvedSocketAddrs::from_fn(|_| self.addrs[0]);
+        for addr in &self.addrs {
+            out.push(*addr);
+        }
+        Ok(out)
+    }
 }
 
 /// The one-line summary of a page: what a link is worth showing before it is
@@ -5468,14 +5502,23 @@ async fn link_preview(url: &str) -> Value {
     const MAX_REDIRECTS: usize = 4;
     let raw = url.to_string();
     let got = tokio::task::spawn_blocking(move || -> Result<String, String> {
-        let agent = ureq::Agent::new_with_config(
-            ureq::config::Config::builder()
-                .timeout_global(Some(Duration::from_secs(8)))
-                .max_redirects(0)
-                .build(),
-        );
-        let mut current = preview_url(&raw)?;
+        let config = ureq::config::Config::builder()
+            .timeout_global(Some(Duration::from_secs(8)))
+            .max_redirects(0)
+            .build();
+        let (mut current, mut addrs) = preview_url(&raw)?;
         for _ in 0..=MAX_REDIRECTS {
+            let host = current
+                .host_str()
+                .unwrap_or("")
+                .trim_start_matches('[')
+                .trim_end_matches(']')
+                .to_ascii_lowercase();
+            let agent = ureq::Agent::with_parts(
+                config.clone(),
+                ureq::unversioned::transport::DefaultConnector::default(),
+                PinnedResolver { host, addrs },
+            );
             let reply = agent
                 .get(current.as_str())
                 .header("accept", "text/html,application/xhtml+xml")
@@ -5493,7 +5536,9 @@ async fn link_preview(url: &str) -> Value {
                     .and_then(|v| v.to_str().ok())
                     .ok_or_else(|| "redirect without a location".to_string())?;
                 let next = current.join(loc).map_err(|e| e.to_string())?;
-                current = preview_url(next.as_str())?;
+                let (next_url, next_addrs) = preview_url(next.as_str())?;
+                current = next_url;
+                addrs = next_addrs;
                 continue;
             }
             if !(200..300).contains(&status) {

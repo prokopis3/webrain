@@ -7563,19 +7563,43 @@ const YTDLP_ALLOWED: &[&str] = &[
     "--user-agent",
 ];
 
-/// Reject anything outside `YTDLP_ALLOWED`. A bare token (not a flag) is also
-/// refused: URLs come from `urls[]`, and a stray argument would be treated by
-/// yt-dlp as another target or, worse, as a flag in disguise.
+/// Flags that consume the following argv entry as their value.
+const YTDLP_VALUE_FLAGS: &[&str] = &[
+    "--cookies",
+    "--proxy",
+    "--max-filesize",
+    "--sub-langs",
+    "--playlist-items",
+    "--rate-limit",
+    "--retries",
+    "--socket-timeout",
+    "--user-agent",
+];
+
+/// Reject anything outside `YTDLP_ALLOWED`, bare tokens (URLs come from
+/// `urls[]`, validated and placed after `--`), and option-smuggled values.
 fn check_ytdlp_args(extra: &[String]) -> Result<(), String> {
-    for arg in extra {
+    let mut i = 0;
+    while i < extra.len() {
+        let arg = &extra[i];
         if !arg.starts_with('-') {
-            continue; // value of the preceding flag
+            return Err(format!(
+                "yt-dlp extra argument {arg:?} is not a flag; pass targets in urls[]"
+            ));
         }
         if !YTDLP_ALLOWED.contains(&arg.as_str()) {
             return Err(format!(
                 "yt-dlp flag {arg} is not allowed; permitted: {}",
                 YTDLP_ALLOWED.join(" ")
             ));
+        }
+        if YTDLP_VALUE_FLAGS.contains(&arg.as_str()) {
+            match extra.get(i + 1) {
+                Some(value) if !value.starts_with('-') => i += 2,
+                _ => return Err(format!("yt-dlp flag {arg} requires a value")),
+            }
+        } else {
+            i += 1;
         }
     }
     Ok(())
@@ -7793,6 +7817,26 @@ mod url_guard_tests {
         let z = z.finish().unwrap();
         assert!(inflate_bounded(&z, 1024).is_none());
         assert!(inflate_bounded(&z, plain.len()).is_some());
+    }
+
+    #[test]
+    fn ytdlp_extra_args_reject_bare_tokens_and_option_values() {
+        let ok = vec![
+            "--write-subs".to_string(),
+            "--sub-langs".to_string(),
+            "en".to_string(),
+            "--no-playlist".to_string(),
+        ];
+        assert!(super::check_ytdlp_args(&ok).is_ok());
+        for bad in [
+            vec!["http://169.254.169.254/latest/meta-data/".to_string()],
+            vec!["--write-subs".to_string(), "bare".to_string()],
+            vec!["--cookies".to_string()],
+            vec!["--cookies".to_string(), "--exec=id".to_string()],
+            vec!["--exec=id".to_string()],
+        ] {
+            assert!(super::check_ytdlp_args(&bad).is_err(), "accepted {bad:?}");
+        }
     }
 }
 
